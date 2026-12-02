@@ -34,14 +34,14 @@ b. [By installing a downloaded version of the package manually.](#installDownloa
 The remotes package can be installed as follows: 
 
 ```{r remotes, eval=FALSE}
-install.packages("remotes")
-library("remotes")
+install.packages("pak")
+library("pak")
 ```
 
 This then allows you to install and load the development version of `safestats` as follows: 
 
 ```{r eval=FALSE}
-remotes::install_github("AlexanderLyNL/safestats", ref = "futility88")
+pak::pak("AlexanderLyNL/safestats@development”)
 library(safestats)
 ```
 
