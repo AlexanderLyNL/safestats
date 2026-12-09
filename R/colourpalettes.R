@@ -193,7 +193,17 @@ c("#EE4D5AFF", "#F66356FF", "#F97B57FF",
   "#D3F2A3FF", "#97E196FF", "#6CC08BFF",
   "#4C9B82FF", "#217A79FF", "#105965FF", "#074050FF")
 
-
+# Cool horse
+c("#B55556", # Muted Crimson / Terracotta Red rgb(181, 85, 86)
+  "#E16A65", # Warm Coral / Salmon 225, 106, 101
+  "#D0705E", # Burnt Sienna / Clay 208, 112, 94
+  "#CD9A57", # Warm Ochre / Goldenrod 205, 154, 87
+  "#A49D4F", # Olive Gold / Moss 164, 157, 79
+  "#7C7340", # Dark Olive / Bronze 124, 115, 64
+  "#7EA680", # Sage Green / 126, 166, 128
+  "#8DB8A5", # Soft Seafoam / Mint Sage  141, 184, 165
+  "#126681" #Deep Cerulean / Ocean Teal  18, 102, 129
+)
 # Set up --------
 myAlpha <- 0.8
 myAlphaGreen <- 0.9

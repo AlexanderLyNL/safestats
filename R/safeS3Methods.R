@@ -17,6 +17,7 @@ getNameTestType <- function(testType, testName, relevanceTest=FALSE) {
                            "oneSample"="One Sample",
                            "paired"="Paired Sample",
                            "twoSample"="Two Sample",
+                           "oneWay"="One-Way",
                            "gLogrank"="Gaussian",
                            "eLogrank"="Exact",
                            "logrank"="",
@@ -28,6 +29,7 @@ getNameTestType <- function(testType, testName, relevanceTest=FALSE) {
                            "oneSample"="One Sample",
                            "paired"="Paired Sample",
                            "twoSample"="Two Sample",
+                           "oneWay"="One-Way",
                            "gLogrank"="Gaussian",
                            "eLogrank"="Exact",
                            "logrank"="",
@@ -139,6 +141,8 @@ getNameAlternative <- function(alternative=c("twoSided", "greater", "less"), tes
     trueMeanStatement <- paste0("\n", names(h0), " is")
   } else if (testType %in% c("paired", "twoSample")) {
     trueMeanStatement <- "true difference in means ('x' minus 'y') is"
+  } else if (testType == "oneWay") {
+    trueMeanStatement <- "at least one pairwise difference in (adjusted) means is"
   } else if (testType == "2x2") {
     trueMeanStatement <- "true difference between proportions in group a and b is"
   } else if (testType %in% c("gLogrank", "eLogrank", "logrank")) {
@@ -1047,6 +1051,12 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
 #' Plots the saviTest object for sequential analyses
 #'
+#' If a relevance test was run, both the e-value and the e-relevance value
+#' are shown. If one of the two reaches its threshold (1/alpha and
+#' alphaRelevance, respectively) and the other never does, the one that
+#' does not is drawn dashed and thinner. If neither or both reach their
+#' threshold, both are drawn in full.
+#'
 #' @inheritParams plot.saviDesign
 #'
 #' @param fillPlot logical, if TRUE then plot the confidence
@@ -1137,6 +1147,8 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     xlab <- switch(x[["testName"]],
                    "Z-Test"="n1",
                    "T-Test"="n1",
+                   "Anova"="n",
+                   "Ancova"="n",
                    "logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }
@@ -1333,10 +1345,25 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                       line = 2.5, las = 1, cex = cex)
     }
 
-    graphics::lines(n1Vec, eValueVec, lwd=lwd, col=overColour)
+    # Note: A path that never reaches its threshold is drawn dashed and
+    # thinner if the other one does reach its threshold. If neither does, or
+    # both do, both are drawn in full.
+    #
+    crossedE <- any(eValueVec >= 1/alpha, na.rm=TRUE)
+    crossedRelevance <- relevanceTest &&
+      any(eRelevanceVec <= alphaRelevance, na.rm=TRUE)
+
+    subdueE <- crossedRelevance && !crossedE
+    subdueRelevance <- relevanceTest && crossedE && !crossedRelevance
+
+    graphics::lines(n1Vec, eValueVec, col=overColour,
+                    lwd=if (subdueE) lwd/2 else lwd,
+                    lty=if (subdueE) 2 else 1)
 
     if (relevanceTest)
-      graphics::lines(n1Vec, eRelevanceVec, lwd=lwd, col=underColour)
+      graphics::lines(n1Vec, eRelevanceVec, col=underColour,
+                      lwd=if (subdueRelevance) lwd/2 else lwd,
+                      lty=if (subdueRelevance) 2 else 1)
   }
 }
 
@@ -1418,6 +1445,8 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     xlab <- switch(x[["testName"]],
                    "Z-Test"="n1",
                    "T-Test"="n1",
+                   "Anova"="n",
+                   "Ancova"="n",
                    "logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }

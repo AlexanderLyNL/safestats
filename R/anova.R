@@ -8,17 +8,24 @@
 #' @param data a data frame (or similar: see model.frame()) containing
 #' the variables in the formula. By default the variables are taken
 #' from environment(formula).
+#' @param designObj an object obtained from \code{\link{designSaviAnova}()},
+#' which specifies the parameter g of the multivariate Gaussian prior.
+#' If no designObj is given, then a pilot test is computed based on a default
+#' designObj, see \code{\link{designSaviAnova}()}, and a warning is given.
 #' @param subset an optional vector specifying a subset of observations
 #' to be used.
 #' @param na.action a function which indicates what should happen when
 #' the data contain NAs. Defaults to getOption("na.action").
-#' @param parameter numeric > 0 representing the scaling the in
-#' the multivatiate Gaussian prior
 #' @param sigma numeric > 0 if a population standard deviation is assumed
 #' to be known. Default \code{NULL} to convey that the it is unknown.
+#' @param sequential a logical indicating whether a sequential analysis
+#' should be performed, that is, whether the e-value should be computed after
+#' each observation, in the order of the rows of the data. Default \code{NULL}
+#' implies \code{TRUE} if there are at most 200 observations.
 #' @param ... further arguments to be passed to or from methods.
 #'
-#' @returns a list
+#' @return Returns an object of class 'saviTest', see
+#' \code{\link{saviAncovaOneB}()}, with the group means as estimates.
 #' @export
 #'
 #' @examples
@@ -32,84 +39,66 @@
 #'   )
 #' )
 #'
-#' saviAnovaOneB(height ~ treatment, data = plantData, parameter=1)
-saviAnovaOneB <- function(formula, data, subset,
-                          na.action, parameter, sigma=NULL, ...) {
+#' designObj <- designSaviAnova(deltaMin=0.5, K=3)
+#'
+#' res <- saviAnovaOneB(height ~ treatment, data = plantData,
+#'                      designObj=designObj)
+#' res
+#'
+#' # Without a designObj a pilot test is computed
+#' saviAnovaOneB(height ~ treatment, data = plantData)
+saviAnovaOneB <- function(formula, data, designObj=NULL,
+                          subset, na.action, sigma=NULL,
+                          sequential=NULL, ...) {
 
   if (missing(formula) || (length(formula) != 3L))
     stop("'formula' missing or incorrect")
 
-  oneWay <- TRUE
-
   if (length(attr(stats::terms(formula[-2L]), "term.labels")) != 1L)
-    if (formula[[3L]] == 1L)
-      oneWay <- FALSE
-  else
-    stop("'formula' missing or incorrect")
+    stop("'formula' missing or incorrect: one grouping factor is needed ",
+         "on the right-hand side. For covariates see saviAncovaOneB()")
 
-  # Rethink this
+  # Note: Prepare calling stats::model.frame instead of saviAnovaOneB
   #
-  # matchedCall <- match.call(expand.dots = FALSE)
-  #
-  # if (is.matrix(eval(matchedCall[["data"]], parent.frame())))
-  #   matchedCall[["data"]] <- as.data.frame(data)
-  #
-  # # Note: Prepare calling stats::model.frame instead of saviTTest
-  # #
-  # matchedCall[[1L]] <- quote(stats::model.frame)
-  #
-  #
-  #
-  #
-  # # Call: stats::model.frame
-  # #
-  # modelFrame <- eval(matchedCall,
-  #                    parent.frame())
+  matchedCall <- match.call(expand.dots = FALSE)
 
-  modelFrame <- stats::model.frame(formula=formula, data=data)
+  if (!missing(data) && is.matrix(data))
+    matchedCall[["data"]] <- as.data.frame(data)
+
+  argIndex <- match(c("formula", "data", "subset", "na.action"),
+                    names(matchedCall), 0L)
+  matchedCall <- matchedCall[c(1L, argIndex)]
+  matchedCall[[1L]] <- quote(stats::model.frame)
+
+  modelFrame <- eval(matchedCall, parent.frame())
 
   # Naming
-  dataName <- paste(names(modelFrame),
-                    collapse=" by ")
+  dataName <- paste(names(modelFrame), collapse=" by ")
 
-  names(modelFrame) <- NULL
-  response <- attr(attr(modelFrame, "terms"),
-                   "response")
+  response <- stats::model.response(modelFrame, "numeric")
 
-  if (isTRUE(oneWay)) {
-    groupingFactor <- factor(modelFrame[[-response]])
+  # Note: Unused levels of the grouping factor are kept, so K is the number
+  # of declared groups, also when some of them are not yet observed
+  #
+  groupingFactor <- modelFrame[[2L]]
 
-    K <- nlevels(groupingFactor)
+  if (!is.factor(groupingFactor))
+    groupingFactor <- factor(groupingFactor)
 
-    if (K < 2L)
-      stop("grouping factor must have at least 2 levels")
+  if (nlevels(groupingFactor) < 2L)
+    stop("grouping factor must have at least 2 levels")
 
-    dataList <- split(modelFrame[[response]], groupingFactor)
+  # Note: The anova is the ancova without covariates, see saviAnovaStat()
+  # for the version based on the sums and sums of squares per group
+  #
+  result <- saviOneWayHelper(
+    "response"=response, "groupingFactor"=groupingFactor,
+    "nuisanceMatrix"=matrix(1, nrow=length(response), ncol=1L),
+    "designObj"=designObj, "sigma"=sigma,
+    "sequential"=sequential, "testName"="Anova", "dataName"=dataName)
 
-    nList <- lapply(dataList, length)
-    sumXList <- lapply(dataList, sum)
-
-    # Note(Alexander): Potential for blow up
-    #
-    sumSquaresList <- lapply(dataList, function(x)sum(x^2))
-
-    # Compute e-value here ----
-    #
-    anovaResult <- saviAnovaStat("sumX"=sumXList, "n"=nList, "sumSquares"=sumSquaresList,
-                                 "sigma"=sigma, "parameter"=parameter)
-
-    # Naming stuff ----
-    #
-    # if (length(anovaResult[["estimate"]]) == 2L) {
-    #   names(anovaResult[["estimate"]]) <- paste("mean in group", levels(groupingFactor))
-    #   names(anovaResult[["designObj"]][["h0"]]) <-
-    #     paste("true difference in means between",
-    #           paste("group", levels(groupingFactor), collapse = " and "))
-    # }
-  }
-
-  anovaResult[["dataName"]] <- dataName
-  return(anovaResult)
+  result[["call"]] <- sys.call()
+  return(result)
 }
 
 #' Safe Anytime-Valid One-Way Anova based on summary statistics
@@ -122,6 +111,8 @@ saviAnovaOneB <- function(formula, data, subset,
 #' @param n vector of integers representing the sample sizes of the K groups
 #' @param sumSquares vector of numerics representing the sum of the
 #' square of the observations of the K groups
+#' @param parameter numeric > 0 representing the scaling g in the
+#' multivariate Gaussian prior
 #'
 #' @returns a list with the e-value
 #' @export

@@ -294,11 +294,19 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     # but to avoid rounding erros zStat is used instead
     zStat <- zStat - sqrt(nEff)*(log(h0))
 
+    tempParameter <- matchEParameterWith(
+      "parameter"=NULL,
+      "analysisType"="z",
+      "esMin"=phiS, "sigma"=1,
+      "alternative"=alternative,
+      "eType"=designObj[["eType"]], exact=FALSE
+    )
+
     eValue <- saviZTestStat("z"=unname(zStat),
-                            "parameter"=1/2*phiS^2, "n1"=nEff,
+                            "parameter"=tempParameter, "n1"=nEff,
                             "n2"=NULL, "alternative"=alternative,
                             "paired"=FALSE, "sigma"=1,
-                            "eType"="mom")
+                            "eType"=designObj[["eType"]])
 
     if (is.null(ciValue))
       ciValue <- 1 - designObj[["alpha"]]
@@ -374,10 +382,19 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 
   phiS <- log(designObj[["parameter"]])
 
-  eValue <- saviZTestStat("z"=unname(zStat), "parameter"=phiS^2/2,
+  tempParameter <- matchEParameterWith(
+    "parameter"=NULL,
+    "analysisType"="z",
+    "esMin"=phiS, "sigma"=1,
+    "alternative"=designObj[["alternative"]],
+    "eType"=designObj[["eType"]], exact=FALSE
+  )
+
+  eValue <- saviZTestStat("z"=unname(zStat), "parameter"=tempParameter,
                           "n1"=nEff, "n2"=NULL,
-                          "alternative"=designObj[["alternative"]], "paired"=FALSE, "sigma"=1,
-                          "eType"="mom")
+                          "alternative"=designObj[["alternative"]],
+                          "paired"=FALSE, "sigma"=1,
+                          "eType"=designObj[["eType"]])
 
   tempConfSeq <- computeConfidenceIntervalZ(
     "nEff"=nEff, "meanObs"=meanObs, "parameter"=1/2*phiS^2,
@@ -492,7 +509,7 @@ designSaviLogrank <- function(
 
   result <- list()
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -535,7 +552,7 @@ designSaviLogrank <- function(
     #
     saviZObj <- designSaviZ("meanDiffMin"=meanDiffMin , "beta"=beta,
                             "alpha"=alpha, "nPlan"=nEvents,
-                            "alternative"=alternative,
+                            "alternative"=alternative, "eType"=eType,
                             "sigma"=1, "testType"="oneSample")
 
     nEvents <- saviZObj[["nPlan"]]
@@ -549,6 +566,8 @@ designSaviLogrank <- function(
     nEventsTwoSe <- saviZObj[["nPlanTwoSe"]]
     saviZObj[["nPlanTwoSe"]] <- NULL
     saviZObj[["nEventsTwoSe"]] <- nEventsTwoSe
+
+    saviZObj[["testName"]] <- "Logrank"
 
     if (!is.null(nEventsBatch)) {
       note <- paste0("If it is only possible to look at the data once, ",
@@ -1283,7 +1302,7 @@ sampleLogrankStoppingTimes <- function(
     stopifnot(alphaRelevance > 0, alphaRelevance < 1)
   }
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1429,7 +1448,7 @@ computeLogrankBetaFrom <- function(
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1503,9 +1522,10 @@ computeLogrankBetaFrom <- function(
 computeLogrankNEvents <- function(hrMin, beta, m0=50000, m1=50000, alpha=0.05,
                                   alternative = c("twoSided", "greater","less"),
                                   nSim=1e3L, nBoot=nSim, groupSizePerTimeFunction = returnOne,
-                                  nMax=1e3L, parameter=NULL, digits = getOption("digits"), pb=TRUE) {
+                                  nMax=1e3L, parameter=NULL, digits = getOption("digits"), pb=TRUE,
+                                  ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
