@@ -9,7 +9,7 @@ computeCorFromSums(sums)
 \arguments{
 \item{sums}{numeric vector of length 6 with the number of pairs n, the
 sum and the sum of squares of x, the sum and the sum of squares of y, and
-the sum of the products x*y.}
+the sum of the products \code{x*y}.}
 }
 \value{
 the sample correlation, or \code{NA} if x or y is constant.
@@ -18,8 +18,10 @@ the sample correlation, or \code{NA} if x or y is constant.
 Helper function of \code{\link{computeIpdMaSiteEValues}()}.
 }
 \examples{
+# Internal function, hence the three colons
 x <- c(1, 2, 4, 3)
 y <- c(2, 1, 5, 3)
-computeCorFromSums(c(4, sum(x), sum(x^2), sum(y), sum(y^2), sum(x*y)))
+safestats:::computeCorFromSums(c(4, sum(x), sum(x^2), sum(y), sum(y^2), sum(x*y)))
 cor(x, y)
 }
+\keyword{internal}

@@ -13,10 +13,13 @@
 #' @returns \code{TRUE} if both x and y have at least nMin non-missing
 #' observations, \code{FALSE} otherwise.
 #'
+#' @keywords internal
+#'
 #' @examples
-#' checkTwoSample(c(1, 2), 3)
-#' checkTwoSample(c(1, 2), NULL)
-#' checkTwoSample(c(1, 2), c(NA, 3), nMin=2)
+#' # Internal function, hence the three colons
+#' safestats:::checkTwoSample(c(1, 2), 3)
+#' safestats:::checkTwoSample(c(1, 2), NULL)
+#' safestats:::checkTwoSample(c(1, 2), c(NA, 3), nMin=2)
 checkTwoSample <- function(x, y, nMin=1) {
   return(checkOneSample(x, "nMin"=nMin) && checkOneSample(y, "nMin"=nMin))
 }
@@ -31,10 +34,13 @@ checkTwoSample <- function(x, y, nMin=1) {
 #' @returns \code{TRUE} if x has at least nMin non-missing observations,
 #' \code{FALSE} otherwise.
 #'
+#' @keywords internal
+#'
 #' @examples
-#' checkOneSample(c(1, 2))
-#' checkOneSample(NULL)
-#' checkOneSample(c(NA, 2), nMin=2)
+#' # Internal function, hence the three colons
+#' safestats:::checkOneSample(c(1, 2))
+#' safestats:::checkOneSample(NULL)
+#' safestats:::checkOneSample(c(NA, 2), nMin=2)
 checkOneSample <- function(x, nMin=1) {
   # Note: NULL and vectors of only NAs have zero non-missing observations
   #
@@ -60,12 +66,15 @@ checkOneSample <- function(x, nMin=1) {
 #' @returns a list with eValue and eRelevance, or \code{NULL} if there are
 #' not yet enough participants to compute the test statistic.
 #'
+#' @keywords internal
+#'
 #' @examples
+#' # Internal function, hence the three colons
 #' designObj <- designSaviT(0.7, testType="oneSample")
 #'
 #' # Observations 1, 2, 4 centred at 0: n = 3, sum = 7, sum of squares = 21
 #' siteStats <- c(3, 7, 21, 0, 0, 0, rep(0, 6))
-#' computeIpdMaSiteEValues(siteStats, centreX=0, designObj=designObj,
+#' safestats:::computeIpdMaSiteEValues(siteStats, centreX=0, designObj=designObj,
 #'                         analysisType="t", testType="oneSample", nuMin=1)
 #' saviTTest(c(1, 2, 4), designObj=designObj, nuMin=1,
 #'           sequential=FALSE)$eValue
@@ -246,14 +255,17 @@ computeIpdMaSiteEValues <- function(
 #'
 #' @param sums numeric vector of length 6 with the number of pairs n, the
 #' sum and the sum of squares of x, the sum and the sum of squares of y, and
-#' the sum of the products x*y.
+#' the sum of the products \code{x*y}.
 #'
 #' @returns the sample correlation, or \code{NA} if x or y is constant.
 #'
+#' @keywords internal
+#'
 #' @examples
+#' # Internal function, hence the three colons
 #' x <- c(1, 2, 4, 3)
 #' y <- c(2, 1, 5, 3)
-#' computeCorFromSums(c(4, sum(x), sum(x^2), sum(y), sum(y^2), sum(x*y)))
+#' safestats:::computeCorFromSums(c(4, sum(x), sum(x^2), sum(y), sum(y^2), sum(x*y)))
 #' cor(x, y)
 computeCorFromSums <- function(sums) {
   n <- sums[1]

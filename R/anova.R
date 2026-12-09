@@ -8,14 +8,14 @@
 #' @param data a data frame (or similar: see model.frame()) containing
 #' the variables in the formula. By default the variables are taken
 #' from environment(formula).
-#' @param subset an optional vector specifying a subset of observations
-#' to be used.
-#' @param na.action a function which indicates what should happen when
-#' the data contain NAs. Defaults to getOption("na.action").
 #' @param designObj an object obtained from \code{\link{designSaviAnova}()},
 #' which specifies the parameter g of the multivariate Gaussian prior.
 #' If no designObj is given, then a pilot test is computed based on a default
 #' designObj, see \code{\link{designSaviAnova}()}, and a warning is given.
+#' @param subset an optional vector specifying a subset of observations
+#' to be used.
+#' @param na.action a function which indicates what should happen when
+#' the data contain NAs. Defaults to getOption("na.action").
 #' @param sigma numeric > 0 if a population standard deviation is assumed
 #' to be known. Default \code{NULL} to convey that the it is unknown.
 #' @param sequential a logical indicating whether a sequential analysis
@@ -47,8 +47,8 @@
 #'
 #' # Without a designObj a pilot test is computed
 #' saviAnovaOneB(height ~ treatment, data = plantData)
-saviAnovaOneB <- function(formula, data, subset, na.action,
-                          designObj=NULL, sigma=NULL,
+saviAnovaOneB <- function(formula, data, designObj=NULL,
+                          subset, na.action, sigma=NULL,
                           sequential=NULL, ...) {
 
   if (missing(formula) || (length(formula) != 3L))

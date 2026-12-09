@@ -23,7 +23,9 @@ Helper function of \code{\link{saviIpdMa}()} that checks whether both samples
 have at least nMin non-missing observations.
 }
 \examples{
-checkTwoSample(c(1, 2), 3)
-checkTwoSample(c(1, 2), NULL)
-checkTwoSample(c(1, 2), c(NA, 3), nMin=2)
+# Internal function, hence the three colons
+safestats:::checkTwoSample(c(1, 2), 3)
+safestats:::checkTwoSample(c(1, 2), NULL)
+safestats:::checkTwoSample(c(1, 2), c(NA, 3), nMin=2)
 }
+\keyword{internal}

@@ -939,8 +939,8 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
 
     logNull <- sum(stats::dt(tStats, df=nus, log=TRUE))
 
-    logLr <- function(delta) suppressWarnings(
-      sum(stats::dt(tStats, df=nus, ncp=rootNEffs*delta, log=TRUE))-logNull)
+    logLr <- function(effect) suppressWarnings(
+      sum(stats::dt(tStats, df=nus, ncp=rootNEffs*effect, log=TRUE))-logNull)
   } else {
     if (!requireNamespace("BiasedUrn", quietly=TRUE))
       stop("The package BiasedUrn is needed for two-by-two tables.")
@@ -958,7 +958,8 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
       numeric(1)))
 
     logNull <- logDensity(0)
-    logLr <- function(logOdds) logDensity(logOdds)-logNull
+    # Note: Here the effect is the log odds ratio
+    logLr <- function(effect) logDensity(effect)-logNull
   }
 
   size <- abs(unname(parameter))

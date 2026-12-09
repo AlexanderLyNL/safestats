@@ -53,12 +53,14 @@ a site into the test statistic and the e-values of the savi t-test, z-test
 or z-test for correlations.
 }
 \examples{
+# Internal function, hence the three colons
 designObj <- designSaviT(0.7, testType="oneSample")
 
 # Observations 1, 2, 4 centred at 0: n = 3, sum = 7, sum of squares = 21
 siteStats <- c(3, 7, 21, 0, 0, 0, rep(0, 6))
-computeIpdMaSiteEValues(siteStats, centreX=0, designObj=designObj,
+safestats:::computeIpdMaSiteEValues(siteStats, centreX=0, designObj=designObj,
                         analysisType="t", testType="oneSample", nuMin=1)
 saviTTest(c(1, 2, 4), designObj=designObj, nuMin=1,
           sequential=FALSE)$eValue
 }
+\keyword{internal}
