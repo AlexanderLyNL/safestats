@@ -20,14 +20,14 @@
 #' For t- and z-tests esTrue is the standardised effect size:
 #' \describe{
 #'   \item{oneSample}{The mean is baseLineMean + esTrue*sigma.}
-#'   \item{twoSample}{The mean of group "A" is baseLineMean + esTrue*sigma/2
-#'   and that of group "B" is baseLineMean - esTrue*sigma/2, thus, esTrue is
+#'   \item{twoSample}{The mean of group "A" is \eqn{baseLineMean + esTrue*sigma/2}
+#'   and that of group "B" is \eqn{baseLineMean - esTrue*sigma/2}, thus, esTrue is
 #'   the standardised mean difference "A" minus "B".}
-#'   \item{paired}{The mean of outcome is baseLineMean + esTrue*sigma/sqrt(2)
-#'   and that of outcome2 is baseLineMean - esTrue*sigma/sqrt(2), both with
+#'   \item{paired}{The mean of outcome is \eqn{baseLineMean + esTrue*sigma/sqrt(2)}
+#'   and that of outcome2 is \eqn{baseLineMean - esTrue*sigma/sqrt(2)}, both with
 #'   standard deviation sigma and independent. Thus, esTrue is the mean of the
 #'   differences outcome - outcome2 divided by their standard deviation
-#'   sqrt(2)*sigma.}
+#'   \eqn{sqrt(2)*sigma}.}
 #' }
 #'
 #' For correlations esTrue is the population correlation between outcome and
