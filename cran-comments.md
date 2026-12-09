@@ -16,5 +16,4 @@ work. Nothing on Win-builder R-release and R-devel.
 
 ## Downstream dependencies
 * xfun::rev_check
-
-No problems found, still no other packages depends on this package
+No reverse dependencies to be checked for the package safestats. 
