@@ -395,7 +395,6 @@ computeAncovaProjections <- function(y, groupingFactor, nuisanceMatrix=NULL) {
 #' K-1 matrix with ones on the diagonal and 1/2 elsewhere. The e-value equals
 #' one for n < p + 2. Still in beta stage.
 #'
-#' @inheritParams saviAncovaOneB
 #' @param rss0 numeric > 0, the residual sum of squares of the regression of
 #' the observations on a constant and the covariates, thus, without the groups.
 #' @param nQZ K-1 by K-1 matrix \eqn{L' M L}, the adjusted counterpart of n

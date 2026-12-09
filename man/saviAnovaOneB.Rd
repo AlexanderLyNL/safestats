@@ -4,7 +4,16 @@
 \alias{saviAnovaOneB}
 \title{Safe Anytime-Valid One-Way Anova}
 \usage{
-saviAnovaOneB(formula, data, subset, na.action, parameter, sigma = NULL, ...)
+saviAnovaOneB(
+  formula,
+  data,
+  subset,
+  na.action,
+  designObj = NULL,
+  sigma = NULL,
+  sequential = NULL,
+  ...
+)
 }
 \arguments{
 \item{formula}{a formula of the form lhs ~ rhs where lhs is a
@@ -21,16 +30,24 @@ to be used.}
 \item{na.action}{a function which indicates what should happen when
 the data contain NAs. Defaults to getOption("na.action").}
 
-\item{parameter}{numeric > 0 representing the scaling the in
-the multivatiate Gaussian prior}
+\item{designObj}{an object obtained from \code{\link{designSaviAnova}()},
+which specifies the parameter g of the multivariate Gaussian prior.
+If no designObj is given, then a pilot test is computed based on a default
+designObj, see \code{\link{designSaviAnova}()}, and a warning is given.}
 
 \item{sigma}{numeric > 0 if a population standard deviation is assumed
 to be known. Default \code{NULL} to convey that the it is unknown.}
 
+\item{sequential}{a logical indicating whether a sequential analysis
+should be performed, that is, whether the e-value should be computed after
+each observation, in the order of the rows of the data. Default \code{NULL}
+implies \code{TRUE} if there are at most 200 observations.}
+
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
-a list
+Returns an object of class 'saviTest', see
+\code{\link{saviAncovaOneB}()}, with the group means as estimates.
 }
 \description{
 To compute equality of all means in K groups. Still in beta stage.
@@ -46,5 +63,12 @@ plantData <- data.frame(
   )
 )
 
-saviAnovaOneB(height ~ treatment, data = plantData, parameter=1)
+designObj <- designSaviAnova(deltaMin=0.5, K=3)
+
+res <- saviAnovaOneB(height ~ treatment, data = plantData,
+                     designObj=designObj)
+res
+
+# Without a designObj a pilot test is computed
+saviAnovaOneB(height ~ treatment, data = plantData)
 }
