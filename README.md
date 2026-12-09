@@ -6,7 +6,7 @@ The main package can be found on CRAN. To install run the following in R:
 ```
 install.packages("safestats")
 ```
-The development version can be found on [GitHub]([https://github.com/alexanderlynl/safestats](https://github.com/AlexanderLyNL/safestats/tree/development)), which can be installed with the `pak` package from [CRAN](https://cran.r-project.org/package=pak) by entering in `R`:
+The development version can be found on [Github](https://github.com/AlexanderLyNL/safestats/tree/development), which can be installed with the `pak` package from [CRAN](https://cran.r-project.org/package=pak) by entering in `R`:
 
 ```{r pak, eval=FALSE}
 pak::pak("AlexanderLyNL/safestats@development")

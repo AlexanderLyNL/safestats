@@ -18,7 +18,7 @@ knitr::opts_chunk$set(
 ```
 
 _Safe anytime-valid inference_ (savi) is a collective name for a new method of inference based on _e-values_ (instead of _p-values_). The original paper on e-values by Grunwald, de Heide and Koolen can be found [on the website of Journal of the Royal Statistical Society Series B: Statistical Methodology](https://doi.org/10.1093/jrsssb/qkae069). Another good source on the mathematical theory behind savi tests and e-values is provided by [Howard, Ramdas, McAuliffe, and Sekhon](https://doi.org/10.1214/20-AOS1991), the book ["Hypothesis testing with e-values"](https://doi.org/10.1561/3600000002) by Ramdas and Wang, also available on [arXiv:2410.23614](https://arxiv.org/abs/2410.23614), and the tutorial paper 
-["A Tutorial on Safe Anytime-Valid Inference: Practical Maximally Flexible Sampling Designs for Experiments Based on e-Values"](https://osf.io/preprints/psyarxiv/h5vae) by Ly, Boehm, Grunwald, Ramdas, and Van Ravenzwaaij. 
+["A Tutorial on Safe Anytime-Valid Inference: Practical Maximally Flexible Sampling Designs for Experiments Based on e-Values"](https://www.psyarxiv.org/h5vae) by Ly, Boehm, Grunwald, Ramdas, and Van Ravenzwaaij. 
 
 For each hypothesis testing setting where one would normally use a p-value, a savi test can be designed, with a number of advantages that are elaborately described and illustrated in this vignette. Currently, this package includes savi tests for the z-test, t-test, Fisher's exact test, the chi-squared test (the savi test of two proportions), and the logrank test for survival data. In this vignette, we will illustrate the concepts of savi testing and e-values with the t-test as a running example. This savi test is designed to, on average, detect the effect as quickly as possible, if the effect actually exists. 
 
@@ -50,10 +50,10 @@ The stable version can be installed by entering in `R`:
 install.packages("safestats")
 ```
 
-The development version can be found on [GitHub](https://github.com/alexanderlynl/safestats), which can be installed with the `remotes` package from [CRAN](https://cran.r-project.org/package=devtools) by entering in `R`:
+The development version can be found on [Github](https://github.com/alexanderlynl/safestats/), which can be installed with the `pak` package from [CRAN](https://cran.r-project.org/package=devtools) by entering in `R`:
 
 ```{r remotes, eval=FALSE}
-remotes::install_github("AlexanderLyNL/safestats", build_vignettes = TRUE)
+pak::pak("AlexanderLyNL/safestats@development")
 ```
 
 The command 
