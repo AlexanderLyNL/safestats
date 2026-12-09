@@ -40,7 +40,6 @@ noncentral hypergeometric distribution otherwise. The e-value is the
 likelihood ratio of a mixture over the log odds ratio against the null.
 }
 \examples{
-if (requireNamespace("BiasedUrn", quietly=TRUE))
-  saviTwoPropConditionalStat(ya=12, na=20, nb=20, n1=19,
-                             logOddsRatio=log(2))
+saviTwoPropConditionalStat(ya=12, na=20, nb=20, n1=19,
+                           logOddsRatio=log(2))
 }

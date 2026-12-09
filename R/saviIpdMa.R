@@ -1,4 +1,4 @@
-#' Generates (model) data sets for Individual-Participant Data Meta-Analysis
+#' Generates Normally Distributed Data for IPD Meta-Analysis
 #'
 #' Generates an individual participant data (IPD) set of several sites
 #' (trials / replications) to be passed on to \code{\link{saviIpdMa}()}. The
@@ -12,27 +12,40 @@
 #'   \item{outcome2}{The second normally distributed outcome of the
 #'   participant. Only for paired data and for correlations.}
 #'   \item{group}{Ordered factor, the group ("A" vs "B"). Only "A" for
-#'   one-sample and paired data.}
+#'   one-sample and paired data. For "ancova" a factor with the names of
+#'   groupEffects as levels.}
+#'   \item{covariate}{A standard normal covariate. Only for "ancova".}
 #'   \item{timeRecord}{Date at which the measurement was registered, one day
 #'   after another starting tomorrow.}
 #' }
 #'
 #' For t- and z-tests esTrue is the standardised effect size:
 #' \describe{
-#'   \item{oneSample}{The mean is baseLineMean + esTrue*sigma.}
-#'   \item{twoSample}{The mean of group "A" is \eqn{baseLineMean + esTrue*sigma/2}
-#'   and that of group "B" is \eqn{baseLineMean - esTrue*sigma/2}, thus, esTrue is
-#'   the standardised mean difference "A" minus "B".}
-#'   \item{paired}{The mean of outcome is \eqn{baseLineMean + esTrue*sigma/sqrt(2)}
-#'   and that of outcome2 is \eqn{baseLineMean - esTrue*sigma/sqrt(2)}, both with
-#'   standard deviation sigma and independent. Thus, esTrue is the mean of the
-#'   differences outcome - outcome2 divided by their standard deviation
-#'   \eqn{sqrt(2)*sigma}.}
+#'   \item{oneSample}{The mean is \code{baseLineMean + esTrue*sigma}.}
+#'   \item{twoSample}{The mean of group "A" is
+#'   \code{baseLineMean + esTrue*sigma/2} and that of group "B" is
+#'   \code{baseLineMean - esTrue*sigma/2}, thus, esTrue is the standardised
+#'   mean difference "A" minus "B".}
+#'   \item{paired}{The mean of outcome is
+#'   \code{baseLineMean + esTrue*sigma/sqrt(2)} and that of outcome2 is
+#'   \code{baseLineMean - esTrue*sigma/sqrt(2)}, both with standard deviation
+#'   sigma and independent. Thus, esTrue is the mean of the differences
+#'   outcome - outcome2 divided by their standard deviation
+#'   \code{sqrt(2)*sigma}.}
 #' }
 #'
 #' For correlations esTrue is the population correlation between outcome and
 #' outcome2 (oneSample), or the population correlation in group "A", while
 #' the outcomes in group "B" are uncorrelated (twoSample).
+#'
+#' For the analysisType "ancova" the data are those of a one-way analysis of
+#' (co)variance with K groups and one covariate. The outcome of a participant
+#' in group k at site i is normal with mean
+#' \code{baseLineMean[i] + sigma[i]*(groupEffects[k] + covariateSlope*covariate)}
+#' and standard deviation \code{sigma[i]}. The covariate is standard normal
+#' and independent of the group, and the participants are assigned to the
+#' groups at random with equal chance. The arguments esTrue, testType and
+#' ratio are not used.
 #'
 #' The function draws with the random number generator of the session, thus,
 #' the result is reproducible after a call to \code{set.seed()}.
@@ -42,11 +55,11 @@
 #' one for each site.
 #' @param esTrue numeric, the true standardised effect size (t- and z-tests)
 #' or correlation of the simulated data. This could be a vector with a
-#' different value for each site.
+#' different value for each site. Not used for "ancova".
 #' @param nSites integer, number of sites / replications. Default \code{NULL}
 #' implies \code{length(n)}.
-#' @param analysisType character, either "t", "z", or "correlation". The
-#' data for "t" and "z" are the same.
+#' @param analysisType character, either "t", "z", "correlation", or
+#' "ancova". The data for "t" and "z" are the same.
 #' @param testType either "twoSample" (default), "oneSample", or "paired".
 #' @param baseLineMean numeric, the baseline (grand) means of the sites, to
 #' show that the test does not depend on these baselines. This can be a
@@ -57,9 +70,14 @@
 #' the sites. Default \code{NULL} implies "site1", "site2", etc.
 #' @param ratio numeric > 0 representing the randomisation ratio of group "B"
 #' over group "A" within each site, thus, n2/n1. Default 1.
+#' @param groupEffects for "ancova": named numeric vector with the effect of
+#' each group in units of sigma. Only the differences between them matter.
+#' Without names the groups are "A", "B", and so on.
+#' @param covariateSlope for "ancova": numeric, the increase of the mean in
+#' units of sigma per unit of the covariate. Default 0.5.
 #'
 #' @returns a data frame with sum(n) rows and the columns uid, site, outcome,
-#' (outcome2), group, and timeRecord.
+#' (outcome2), group, (covariate), and timeRecord.
 #' @export
 #'
 #' @examples
@@ -88,16 +106,40 @@
 #' dat <- generateIpdData(200, 0.4, nSites=2, analysisType="correlation",
 #'                        testType="oneSample")
 #' cor(dat$outcome, dat$outcome2)
+#'
+#' # Three groups and a covariate, for the analysis of (co)variance
+#' dat <- generateIpdData(c(30, 40), analysisType="ancova",
+#'                        groupEffects=c(A=0, B=0.5, C=1))
+#' head(dat)
+#' table(dat$site, dat$group)
 generateIpdData <- function(n,
-                            esTrue,
+                            esTrue=NULL,
                             nSites=NULL,
-                            analysisType=c("t", "z", "correlation"),
+                            analysisType=c("t", "z", "correlation", "ancova"),
                             testType=c("twoSample", "oneSample", "paired"),
                             baseLineMean=NULL,
                             sigma=1,
-                            siteId=NULL, ratio=1) {
+                            siteId=NULL, ratio=1,
+                            groupEffects=NULL, covariateSlope=0.5) {
   analysisType <- match.arg(analysisType)
   testType <- match.arg(testType)
+
+  isAncova <- analysisType=="ancova"
+
+  if (isAncova) {
+    if (is.null(groupEffects) || length(groupEffects) < 2)
+      stop('For "ancova" groupEffects should have an entry for each of at ',
+           "least two groups.")
+
+    if (is.null(names(groupEffects)))
+      names(groupEffects) <- LETTERS[seq_along(groupEffects)]
+
+    # Note: Not used, but recycled per site below
+    #
+    esTrue <- 0
+  } else if (is.null(esTrue)) {
+    stop("Please provide esTrue.")
+  }
 
   if (analysisType=="correlation" && testType=="paired")
     stop('For correlations testType should be "oneSample" or "twoSample".')
@@ -148,7 +190,13 @@ generateIpdData <- function(n,
 
   # Note: ratio = n2/n1, as in designSaviT
   #
-  if (testType=="twoSample") {
+  if (isAncova) {
+    if (any(n < 1))
+      stop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  } else if (testType=="twoSample") {
     n1 <- ceiling(n/(1+ratio))
     n2 <- n-n1
 
@@ -164,7 +212,7 @@ generateIpdData <- function(n,
   }
 
   nTotal <- sum(n)
-  wantOutcome2 <- analysisType=="correlation" || testType=="paired"
+  wantOutcome2 <- !isAncova && (analysisType=="correlation" || testType=="paired")
 
   dataList <- vector(mode="list", length=nSites)
 
@@ -173,7 +221,15 @@ generateIpdData <- function(n,
     isGroupA <- c(rep(TRUE, times=n1[i]), rep(FALSE, times=n2[i]))
     outcome2 <- NULL
 
-    if (analysisType=="correlation") {
+    if (isAncova) {
+      # Random assignment to the groups with equal chance
+      #
+      group <- sample(names(groupEffects), size=nNow, replace=TRUE)
+      covariate <- stats::rnorm(nNow)
+
+      outcome <- baseLineMean[i]+sigma[i]*(
+        groupEffects[group]+covariateSlope*covariate+stats::rnorm(nNow))
+    } else if (analysisType=="correlation") {
       # Group "A" has correlation esTrue, group "B" is uncorrelated
       #
       rho <- ifelse(isGroupA, esTrue[i], 0)
@@ -205,7 +261,12 @@ generateIpdData <- function(n,
     if (wantOutcome2)
       someDatFrame[["outcome2"]] <- outcome2
 
-    someDatFrame[["group"]] <- ifelse(isGroupA, "A", "B")
+    if (isAncova) {
+      someDatFrame[["group"]] <- group
+      someDatFrame[["covariate"]] <- covariate
+    } else {
+      someDatFrame[["group"]] <- ifelse(isGroupA, "A", "B")
+    }
 
     dataList[[i]] <- someDatFrame
   }
@@ -220,9 +281,13 @@ generateIpdData <- function(n,
                    "timeRecord"=Sys.Date() + 1:nTotal)
 
   dataSet[["site"]] <- factor(dataSet[["site"]], levels=siteId)
-  dataSet[["group"]] <- factor(dataSet[["group"]],
-                               levels=if (testType=="twoSample") c("A", "B") else "A",
-                               ordered=TRUE)
+  if (isAncova) {
+    dataSet[["group"]] <- factor(dataSet[["group"]], levels=names(groupEffects))
+  } else {
+    dataSet[["group"]] <- factor(dataSet[["group"]],
+                                 levels=if (testType=="twoSample") c("A", "B") else "A",
+                                 ordered=TRUE)
+  }
 
   rownames(dataSet) <- NULL
   return(dataSet)
@@ -254,15 +319,28 @@ generateIpdData <- function(n,
 #'   \item{correlation}{savi z-tests on the Fisher z-transformed sample
 #'   correlations r between outcome and outcome2, with a designObj of
 #'   \code{\link{designSaviZ}()} with \code{sigma=1}. For "oneSample" the
-#'   z-score is sqrt(n-3)*atanh(r), which tests whether the correlation is
-#'   zero. For "twoSample" it is sqrt(nEff)*(atanh(r1)-atanh(r2)) with
-#'   nEff=(n1-3)*(n2-3)/(n1+n2-6), which tests whether the correlations in the
-#'   two groups are equal. The effect size of the design is on the scale
-#'   of atanh(r).}
+#'   z-score is \code{sqrt(n-3)*atanh(r)}, which tests whether the
+#'   correlation is zero. For "twoSample" it is
+#'   \code{sqrt(nEff)*(atanh(r1)-atanh(r2))} with
+#'   \code{nEff=(n1-3)*(n2-3)/(n1+n2-6)}, which tests whether the correlations
+#'   in the two groups are equal. The effect size of the design is on the
+#'   scale of \code{atanh(r)}.}
+#' }
+#'
+#' \describe{
+#'   \item{ancova}{savi one-way analysis of variance, or of covariance if
+#'   \code{covariateCols} is given, with a designObj of
+#'   \code{designSaviAnova()} or \code{designSaviAncova()}. The group column
+#'   can have any number of levels, and the covariates are adjusted for
+#'   within each site. The standard deviation is unknown, unless \code{sigma}
+#'   is given. There is no relevance test for this analysis, so a site only
+#'   stops for an effect. A site contributes the e-value one until it has
+#'   more observations than covariates plus one, and as long as its
+#'   covariates are collinear.}
 #' }
 #'
 #' The testType "oneSample", "paired", or "twoSample" is taken from the
-#' designObj. For "paired" the test is the one-sample test on the differences
+#' designObj; for "ancova" it is "oneWay". For "paired" the test is the one-sample test on the differences
 #' outcome minus outcome2.
 #'
 #' To keep the computations fast the function only tracks running sums per
@@ -294,7 +372,8 @@ generateIpdData <- function(n,
 #' @param nPlanLimit logical, if \code{TRUE} then no more than the planned
 #' sample size \code{designObj$nPlan} of each group is used within a site.
 #' Default \code{FALSE}.
-#' @param analysisType either "auto" (default), "t", "z", or "correlation".
+#' @param analysisType either "auto" (default), "t", "z", "correlation", or
+#' "ancova".
 #' With "auto" the analysis is a t-test or a z-test depending on the function
 #' that made the designObj, and "correlation" if its testName is set to
 #' "Correlation".
@@ -303,6 +382,11 @@ generateIpdData <- function(n,
 #' @param siteCol,outcomeCol,outcome2Col,groupCol character strings, the names
 #' of the columns of dat with the site, the outcome, the second outcome, and
 #' the group. Defaults "site", "outcome", "outcome2", and "group".
+#' @param covariateCols character vector, the names of the numeric columns
+#' of dat to adjust for in the analysisType "ancova". \code{NULL} (default)
+#' gives the analysis of variance.
+#' @param sigma positive numeric, the known standard deviation for the
+#' analysisType "ancova". \code{NULL} (default) means unknown.
 #'
 #' @returns an object of class 'saviIpdMa', which is a list containing the
 #' following components:
@@ -393,10 +477,10 @@ saviIpdMa <- function(
     dat, designObj, alphaMeta=0.05^3,
     alphaRelevanceMeta=alphaMeta, nuMin=3,
     wantPaths=TRUE, nPlanLimit=FALSE,
-    analysisType=c("auto", "t", "z", "correlation"),
+    analysisType=c("auto", "t", "z", "correlation", "ancova"),
     nEffMin=2,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
-    groupCol="group") {
+    groupCol="group", covariateCols=NULL, sigma=NULL) {
 
   analysisType <- match.arg(analysisType)
 
@@ -404,15 +488,18 @@ saviIpdMa <- function(
   #
   testType <- designObj[["testType"]]
 
-  if (is.null(testType) || !(testType %in% c("oneSample", "paired", "twoSample")))
-    stop('The designObj should have testType "oneSample", "paired", or "twoSample".')
+  if (is.null(testType) ||
+      !(testType %in% c("oneSample", "paired", "twoSample", "oneWay")))
+    stop('The designObj should have testType "oneSample", "paired", ',
+         '"twoSample", or "oneWay".')
 
   if (analysisType=="auto") {
     testName <- designObj[["testName"]]
 
     analysisType <- if (is.null(testName)) "none" else
       switch(testName, "T-Test"="t", "Z-Test"="z",
-             "Correlation"="correlation", "none")
+             "Correlation"="correlation", "Anova"="ancova",
+             "Ancova"="ancova", "none")
 
     if (analysisType=="none")
       stop("Can't derive the analysisType from the designObj. Please ",
@@ -421,6 +508,18 @@ saviIpdMa <- function(
 
   if (analysisType=="correlation" && testType=="paired")
     stop('For correlations testType should be "oneSample" or "twoSample".')
+
+  isAncova <- analysisType=="ancova"
+
+  if (isAncova != (testType=="oneWay"))
+    stop('The analysisType "ancova" needs a designObj made with ',
+         "designSaviAnova() or designSaviAncova(), and the other way around.")
+
+  if (!isAncova && !is.null(covariateCols))
+    stop('covariateCols is only used for the analysisType "ancova".')
+
+  if (isAncova && nPlanLimit)
+    stop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
 
   alpha <- designObj[["alpha"]]
 
@@ -443,7 +542,8 @@ saviIpdMa <- function(
 
   neededColumns <- c(siteCol, outcomeCol,
                      if (wantOutcome2) outcome2Col,
-                     if (testType=="twoSample") groupCol)
+                     if (testType=="twoSample" || isAncova) groupCol,
+                     covariateCols)
   missingColumns <- setdiff(neededColumns, names(dat))
 
   if (length(missingColumns) > 0)
@@ -464,7 +564,39 @@ saviIpdMa <- function(
   nSites <- length(allSites)
   siteIndex <- match(siteVector, allSites)
 
-  if (testType=="twoSample") {
+  if (isAncova) {
+    # Note: Any number of groups. The first level is the reference, which
+    # does not influence the e-value.
+    #
+    groupVector <- as.character(dat[[groupCol]])
+    groupLevels <- if (is.factor(dat[[groupCol]]))
+      levels(droplevels(dat[[groupCol]]))
+    else
+      sort(unique(groupVector))
+
+    nGroups <- length(groupLevels)
+
+    if (nGroups < 2L)
+      stop("The group should have at least 2 levels.")
+
+    if (!is.null(designObj[["K"]]) && designObj[["K"]] != nGroups)
+      warning("The designObj is made for ", designObj[["K"]],
+              " groups, but the data have ", nGroups, ".")
+
+    groupIndex <- match(groupVector, groupLevels)
+    isFirstGroup <- !is.na(groupIndex)
+    isFirstGroup[is.na(groupIndex)] <- NA
+
+    covariateMat <- if (is.null(covariateCols))
+      matrix(0, nrow=nTotal, ncol=0L)
+    else
+      as.matrix(dat[, covariateCols, drop=FALSE])
+
+    if (!is.numeric(covariateMat))
+      stop("The covariates should be numeric.")
+
+    nCovariates <- ncol(covariateMat)
+  } else if (testType=="twoSample") {
     groupVector <- as.character(dat[[groupCol]])
     groupLevels <- if (is.factor(dat[[groupCol]]))
       levels(droplevels(dat[[groupCol]]))
@@ -494,6 +626,9 @@ saviIpdMa <- function(
   if (analysisType=="correlation")
     isMissing <- isMissing | is.na(yVector)
 
+  if (isAncova && nCovariates > 0L)
+    isMissing <- isMissing | !stats::complete.cases(covariateMat)
+
   ## Init: State per site ----
   #
   # Running sums per site and group, so an update does not depend on the
@@ -506,6 +641,16 @@ saviIpdMa <- function(
                        "n2", "sx2", "sxx2", "sy2", "syy2", "sxy2")))
 
   centreX <- centreY <- rep(NA_real_, times=nSites)
+
+  # For the ancova: per site the running cross-product matrix of
+  # (1, covariates, indicators of groups 2 to K, outcome), with the
+  # covariates and the outcome centred at the first values of the site.
+  #
+  if (isAncova) {
+    crossDim <- 1L+nCovariates+(nGroups-1L)+1L
+    crossList <- rep(list(matrix(0, nrow=crossDim, ncol=crossDim)), nSites)
+    centreCovariates <- matrix(NA_real_, nrow=nSites, ncol=nCovariates)
+  }
 
   nSamples <- integer(length=nSites)
   names(nSamples) <- allSites
@@ -563,11 +708,18 @@ saviIpdMa <- function(
 
       if (analysisType=="correlation")
         centreY[s] <- yVector[j]
+
+      if (isAncova)
+        centreCovariates[s, ] <- covariateMat[j, ]
     }
 
     x <- xVector[j]-centreX[s]
 
-    if (analysisType=="correlation") {
+    if (isAncova) {
+      someRow <- c(1, covariateMat[j, ]-centreCovariates[s, ],
+                   (2:nGroups==groupIndex[j])+0, x)
+      crossList[[s]] <- crossList[[s]]+tcrossprod(someRow)
+    } else if (analysisType=="correlation") {
       y <- yVector[j]-centreY[s]
       statsMat[s, offset+1:6] <- statsMat[s, offset+1:6] + c(1, x, x^2, y, y^2, x*y)
     } else {
@@ -578,11 +730,17 @@ saviIpdMa <- function(
 
     ## Compute: e-values of the site ----
     #
-    tempRes <- computeIpdMaSiteEValues(
-      "siteStats"=statsMat[s, ], "centreX"=centreX[s],
-      "designObj"=designObj, "analysisType"=analysisType,
-      "testType"=testType, "relevanceTest"=relevanceTest,
-      "nuMin"=nuMin, "nEffMin"=nEffMin)
+    tempRes <- if (isAncova) {
+      computeIpdMaAncovaEValue(
+        "crossMat"=crossList[[s]], "nCovariates"=nCovariates,
+        "parameter"=designObj[["parameter"]], "sigma"=sigma)
+    } else {
+      computeIpdMaSiteEValues(
+        "siteStats"=statsMat[s, ], "centreX"=centreX[s],
+        "designObj"=designObj, "analysisType"=analysisType,
+        "testType"=testType, "relevanceTest"=relevanceTest,
+        "nuMin"=nuMin, "nEffMin"=nEffMin)
+    }
 
     if (is.null(tempRes))
       next()
@@ -656,7 +814,10 @@ saviIpdMa <- function(
                    "relevanceParameter"=designObj[["relevanceTestSim"]][["parameter"]],
                    "alternative"=designObj[["alternative"]],
                    "h0"=designObj[["h0"]],
-                   "sigma"=if (analysisType=="z") designObj[["sigma"]] else NULL,
+                   "sigma"=if (analysisType=="z") designObj[["sigma"]] else
+                     if (isAncova) sigma,
+                   "groups"=if (isAncova) groupLevels,
+                   "covariates"=if (isAncova) covariateCols,
                    "esMin"=designObj[["esMin"]],
                    "pilot"=isTRUE(designObj[["pilot"]]))
 
@@ -780,11 +941,17 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
   sites <- settings[["sites"]]
   nSites <- length(sites)
 
-  testName <- switch(analysisType,
-                     "t"="T-Test", "z"="Z-Test", "correlation"="Correlation Test")
+  if (analysisType=="ancova") {
+    analysisName <- paste("Savi One-Way",
+                          if (length(settings[["covariates"]]) > 0) "Ancova" else "Anova",
+                          "IPD Meta-Analysis")
+  } else {
+    testName <- switch(analysisType, "t"="T-Test", "z"="Z-Test",
+                       "correlation"="Correlation Test")
 
-  analysisName <- paste(getNameTestType("testType"=testType, "testName"=testName),
-                        "IPD Meta-Analysis")
+    analysisName <- paste(getNameTestType("testType"=testType, "testName"=testName),
+                          "IPD Meta-Analysis")
+  }
 
   cat("\n")
   cat(strwrap(analysisName, prefix = prefix), sep = "\n")
@@ -794,6 +961,13 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
   #
   cat("data:  ", nSites, " sites, ", sum(x[["nSamples"]]), " of ",
       settings[["nTotal"]], " participants used\n", sep="")
+
+  if (analysisType=="ancova")
+    cat("groups: ", paste(settings[["groups"]], collapse=", "),
+        if (length(settings[["covariates"]]) > 0)
+          paste0("; covariates: ", paste(settings[["covariates"]], collapse=", ")),
+        "\n", sep="")
+
   cat("\n")
 
   ## Meta-analysis ----
@@ -832,7 +1006,12 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
 
   cat("\n")
 
-  if (analysisType=="correlation") {
+  if (analysisType=="ancova") {
+    alternativeName <- paste(
+      "at least one pairwise difference in",
+      if (length(settings[["covariates"]]) > 0) "adjusted means" else "means",
+      "is not equal to 0")
+  } else if (analysisType=="correlation") {
     alternativeName <- paste(
       if (testType=="twoSample")
         "true difference in correlations ('x' minus 'y') is"

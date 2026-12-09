@@ -1,0 +1,233 @@
+---
+title: "V. Network meta-analysis: Comparing treatments that were never compared directly"
+author: "Alexander Ly"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{V. Network meta-analysis: Comparing treatments that were never compared directly}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.height = 4,
+  fig.width = 8
+)
+```
+
+In the previous document all studies compared the same two conditions. Here we consider the situation where the studies compare different treatments. For instance, one study compares treatment A to treatment B, and another compares B to C. A network meta-analysis combines these studies, which also allows for a comparison of A to C, even though no study compared them directly.
+
+We illustrate the following:
+
+1. [How to run a network meta-analysis from arm-level summaries](#armBased)
+2. [How to run it from estimated differences between two treatments](#contrastBased)
+3. [Indirect comparisons: treatments that were never compared within a study](#indirect)
+4. [Why the common-effect method is the default for networks](#methods)
+5. [The network meta e-value will **not** over-inflate the type I error](#typeI)
+
+For this demonstration we use functions from the safestats package.
+
+```{r setup}
+library("safestats")
+```
+
+# The model
+Each study compares two or more out of K treatments. A study reports per arm an estimate, for instance the mean outcome, with a sampling variance that is treated as known. The estimate of the arm with treatment $a$ in study $i$ is assumed to be normally distributed with mean
+
+\begin{align}
+\text{level}_{i} + \text{effect}_{a} .
+\end{align}
+
+The level of a study is unknown and not of interest: studies can be run in different populations with different baselines. Only the differences between the arms of the same study are used. The effects of the treatments, on the other hand, are assumed to be the same in every study. The null hypothesis is that all treatments have the same effect.
+
+# 1. <a name = "armBased">A network meta-analysis from arm-level summaries</a>
+Suppose that four studies were run on the three treatments A, B and C. The first three studies each compared two treatments, and the fourth study had three arms. The data have one row per arm, with the estimate `yi` and its variance `vi`:
+
+```{r}
+dat <- data.frame(
+  study = c("S1", "S1", "S2", "S2", "S3", "S3", "S4", "S4", "S4"),
+  treat = c("A", "B", "A", "C", "B", "C", "A", "B", "C"),
+  yi = c(0.10, 0.45, -0.05, 0.50, 0.30, 0.55, 0.00, 0.25, 0.60),
+  vi = c(0.02, 0.03, 0.02, 0.04, 0.025, 0.02, 0.03, 0.02, 0.05)
+)
+dat
+```
+
+For means, `vi` is the squared standard error of the mean, that is, the variance of the outcome divided by the number of participants in the arm.
+
+The test is the savi version of the one-way analysis of variance with known variances, and its design object is made with `designSaviAnova`. The minimal clinically relevant effect `deltaMin` is the root mean square of the differences between pairs of treatments, in units of the standard deviation of a single observation. With `deltaMin=0.3` we thus aim to detect treatments that typically differ by 0.3 standard deviations.
+
+```{r}
+designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE)
+```
+
+The network meta-analysis is run with:
+
+```{r}
+res <- saviNma(yi, vi, treat=treat, study=study, data=dat,
+               designObj=designObj)
+res
+```
+
+The meta e-value of `r round(exp(res$logMetaE), 1)` exceeds 20, and we reject the null hypothesis that the three treatments are equally effective. Note that none of the four studies has an e-value of 20 or larger by itself.
+
+The output also shows the estimated difference for each pair of treatments with its standard error. These estimates are those of the classical common-effect (also known as fixed-effect) network meta-analysis: the inverse-variance weighted ones. The intervals are anytime-valid, and they hold for all pairs of treatments simultaneously. This makes each single interval conservative: here only the interval of C minus A excludes zero, although the test rejects the null.
+
+The estimates are also available as a data frame:
+
+```{r}
+knitr::kable(res$pairwise, digits=3)
+```
+
+As for `saviMa`, the following plot shows how the meta e-value grows as the studies are added:
+
+```{r}
+plot(res)
+```
+
+> If the unit of the estimates is not one standard deviation, then the argument `sigma` of `saviNma` should be set to the standard deviation of a single observation, as `deltaMin` is expressed in that unit.
+
+# 2. <a name = "contrastBased">A network meta-analysis from estimated differences</a>
+Studies with two arms often report only the estimated difference between the two treatments, with its standard error. Such data have one row per study, with the two treatments in `treat1` and `treat2`, and `yi` the estimate of `treat1` minus `treat2`:
+
+```{r}
+datContrast <- data.frame(
+  study = c("S1", "S2", "S3"),
+  treat1 = c("B", "C", "C"),
+  treat2 = c("A", "A", "B"),
+  yi = c(0.35, 0.55, 0.25),
+  vi = c(0.05, 0.06, 0.045)
+)
+
+resContrast <- saviNma(yi, vi, treat1=treat1, treat2=treat2, study=study,
+                       data=datContrast, designObj=designObj)
+resContrast
+```
+
+These three studies are the first three of the previous section: the differences are those of the two arms, and their variances are the sums of the variances of the two arms. Both formats therefore lead to the same e-values:
+
+```{r}
+knitr::kable(data.frame(
+  "study" = c("S1", "S2", "S3"),
+  "armBased" = res$studies$eValue[1:3],
+  "contrastBased" = resContrast$studies$eValue
+), digits=4)
+```
+
+A study with more than two arms needs the arm-based format, because the differences between its arms are correlated.
+
+# 3. <a name = "indirect">Indirect comparisons</a>
+The purpose of a network meta-analysis is to compare treatments that were never compared within one study. To illustrate this we only use the studies S1 (A versus B) and S3 (B versus C). No study compares A to C.
+
+```{r}
+datIndirect <- dat[dat$study %in% c("S1", "S3"), ]
+
+resIndirect <- saviNma(yi, vi, treat=treat, study=study, data=datIndirect,
+                       designObj=designObj)
+knitr::kable(resIndirect$pairwise, digits=3)
+```
+
+The column `direct` shows that A and C are not compared directly. Their difference is estimated by adding the two differences that are observed: C minus B, and B minus A. Its standard error is larger, as the uncertainties of both studies add up:
+
+```{r}
+# Estimate: (C - B) + (B - A)
+(0.55 - 0.30) + (0.45 - 0.10)
+
+# Standard error: the four arms contribute
+sqrt(0.025 + 0.02 + 0.02 + 0.03)
+```
+
+The reference treatment that is used for the computations does not influence the e-value, nor the estimates:
+
+```{r}
+resRefC <- saviNma(yi, vi, treat=treat, study=study, data=dat,
+                   designObj=designObj, reference="C")
+
+knitr::kable(data.frame(
+  "reference" = c("A", "C"),
+  "metaEValue" = exp(c(res$logMetaE, resRefC$logMetaE))
+), digits=3)
+```
+
+# 4. <a name = "methods">Why the common-effect method is the default for networks</a>
+As `saviMa`, the function `saviNma` has two methods.
+
+- `method="CE"` (default) computes one e-value for the whole network, in which the effects of the treatments are the same in all studies.
+- `method="product"` multiplies the e-values of the single studies.
+
+Both are e-values under the null hypothesis that no treatment differs from another in any study. For `saviMa` the product is the default, as it makes the fewest assumptions. For a network the situation is different. The product gives each study its own, unrelated, effects. The study of A versus B then only says something about A and B, and nothing links it to the study of B versus C. With the common-effect method both studies inform the same set of effects, which is what makes indirect comparisons possible.
+
+The following code compares the two methods on the four studies:
+
+```{r}
+resProduct <- saviNma(yi, vi, treat=treat, study=study, data=dat,
+                      designObj=designObj, method="product")
+
+knitr::kable(data.frame(
+  "method" = c("CE", "product"),
+  "metaEValue" = exp(c(res$logMetaE, resProduct$logMetaE))
+), digits=2)
+```
+
+The product of the four study e-values is `r round(exp(resProduct$logMetaE), 1)`, whereas the common-effect meta e-value is `r round(exp(res$logMetaE), 1)`. The product can show that not all treatments are equal, but it does not provide estimates for specific pairs of treatments, and it does not pool the direct and indirect evidence on the same pair.
+
+With two treatments a network meta-analysis reduces to an ordinary meta-analysis. The common-effect network meta e-value then equals the common-effect meta e-value of `saviMa` with a Gaussian mixture (`eType="eGauss"`):
+
+```{r}
+yi <- c(0.25, 0.42, 0.02)
+vi <- c(0.020, 0.030, 0.025)
+
+designObjTwo <- designSaviAnova(deltaMin=0.3, K=2, sigmaKnown=TRUE)
+resNmaTwo <- saviNma(yi=yi, vi=vi, treat1=rep("B", 3), treat2=rep("A", 3),
+                     designObj=designObjTwo)
+
+designObjZ <- designSaviZ(meanDiffMin=0.3, testType="twoSample", 
+                          eType="eGauss")
+resMaTwo <- saviMa(yi=yi, vi=vi, designObj=designObjZ, method="CE")
+
+knitr::kable(data.frame(
+  "func" = c("saviNma", "saviMa"),
+  "metaEValue" = exp(c(resNmaTwo$logMetaE, resMaTwo$logMetaE)),
+  "ciLower" = c(resNmaTwo$pairwise$ciLower, resMaTwo$confSeq[1]),
+  "ciUpper" = c(resNmaTwo$pairwise$ciUpper, resMaTwo$confSeq[2])
+), digits=4)
+```
+
+# 5. <a name = "typeI">The network meta e-value will **not** over-inflate the type I error</a>
+The function `generateNmaData` simulates the arm-level summaries of a network. The following code generates a network of five studies on three treatments with true effects 0, 0.3 and 0.5:
+
+```{r}
+studyDesigns <- list(c("A", "B"), c("A", "C"), c("B", "C"), 
+                     c("A", "B", "C"), c("B", "C"))
+
+simData <- generateNmaData(effects=c(A=0, B=0.3, C=0.5),
+                           studyDesigns=studyDesigns, n=40, seed=2)
+head(simData)
+
+resSim <- saviNma(data=simData, designObj=designObj)
+exp(resSim$logMetaE)
+```
+
+To assess the type I error we generate 1,000 of such networks under the null, that is, with three equally effective treatments, and count how often the meta e-value is 20 or larger:
+
+```{r}
+mIter <- 1000
+alpha <- 0.05
+
+set.seed(1)
+nullEValues <- replicate(mIter, {
+  nullData <- generateNmaData(effects=c(A=0, B=0, C=0),
+                              studyDesigns=studyDesigns, n=40)
+  exp(saviNma(data=nullData, designObj=designObj)$logMetaE)
+})
+
+sum(nullEValues >= 1/alpha)
+mean(nullEValues >= 1/alpha)
+```
+
+Hence, the null is falsely rejected in `r sum(nullEValues >= 1/alpha)` out of the 1,000 networks, far below the tolerable 5\%.
+
+# Concluding remarks
+With `saviNma` the evidence of studies on different sets of treatments can be combined into one e-value, with estimates and anytime-valid intervals for all pairs of treatments, including the pairs that were never compared directly. Two assumptions should be kept in mind: the reported variances are treated as known, and the effects of the treatments are assumed to be the same in all studies. The function does not test whether the direct and the indirect evidence agree.

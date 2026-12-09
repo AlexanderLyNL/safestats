@@ -16,7 +16,7 @@ makeGaussDesign <- function(g=1, testType="twoSample", relevanceTest=TRUE) {
   designObj
 }
 
-test_that("GEN: hand computed product, fixed-effect and relevance values", {
+test_that("GEN: hand computed product, common-effect and relevance values", {
   designObj <- makeGaussDesign()
 
   # Study 1: yi = 2, vi = 1, so nEff = 1, z = 2 and e = exp(1)/sqrt(2)
@@ -35,15 +35,15 @@ test_that("GEN: hand computed product, fixed-effect and relevance values", {
   expect_equal(res$studies$eRelevance, c(exp(3/2), exp(-1/2)))
   expect_equal(exp(res$logMetaERelevance), exp(1))
 
-  # Fixed-effect: estimate 1 with variance 1/2, so z = sqrt(2) and nEff = 2:
+  # Common-effect: estimate 1 with variance 1/2, so z = sqrt(2) and nEff = 2:
   # e = 3^(-1/2)*exp(2*2/(2*3)) = exp(2/3)/sqrt(3)
-  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="FE")
+  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="CE")
 
   expect_equal(unname(resFe$estimate), c(1, sqrt(1/2)))
   expect_equal(exp(resFe$logMetaE), exp(2/3)/sqrt(3))
   expect_equal(resFe$studies$eValue, res$studies$eValue)
 
-  # Fixed-effect relevance: positive side exp(3/2 - 1/2), negative side
+  # Common-effect relevance: positive side exp(3/2 - 1/2), negative side
   # exp(-5/2 - 1/2), so exp(1)
   expect_equal(exp(resFe$logMetaERelevance), exp(1))
 
@@ -70,12 +70,14 @@ test_that("GEN: decisions, thresholds and aliases of the method", {
   expect_equal(exp(resNull$logMetaERelevance), exp(-4))
   expect_equal(resNull$metaDecision, -1L)
 
-  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="FE")
+  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="CE")
 
-  for (alias in c("EE", "CE")) {
+  expect_equal(resFe$settings$method, "CE")
+
+  for (alias in c("FE", "EE")) {
     resAlias <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method=alias)
     expect_equal(resAlias$logMetaE, resFe$logMetaE)
-    expect_equal(resAlias$settings$method, "FE")
+    expect_equal(resAlias$settings$method, "CE")
   }
 })
 
@@ -137,9 +139,9 @@ test_that("ZCOR: hand computed example and agreement with GEN", {
 
   expect_equal(resCor$settings$measure, "ZCOR")
   expect_equal(resCor$studies$eValue, resGen$studies$eValue)
-  expect_equal(saviMa(ri=ri, ni=ni, designObj=designObj, method="FE")$logMetaE,
+  expect_equal(saviMa(ri=ri, ni=ni, designObj=designObj, method="CE")$logMetaE,
                saviMa(yi=atanh(ri), vi=1/(ni-3), designObj=designObj,
-                      method="FE")$logMetaE)
+                      method="CE")$logMetaE)
 })
 
 test_that("PR: hand computed example", {
@@ -216,12 +218,12 @@ test_that("MN and MD: hand computed t-statistics and e-values of saviTTest", {
   expect_equal(res2$studies$eValue, unname(rawRes$eValue))
 })
 
-test_that("MD: fixed-effect e-value", {
+test_that("MD: common-effect e-value", {
   designObj <- designSaviT(deltaMin=0.5, testType="twoSample", relevanceTest=TRUE)
 
   # With one study it is the e-value of that study
   resOne <- saviMa(measure="MD", m1i=5.1, m2i=4.5, sd1i=1.1, sd2i=1, n1i=40,
-                   n2i=45, designObj=designObj, method="FE")
+                   n2i=45, designObj=designObj, method="CE")
 
   expect_equal(exp(resOne$logMetaE), resOne$studies$eValue, tolerance=1e-8)
   expect_equal(exp(resOne$logMetaERelevance), resOne$studies$eRelevance)
@@ -231,14 +233,14 @@ test_that("MD: fixed-effect e-value", {
                sd2i=c(1, 1), n1i=c(40, 40), n2i=c(40, 40), designObj=designObj)
 
   resProduct <- do.call(saviMa, args)
-  resFe <- do.call(saviMa, c(args, method="FE"))
+  resFe <- do.call(saviMa, c(args, method="CE"))
 
   expect_gt(resFe$logMetaE, resProduct$logMetaE)
 
-  # Opposite effects: the product keeps the evidence, fixed-effect loses it
+  # Opposite effects: the product keeps the evidence, common-effect loses it
   args$m1i <- c(5.1, 4.0)
   resProduct <- do.call(saviMa, args)
-  resFe <- do.call(saviMa, c(args, method="FE"))
+  resFe <- do.call(saviMa, c(args, method="CE"))
 
   expect_gt(resProduct$logMetaE, log(10))
   expect_gt(resProduct$logMetaE, resFe$logMetaE+log(10))
@@ -247,12 +249,10 @@ test_that("MD: fixed-effect e-value", {
   # Other types than mom, eGauss and grow are refused
   designObjCauchy <- designSaviT(deltaMin=0.5, testType="twoSample", eType="eCauchy")
   expect_error(do.call(saviMa, c(utils::modifyList(args, list(designObj=designObjCauchy)),
-                                 method="FE")), "not available")
+                                 method="CE")), "not available")
 })
 
 test_that("OR: hand computed conditional e-values", {
-  skip_if_not_installed("BiasedUrn")
-
   # Table with 2 events out of 2 in group 1 and 0 out of 2 in group 2.
   # Given 2 events in total, the number in group 1 is 0, 1 or 2 with weights
   # 1, 4*psi and psi^2 at odds ratio psi. For x = 2:
@@ -282,10 +282,10 @@ test_that("OR: hand computed conditional e-values", {
   expect_equal(exp(res$logMetaE), 15/13)
   expect_equal(res$studies$nSamples, c(4, 4))
 
-  # Fixed-effect with the two point prior: the same table twice gives
+  # Common-effect with the two point prior: the same table twice gives
   # ((4/13)^2 + (1/13)^2)/2 / (1/6)^2 = 306/169
   resFe <- saviMa(measure="OR", ai=c(2, 2), bi=c(0, 0), ci=c(0, 0), di=c(2, 2),
-                  designObj=designObj, method="FE")
+                  designObj=designObj, method="CE")
 
   expect_equal(exp(resFe$logMetaE), 306/169)
   expect_equal(exp(resFe$logMetaERelevance), (24/13)^2)
@@ -363,7 +363,7 @@ test_that("generateMaData: format, reproducibility and use in saviMa", {
   expect_equal(rownames(res$studies), datT$study)
 })
 
-test_that("saviMa: same effect favours fixed-effect, opposite effects the product", {
+test_that("saviMa: same effect favours common-effect, opposite effects the product", {
   designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
 
   sameData <- generateMaData(nStudies=6, n=50, esTrue=0.3, seed=1)
@@ -372,25 +372,25 @@ test_that("saviMa: same effect favours fixed-effect, opposite effects the produc
 
   expect_equal(exp(saviMa(data=sameData, designObj=designObj)$logMetaE),
                10.35, tolerance=1e-3)
-  expect_equal(exp(saviMa(data=sameData, designObj=designObj, method="FE")$logMetaE),
+  expect_equal(exp(saviMa(data=sameData, designObj=designObj, method="CE")$logMetaE),
                162.78, tolerance=1e-4)
   expect_equal(exp(saviMa(data=mixedData, designObj=designObj)$logMetaE),
                505.5, tolerance=1e-4)
-  expect_lt(exp(saviMa(data=mixedData, designObj=designObj, method="FE")$logMetaE),
+  expect_lt(exp(saviMa(data=mixedData, designObj=designObj, method="CE")$logMetaE),
             0.1)
 })
 
 test_that("saviMa: print and plot", {
   designObj <- makeGaussDesign()
   res <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj)
-  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="FE")
+  resFe <- saviMa(yi=c(2, 0), vi=c(1, 1), designObj=designObj, method="CE")
 
   expect_s3_class(res, "saviMa")
   expect_output(print(res), "Savi Two Sample Z-Test Meta-Analysis")
   expect_output(print(res), "meta e-value = 1.359")
   expect_output(print(res), "meta e-relevance = 2.718")
   expect_output(print(res), "product of the study e-values")
-  expect_output(print(resFe), "fixed-effect")
+  expect_output(print(resFe), "common-effect")
   expect_output(print(res, maxStudies=1), "studies: e-value")
 
   pdf(NULL)
@@ -409,10 +409,10 @@ test_that("saviMa: confidence sequence", {
   yi <- c(0.25, 0.42, 0.02, 0.24, 0.33)
   vi <- c(0.020, 0.030, 0.025, 0.015, 0.020)
 
-  # Fixed-effect with the normal prior: after each study
+  # Common-effect with the normal prior: after each study
   #   estimate -/+ se*sqrt((1+g)/g*log((1+g)/alpha^2)), g = psiMin^2/se^2
   designGauss <- designSaviZ(meanDiffMin=0.3, testType="twoSample", eType="eGauss")
-  resGauss <- saviMa(yi=yi, vi=vi, designObj=designGauss, method="FE")
+  resGauss <- saviMa(yi=yi, vi=vi, designObj=designGauss, method="CE")
 
   se2 <- 1/cumsum(1/vi)
   estimate <- cumsum(yi/vi)*se2
@@ -434,7 +434,7 @@ test_that("saviMa: confidence sequence", {
   # The moment prior: the null value at a bound has meta e-value 1/alpha
   designMom <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
 
-  for (method in c("product", "FE")) {
+  for (method in c("product", "CE")) {
     res <- saviMa(yi=yi, vi=vi, designObj=designMom, method=method)
 
     expect_true(all(is.finite(res$confSeq)))
@@ -451,7 +451,7 @@ test_that("saviMa: confidence sequence", {
 
   # The product interval is the wider one when the studies agree
   resProduct <- saviMa(yi=yi, vi=vi, designObj=designMom)
-  resFe <- saviMa(yi=yi, vi=vi, designObj=designMom, method="FE")
+  resFe <- saviMa(yi=yi, vi=vi, designObj=designMom, method="CE")
 
   expect_lt(resProduct$confSeq[1], resFe$confSeq[1])
   expect_gt(resProduct$confSeq[2], resFe$confSeq[2])
@@ -461,7 +461,7 @@ test_that("saviMa: confidence sequence", {
                                           eType="mom"), tolerance=1e-8)
 
   # A higher level gives a wider interval, NULL skips it
-  resWide <- saviMa(yi=yi, vi=vi, designObj=designMom, method="FE", ciValue=0.99)
+  resWide <- saviMa(yi=yi, vi=vi, designObj=designMom, method="CE", ciValue=0.99)
   expect_lt(resWide$confSeq[1], resFe$confSeq[1])
   expect_null(saviMa(yi=yi, vi=vi, designObj=designMom, ciValue=NULL)$confSeq)
 
@@ -473,7 +473,7 @@ test_that("saviMa: confidence sequence", {
   # One-sided: a lower bound only
   designGreater <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
                                alternative="greater")
-  resGreater <- saviMa(yi=yi, vi=vi, designObj=designGreater, method="FE")
+  resGreater <- saviMa(yi=yi, vi=vi, designObj=designGreater, method="CE")
 
   expect_equal(resGreater$confSeq[2], Inf)
   expect_gt(resGreater$confSeq[1], resFe$confSeq[1])

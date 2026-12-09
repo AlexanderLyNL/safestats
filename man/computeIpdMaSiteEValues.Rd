@@ -27,7 +27,8 @@ their products. First for group 1, then for group 2.}
 \code{\link{designSaviZ}()}, which is used at every site. A relevance test
 is only run if it is made with \code{relevanceTest=TRUE}.}
 
-\item{analysisType}{either "auto" (default), "t", "z", or "correlation".
+\item{analysisType}{either "auto" (default), "t", "z", "correlation", or
+"ancova".
 With "auto" the analysis is a t-test or a z-test depending on the function
 that made the designObj, and "correlation" if its testName is set to
 "Correlation".}

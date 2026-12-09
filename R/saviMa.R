@@ -59,11 +59,11 @@
 #'   only some studies have an effect. The price is that each study pays
 #'   for learning its effect, which costs evidence when the studies are
 #'   small and in fact share one effect.}
-#'   \item{"FE"}{The fixed-effect (also: equal-effects or common-effect)
-#'   meta e-value. The alternative is that all studies share one effect,
+#'   \item{"CE"}{The common-effect meta e-value, also known as fixed-effect
+#'   or equal-effects. The alternative is that all studies share one effect,
 #'   and the prior of the design is put on that common effect. For the
 #'   z-test measures this is the e-value of the inverse-variance weighted
-#'   estimate, as in a fixed-effect meta-analysis; for the other measures
+#'   estimate, as in a common-effect meta-analysis; for the other measures
 #'   see \code{\link{saviMaMeasures}}. It is the same as multiplying the
 #'   studies while each study starts from what the previous ones learned.
 #'   It does well when the effects are alike, and can lose all evidence
@@ -79,7 +79,7 @@
 #' \code{designSaviZ(meanDiffMin=0.3, testType="twoSample")} and
 #' \code{alphaMeta=0.05}. The last example below reproduces it.
 #' \tabular{lrrrr}{
-#'   \strong{True effects} \tab \strong{Median e, product} \tab \strong{Median e, FE} \tab \strong{P(e >= 20), product} \tab \strong{P(e >= 20), FE} \cr
+#'   \strong{True effects} \tab \strong{Median e, product} \tab \strong{Median e, CE} \tab \strong{P(e >= 20), product} \tab \strong{P(e >= 20), CE} \cr
 #'   None \tab 0.03 \tab 0.08 \tab 0.002 \tab 0 \cr
 #'   0.3 in all studies \tab 28 \tab 266 \tab 0.54 \tab 0.78 \cr
 #'   0.45 and -0.45, alternating \tab 28,982 \tab 0.08 \tab 0.96 \tab 0 \cr
@@ -89,7 +89,7 @@
 #' The last two columns are the proportions of the 500 meta-analyses in
 #' which the meta e-value is at least 20.
 #'
-#' Fixed-effect does better when the studies share an effect. The product
+#' Common-effect does better when the studies share an effect. The product
 #' does better when the effects differ in sign, vary strongly, or are
 #' present in only some of the studies.
 #'
@@ -101,7 +101,7 @@
 #' sequence, shown by \code{plot(x, wantConfSeqPlot=TRUE)}. It is available
 #' for every eType, also for the default moment prior "mom".
 #'
-#' With \code{method="FE"} and a two-sided eType "eGauss" the interval is
+#' With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 #' \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},
 #' \quad g = \psi_{min}^2/se^2,}
 #' with \eqn{\hat\theta} the inverse-variance weighted estimate, se its
@@ -151,8 +151,8 @@
 #' @param designObj a design object: made with \code{\link{designSaviZ}} for
 #' "GEN", "ZCOR" and "PR", with \code{\link{designSaviT}} for "MD" and "MN",
 #' and with \code{\link{designSaviMaOddsRatio}} for "OR".
-#' @param method "product" (default) or "FE", see the section on methods.
-#' "EE" and "CE" are other names for "FE".
+#' @param method "product" (default) or "CE", see the section on methods.
+#' "FE" (fixed-effect) and "EE" (equal-effects) are other names for "CE".
 #' @param alphaMeta numeric in (0, 1). The meta e-value is compared to
 #' 1/alphaMeta.
 #' @param alphaRelevanceMeta numeric in (0, 1). The meta e-relevance value is
@@ -202,25 +202,25 @@
 #' res
 #' plot(res)
 #'
-#' # Fixed-effect: one effect common to all studies
+#' # Common-effect: one effect common to all studies
 #' resFe <- saviMa(yi, vi, data=data, slab=study, designObj=designObj,
-#'                 method="FE")
+#'                 method="CE")
 #' resFe
 #' plot(resFe)
 #'
 #' ## When does which method do well?
 #'
-#' # 1. All studies share the effect 0.3: fixed-effect gathers more evidence
+#' # 1. All studies share the effect 0.3: common-effect gathers more evidence
 #' sameData <- generateMaData(nStudies=6, n=50, esTrue=0.3, seed=1)
 #' saviMa(data=sameData, designObj=designObj)
-#' saviMa(data=sameData, designObj=designObj, method="FE")
+#' saviMa(data=sameData, designObj=designObj, method="CE")
 #'
 #' # 2. The effects differ in sign and cancel in the pooled estimate: the
-#' # product still finds them, fixed-effect does not
+#' # product still finds them, common-effect does not
 #' mixedData <- generateMaData(nStudies=6, n=50, seed=1,
 #'                             esTrue=c(0.45, -0.45, 0.45, -0.45, 0.45, -0.45))
 #' saviMa(data=mixedData, designObj=designObj)
-#' saviMa(data=mixedData, designObj=designObj, method="FE")
+#' saviMa(data=mixedData, designObj=designObj, method="CE")
 #'
 #' # 3. The table in the section on methods: 500 meta-analyses per scenario
 #' \donttest{
@@ -241,13 +241,13 @@
 #'     # ciValue=NULL skips the confidence sequence, which saves time
 #'     c(exp(saviMa(data=dat, designObj=designObjSim,
 #'                  ciValue=NULL)$logMetaE),
-#'       exp(saviMa(data=dat, designObj=designObjSim, method="FE",
+#'       exp(saviMa(data=dat, designObj=designObjSim, method="CE",
 #'                  ciValue=NULL)$logMetaE))
 #'   })
 #'
-#'   c("medianProduct"=median(eValues[1, ]), "medianFE"=median(eValues[2, ]),
+#'   c("medianProduct"=median(eValues[1, ]), "medianCE"=median(eValues[2, ]),
 #'     "reaches20Product"=mean(eValues[1, ] >= 20),
-#'     "reaches20FE"=mean(eValues[2, ] >= 20))
+#'     "reaches20CE"=mean(eValues[2, ] >= 20))
 #' }))
 #'
 #' signif(simTable, 3)
@@ -271,17 +271,15 @@
 #'        n1i=c(40, 55, 48), n2i=c(42, 50, 48), designObj=designObjT)
 #'
 #' # Two-by-two tables
-#' if (requireNamespace("BiasedUrn", quietly=TRUE)) {
-#'   designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
-#'   saviMa(measure="OR", ai=c(32, 52, 25), bi=c(18, 38, 25),
-#'          ci=c(20, 34, 16), di=c(30, 56, 34), designObj=designObjOr)
-#' }
+#' designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
+#' saviMa(measure="OR", ai=c(32, 52, 25), bi=c(18, 38, 25),
+#'        ci=c(20, 34, 16), di=c(30, 56, 34), designObj=designObjOr)
 saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
                    m1i=NULL, m2i=NULL, sd1i=NULL, sd2i=NULL, mi=NULL, sdi=NULL,
                    ai=NULL, bi=NULL, ci=NULL, di=NULL, xi=NULL,
                    data=NULL, slab=NULL, subset=NULL,
                    measure=c("GEN", "ZCOR", "PR", "MD", "MN", "OR"),
-                   designObj, method=c("product", "FE", "EE", "CE"),
+                   designObj, method=c("product", "CE", "FE", "EE"),
                    alphaMeta=0.05, alphaRelevanceMeta=alphaMeta,
                    p0=0.5, nuMin=3, ciValue=1-alphaMeta) {
 
@@ -290,9 +288,9 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
 
   method <- match.arg(method)
 
-  # Note: Equal-effects and common-effect are other names for fixed-effect
-  if (method %in% c("EE", "CE"))
-    method <- "FE"
+  # Note: Common-effect and equal-effects are other names for common-effect
+  if (method %in% c("FE", "EE"))
+    method <- "CE"
 
   stopifnot(alphaMeta > 0, alphaMeta < 1,
             alphaRelevanceMeta > 0, alphaRelevanceMeta < 1)
@@ -532,7 +530,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   #
   eValues <- eRelevance <- statistic <- pValues <- rep(NA_real_, k)
 
-  # The fixed-effect e-relevance value needs the one-sided values per study
+  # The common-effect e-relevance value needs the one-sided values per study
   sides <- if (alternative=="twoSided") c("greater", "less") else alternative
   relevanceSides <- matrix(NA_real_, nrow=k, ncol=length(sides),
                            dimnames=list(NULL, sides))
@@ -628,7 +626,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       )[["p.value"]]
     }
 
-    if (relevanceTest && method=="FE")
+    if (relevanceTest && method=="CE")
       relevanceSides[i, ] <- vapply(sides, relevanceFunc, numeric(1))
   }
 
@@ -663,7 +661,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
     logMetaERelevancePath <- if (relevanceTest) cumsum(log(eRelevance)) else
       rep(NA_real_, k)
   } else {
-    logMetaEPath <- vapply(seq_len(k), function(i) computeSaviMaFixedEffect(
+    logMetaEPath <- vapply(seq_len(k), function(i) computeSaviMaCommonEffect(
       studies[seq_len(i), , drop=FALSE], "analysisType"=analysisType,
       "parameter"=if (analysisType=="2x2") designObj[["esMin"]] else parameter,
       "eType"=if (is.null(eType)) "eGauss" else eType,
@@ -884,9 +882,9 @@ generateMaData <- function(nStudies, n, esTrue, tau=0,
   return(result)
 }
 
-#' Fixed-Effect Meta e-Value
+#' Common-Effect Meta e-Value
 #'
-#' Helper function of \code{\link{saviMa}} for \code{method="FE"}. Computes
+#' Helper function of \code{\link{saviMa}} for \code{method="CE"}. Computes
 #' the log of the e-value for the null of no effect in any study against the
 #' alternative that all studies share one effect, with the prior of the
 #' design on that common effect.
@@ -909,9 +907,9 @@ generateMaData <- function(nStudies, n, esTrue, tau=0,
 #' @param nuMin studies with at most this many degrees of freedom are
 #' skipped for "t".
 #'
-#' @return numeric, the log of the fixed-effect meta e-value.
+#' @return numeric, the log of the common-effect meta e-value.
 #' @keywords internal
-computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
+computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
                                      alternative, h0=0, nuMin=3) {
   if (analysisType=="z") {
     weights <- 1/studies[["vi"]]
@@ -942,9 +940,6 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
     logLr <- function(effect) suppressWarnings(
       sum(stats::dt(tStats, df=nus, ncp=rootNEffs*effect, log=TRUE))-logNull)
   } else {
-    if (!requireNamespace("BiasedUrn", quietly=TRUE))
-      stop("The package BiasedUrn is needed for two-by-two tables.")
-
     nEvents <- studies[["ai"]]+studies[["ci"]]
     usable <- nEvents > 0 & nEvents < studies[["n1"]]+studies[["n2"]]
 
@@ -985,7 +980,7 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
     priorSd <- size
     logPrior <- function(x) stats::dnorm(x, sd=priorSd, log=TRUE)
   } else {
-    stop('method="FE" is not available for eType "', eType,
+    stop('method="CE" is not available for eType "', eType,
          '" with this measure. Use "mom", "eGauss" or "grow".')
   }
 
@@ -1033,7 +1028,7 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
 #' null "the effect is theta0 in all studies" is smaller than
 #' \code{1/(1-ciValue)}.
 #'
-#' For \code{method="FE"} with a two-sided eType "eGauss" this is the
+#' For \code{method="CE"} with a two-sided eType "eGauss" this is the
 #' interval
 #' \code{estimate -/+ se*sqrt((1+g)/g*log((1+g)/alpha^2))} with
 #' \code{g = nEff*parameter}, that is, the minimal relevant effect squared
@@ -1045,14 +1040,14 @@ computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
 #' result is then \code{c(NA, NA)}.
 #'
 #' @param studies the studies data frame made by \code{saviMa}.
-#' @param method "product" or "FE".
+#' @param method "product" or "CE".
 #' @param parameter,eType,alternative as in \code{\link{saviZTestStat}}.
 #' @param ciValue numeric in (0, 1), the confidence level.
 #'
 #' @return numeric vector of length two, the lower and upper bound. For a
 #' one-sided alternative one of the bounds is infinite.
 #' @keywords internal
-computeSaviMaConfInt <- function(studies, method=c("product", "FE"), parameter,
+computeSaviMaConfInt <- function(studies, method=c("product", "CE"), parameter,
                                  eType, alternative="twoSided", ciValue=0.95) {
   method <- match.arg(method)
 
@@ -1067,8 +1062,8 @@ computeSaviMaConfInt <- function(studies, method=c("product", "FE"), parameter,
   ## Log meta e-value of the null theta0, minus the threshold ----
   #
   target <- function(theta0) {
-    logE <- if (method=="FE") {
-      computeSaviMaFixedEffect(studies, "analysisType"="z", "parameter"=parameter,
+    logE <- if (method=="CE") {
+      computeSaviMaCommonEffect(studies, "analysisType"="z", "parameter"=parameter,
                                "eType"=eType, "alternative"=alternative, "h0"=theta0)
     } else {
       sum(vapply(seq_along(y), function(i) log(saviZTestStat(
@@ -1203,15 +1198,11 @@ designSaviMaOddsRatio <- function(
 #' @export
 #'
 #' @examples
-#' if (requireNamespace("BiasedUrn", quietly=TRUE))
-#'   saviTwoPropConditionalStat(ya=12, na=20, nb=20, n1=19,
-#'                              logOddsRatio=log(2))
+#' saviTwoPropConditionalStat(ya=12, na=20, nb=20, n1=19,
+#'                            logOddsRatio=log(2))
 saviTwoPropConditionalStat <- function(ya, na, nb, n1, logOddsRatio,
                                        eType=c("eGauss", "grow"),
                                        alternative=c("twoSided", "greater", "less")) {
-  if (!requireNamespace("BiasedUrn", quietly=TRUE))
-    stop("The package BiasedUrn is needed for two-by-two tables.")
-
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
   logOddsRatio <- abs(unname(logOddsRatio))
@@ -1264,9 +1255,8 @@ saviTwoPropConditionalStat <- function(ya, na, nb, n1, logOddsRatio,
 #' @export
 #'
 #' @examples
-#' if (requireNamespace("BiasedUrn", quietly=TRUE))
-#'   saviRelevanceTwoPropConditionalStat(ya=10, na=20, nb=20, n1=19,
-#'                                       logOddsRatio=log(2))
+#' saviRelevanceTwoPropConditionalStat(ya=10, na=20, nb=20, n1=19,
+#'                                     logOddsRatio=log(2))
 saviRelevanceTwoPropConditionalStat <- function(
     ya, na, nb, n1, logOddsRatio,
     alternative=c("twoSided", "greater", "less")) {
@@ -1344,8 +1334,8 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
       if (measure=="GEN") paste0(", sigma = ", formatNumber(settings[["sigma"]])),
       if (measure=="MD" && isFALSE(settings[["varEqual"]])) ", Welch",
       "\n", sep="")
-  cat("method: ", if (settings[["method"]]=="FE")
-    "fixed-effect (FE), one effect common to all studies" else
+  cat("method: ", if (settings[["method"]]=="CE")
+    "common-effect (CE), one effect shared by all studies" else
       "product of the study e-values", "\n", sep="")
 
   alphaMeta <- settings[["alphaMeta"]]
@@ -1476,16 +1466,16 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #'   \code{"OR"} \tab log odds ratio \tab sum of the reciprocal cells \tab \code{ai} given \code{ai+ci} \tab - \cr
 #' }
 #'
-#' @section Fixed-effect meta e-value per measure:
-#' With \code{method="FE"} all studies are taken to share one effect, on
+#' @section Common-effect meta e-value per measure:
+#' With \code{method="CE"} all studies are taken to share one effect, on
 #' which the prior of the design is put.
 #' \tabular{ll}{
-#'   \strong{measure} \tab \strong{Fixed-effect meta e-value} \cr
+#'   \strong{measure} \tab \strong{Common-effect meta e-value} \cr
 #'   \code{"GEN"}, \code{"ZCOR"}, \code{"PR"} \tab z-test e-value of the inverse-variance weighted estimate \code{sum(yi/vi)/sum(1/vi)}, which has variance \code{1/sum(1/vi)}, with the sum of the nEff as effective sample size \cr
 #'   \code{"MD"}, \code{"MN"} \tab the noncentral t likelihood ratios of the studies multiplied at a common standardised effect, averaged over the prior; for eType "mom", "eGauss" and "grow" \cr
 #'   \code{"OR"} \tab the noncentral hypergeometric likelihood ratios of the tables multiplied at a common log odds ratio, averaged over the prior \cr
 #' }
-#' The fixed-effect meta e-relevance value is the likelihood ratio of all
+#' The common-effect meta e-relevance value is the likelihood ratio of all
 #' studies at a common effect of the relevance size, which is the product of
 #' those of the studies, taken per sign for a two-sided test.
 #'

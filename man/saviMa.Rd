@@ -28,7 +28,7 @@ saviMa(
   subset = NULL,
   measure = c("GEN", "ZCOR", "PR", "MD", "MN", "OR"),
   designObj,
-  method = c("product", "FE", "EE", "CE"),
+  method = c("product", "CE", "FE", "EE"),
   alphaMeta = 0.05,
   alphaRelevanceMeta = alphaMeta,
   p0 = 0.5,
@@ -75,8 +75,8 @@ studies.}
 "GEN", "ZCOR" and "PR", with \code{\link{designSaviT}} for "MD" and "MN",
 and with \code{\link{designSaviMaOddsRatio}} for "OR".}
 
-\item{method}{"product" (default) or "FE", see the section on methods.
-"EE" and "CE" are other names for "FE".}
+\item{method}{"product" (default) or "CE", see the section on methods.
+"FE" (fixed-effect) and "EE" (equal-effects) are other names for "CE".}
 
 \item{alphaMeta}{numeric in (0, 1). The meta e-value is compared to
 1/alphaMeta.}
@@ -165,11 +165,11 @@ the effects differ between studies, in size or even in sign, or when
 only some studies have an effect. The price is that each study pays
 for learning its effect, which costs evidence when the studies are
 small and in fact share one effect.}
-\item{"FE"}{The fixed-effect (also: equal-effects or common-effect)
-meta e-value. The alternative is that all studies share one effect,
+\item{"CE"}{The common-effect meta e-value, also known as fixed-effect
+or equal-effects. The alternative is that all studies share one effect,
 and the prior of the design is put on that common effect. For the
 z-test measures this is the e-value of the inverse-variance weighted
-estimate, as in a fixed-effect meta-analysis; for the other measures
+estimate, as in a common-effect meta-analysis; for the other measures
 see \code{\link{saviMaMeasures}}. It is the same as multiplying the
 studies while each study starts from what the previous ones learned.
 It does well when the effects are alike, and can lose all evidence
@@ -185,7 +185,7 @@ known standard deviation one, analysed with
 \code{designSaviZ(meanDiffMin=0.3, testType="twoSample")} and
 \code{alphaMeta=0.05}. The last example below reproduces it.
 \tabular{lrrrr}{
-\strong{True effects} \tab \strong{Median e, product} \tab \strong{Median e, FE} \tab \strong{P(e >= 20), product} \tab \strong{P(e >= 20), FE} \cr
+\strong{True effects} \tab \strong{Median e, product} \tab \strong{Median e, CE} \tab \strong{P(e >= 20), product} \tab \strong{P(e >= 20), CE} \cr
 None \tab 0.03 \tab 0.08 \tab 0.002 \tab 0 \cr
 0.3 in all studies \tab 28 \tab 266 \tab 0.54 \tab 0.78 \cr
 0.45 and -0.45, alternating \tab 28,982 \tab 0.08 \tab 0.96 \tab 0 \cr
@@ -195,7 +195,7 @@ Normal around 0 with standard deviation 0.5 \tab 27,189 \tab 0.7 \tab 0.86 \tab 
 The last two columns are the proportions of the 500 meta-analyses in
 which the meta e-value is at least 20.
 
-Fixed-effect does better when the studies share an effect. The product
+Common-effect does better when the studies share an effect. The product
 does better when the effects differ in sign, vary strongly, or are
 present in only some of the studies.
 }
@@ -209,7 +209,7 @@ meta e-value of "the effect is theta0 in all studies" stays below
 sequence, shown by \code{plot(x, wantConfSeqPlot=TRUE)}. It is available
 for every eType, also for the default moment prior "mom".
 
-With \code{method="FE"} and a two-sided eType "eGauss" the interval is
+With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},
 \quad g = \psi_{min}^2/se^2,}
 with \eqn{\hat\theta} the inverse-variance weighted estimate, se its
@@ -255,25 +255,25 @@ res <- saviMa(yi, vi, data=data, slab=study, designObj=designObj)
 res
 plot(res)
 
-# Fixed-effect: one effect common to all studies
+# Common-effect: one effect common to all studies
 resFe <- saviMa(yi, vi, data=data, slab=study, designObj=designObj,
-                method="FE")
+                method="CE")
 resFe
 plot(resFe)
 
 ## When does which method do well?
 
-# 1. All studies share the effect 0.3: fixed-effect gathers more evidence
+# 1. All studies share the effect 0.3: common-effect gathers more evidence
 sameData <- generateMaData(nStudies=6, n=50, esTrue=0.3, seed=1)
 saviMa(data=sameData, designObj=designObj)
-saviMa(data=sameData, designObj=designObj, method="FE")
+saviMa(data=sameData, designObj=designObj, method="CE")
 
 # 2. The effects differ in sign and cancel in the pooled estimate: the
-# product still finds them, fixed-effect does not
+# product still finds them, common-effect does not
 mixedData <- generateMaData(nStudies=6, n=50, seed=1,
                             esTrue=c(0.45, -0.45, 0.45, -0.45, 0.45, -0.45))
 saviMa(data=mixedData, designObj=designObj)
-saviMa(data=mixedData, designObj=designObj, method="FE")
+saviMa(data=mixedData, designObj=designObj, method="CE")
 
 # 3. The table in the section on methods: 500 meta-analyses per scenario
 \donttest{
@@ -294,13 +294,13 @@ simTable <- t(sapply(scenarios, function(esFunc) {
     # ciValue=NULL skips the confidence sequence, which saves time
     c(exp(saviMa(data=dat, designObj=designObjSim,
                  ciValue=NULL)$logMetaE),
-      exp(saviMa(data=dat, designObj=designObjSim, method="FE",
+      exp(saviMa(data=dat, designObj=designObjSim, method="CE",
                  ciValue=NULL)$logMetaE))
   })
 
-  c("medianProduct"=median(eValues[1, ]), "medianFE"=median(eValues[2, ]),
+  c("medianProduct"=median(eValues[1, ]), "medianCE"=median(eValues[2, ]),
     "reaches20Product"=mean(eValues[1, ] >= 20),
-    "reaches20FE"=mean(eValues[2, ] >= 20))
+    "reaches20CE"=mean(eValues[2, ] >= 20))
 }))
 
 signif(simTable, 3)
@@ -324,9 +324,7 @@ saviMa(measure="MD", m1i=c(5.1, 4.9, 5.4), m2i=c(4.6, 4.5, 4.9),
        n1i=c(40, 55, 48), n2i=c(42, 50, 48), designObj=designObjT)
 
 # Two-by-two tables
-if (requireNamespace("BiasedUrn", quietly=TRUE)) {
-  designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
-  saviMa(measure="OR", ai=c(32, 52, 25), bi=c(18, 38, 25),
-         ci=c(20, 34, 16), di=c(30, 56, 34), designObj=designObjOr)
-}
+designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
+saviMa(measure="OR", ai=c(32, 52, 25), bi=c(18, 38, 25),
+       ci=c(20, 34, 16), di=c(30, 56, 34), designObj=designObjOr)
 }

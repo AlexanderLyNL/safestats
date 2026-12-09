@@ -6,7 +6,7 @@
 \usage{
 computeSaviMaConfInt(
   studies,
-  method = c("product", "FE"),
+  method = c("product", "CE"),
   parameter,
   eType,
   alternative = "twoSided",
@@ -16,7 +16,7 @@ computeSaviMaConfInt(
 \arguments{
 \item{studies}{the studies data frame made by \code{saviMa}.}
 
-\item{method}{"product" or "FE".}
+\item{method}{"product" or "CE".}
 
 \item{parameter, eType, alternative}{as in \code{\link{saviZTestStat}}.}
 
@@ -34,7 +34,7 @@ null "the effect is theta0 in all studies" is smaller than
 \code{1/(1-ciValue)}.
 }
 \details{
-For \code{method="FE"} with a two-sided eType "eGauss" this is the
+For \code{method="CE"} with a two-sided eType "eGauss" this is the
 interval
 \code{estimate -/+ se*sqrt((1+g)/g*log((1+g)/alpha^2))} with
 \code{g = nEff*parameter}, that is, the minimal relevant effect squared

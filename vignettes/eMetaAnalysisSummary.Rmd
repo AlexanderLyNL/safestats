@@ -1,0 +1,285 @@
+---
+title: "IV. Meta-analysis of summary statistics: Combining the evidence of finished studies"
+author: "Alexander Ly"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{IV. Meta-analysis of summary statistics: Combining the evidence of finished studies}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.height = 4,
+  fig.width = 8
+)
+```
+
+In the previous documents we saw that the evidence of a follow-up study can be combined with that of the original study by multiplying their e-values. Here we consider the situation where all studies are finished, and each study reports a summary only, for instance, an estimated mean difference with its standard error. The function `saviMa` turns such summaries into one e-value per study, and combines these into a meta e-value.
+
+We illustrate the following:
+
+1. [How to run a meta-analysis from estimates and standard errors](#firstMa)
+2. [The two ways to combine studies: the product of the study e-values, and the common-effect meta e-value](#methods)
+3. [Which summaries can be analysed: the measures](#measures)
+4. [Anytime-valid confidence sequences for the common effect](#confSeq)
+5. [The meta e-value will **not** over-inflate the type I error](#typeI)
+
+The interface of `saviMa` follows that of the function `rma` from the metafor package, so that data prepared for a classical meta-analysis can be used as is.
+
+For this demonstration we use functions from the safestats package.
+
+```{r setup}
+library("safestats")
+```
+
+# 1. <a name = "firstMa">A meta-analysis from estimates and standard errors</a>
+Suppose that five studies compared a treatment to a control, and that each study reports the estimated mean difference `yi` and its sampling variance `vi`, that is, the squared standard error:
+
+```{r}
+dat <- data.frame(
+  study = c("Study 1", "Study 2", "Study 3", "Study 4", "Study 5"),
+  yi = c(0.25, 0.42, 0.02, 0.24, 0.33),
+  vi = c(0.020, 0.030, 0.025, 0.015, 0.020)
+)
+dat
+```
+
+As for a single study, we first create a design object. The sampling variances are treated as known, as is usual in meta-analysis, hence the z-test. Suppose that the minimal clinically relevant mean difference is 0.3, in a population with standard deviation one.
+
+```{r}
+designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+```
+
+The meta-analysis is then run with:
+
+```{r}
+res <- saviMa(yi, vi, data=dat, slab=study, designObj=designObj)
+res
+```
+
+The output first shows the meta e-value, and whether it is at least `1/alphaMeta`, by default 20. It ends with the table of the studies. For each study it shows the z-statistic `zi = yi/sqrt(vi)`, its effective sample size `nEff`, and its e-value. Here none of the five studies has an e-value of 20 or larger by itself, but their product is `r round(exp(res$logMetaE), 1)`.
+
+> The effective sample size of a study is `sigma^2/vi`, where sigma is the standard deviation of the design object. This is the sample size at which a study with standard deviation sigma has sampling variance `vi`. For instance, `vi = 0.02` and `sigma = 1` give `nEff = 50`.
+
+The following plot shows how the meta e-value grows as the studies are added. Each jump is a study, and the horizontal stretch before a jump is as wide as the effective sample size of that study. The squares are the e-values of the single studies.
+
+```{r}
+plot(res)
+```
+
+The order of the studies changes the path, but not where it ends: the meta e-value of a finished set of studies does not depend on their order.
+
+# 2. <a name = "methods">Two ways to combine studies</a>
+The function `saviMa` has two methods to combine the studies.
+
+- `method="product"` (default) multiplies the e-values of the studies. Each study learns its own effect from scratch, so nothing is assumed about how the effects of the studies relate.
+- `method="CE"` computes the common-effect meta e-value. It assumes one effect that is shared by all studies, and it is the same as analysing the studies one after another, where what the earlier studies learned about the effect is the starting point for the next study. For estimates with standard errors it is the e-value of the inverse-variance weighted estimate, the pooled estimate of a classical common-effect (also known as fixed-effect) meta-analysis. `"FE"` and `"EE"` are accepted as other names for `"CE"`.
+
+Both methods test the same null hypothesis, no effect in any of the studies, and both yield an e-value that is valid under that null, whether or not the true effects of the studies are alike. They differ in the alternative that they are designed for, and therefore in when they are powerful.
+
+```{r}
+resFe <- saviMa(yi, vi, data=dat, slab=study, designObj=designObj,
+                method="CE")
+resFe
+```
+
+For these five studies the common-effect meta e-value is `r round(exp(resFe$logMetaE))`, compared to `r round(exp(res$logMetaE), 1)` for the product. The estimates of the five studies are alike, and in that case the product pays a price: each study has to learn the size of the effect by itself.
+
+## When does which method do well?
+To see when each method does well we generate two data sets with the function `generateMaData`. In the first data set six studies share a true mean difference of 0.3. In the second the effects are 0.45 and -0.45 in turn, so that they cancel in the pooled estimate.
+
+```{r}
+sameData <- generateMaData(nStudies=6, n=50, esTrue=0.3, seed=1)
+mixedData <- generateMaData(nStudies=6, n=50, seed=1,
+                            esTrue=c(0.45, -0.45, 0.45, -0.45, 0.45, -0.45))
+sameData
+```
+
+The function `saviMa` finds the columns `yi` and `vi` in these data sets by their names. The following code collects the meta e-values of the two methods for both data sets:
+
+```{r}
+metaEValue <- function(someData, method) {
+  exp(saviMa(data=someData, designObj=designObj, method=method)$logMetaE)
+}
+
+comparison <- data.frame(
+  "data" = c("Same effect in all studies", "Effects with opposite signs"),
+  "product" = c(metaEValue(sameData, "product"), 
+                metaEValue(mixedData, "product")),
+  "commonEffect" = c(metaEValue(sameData, "CE"), 
+                    metaEValue(mixedData, "CE"))
+)
+knitr::kable(comparison, digits=2)
+```
+
+Hence, the common-effect meta e-value gathers more evidence if the studies share an effect, whereas the product does so if the effects differ in sign. The reason is that the common-effect meta e-value only looks at the pooled estimate, which is close to zero for the second data set:
+
+```{r}
+saviMa(data=mixedData, designObj=designObj, method="CE")$estimate
+```
+
+The following table is the result of a simulation of 500 meta-analyses per row, each with six two-sample studies of 50 participants per group. It shows the median of the meta e-values, and the proportion of meta-analyses with a meta e-value of at least 20.
+
+| True effects | Median, product | Median, CE | P(e >= 20), product | P(e >= 20), CE |
+|:---|---:|---:|---:|---:|
+| None | 0.03 | 0.08 | 0.002 | 0 |
+| 0.3 in all studies | 28 | 266 | 0.54 | 0.78 |
+| 0.45 and -0.45, alternating | 28,982 | 0.08 | 0.96 | 0 |
+| 0.9 in one study, 0 in five | 57 | 0.9 | 0.64 | 0.11 |
+| Normal around 0 with standard deviation 0.5 | 27,189 | 0.7 | 0.86 | 0.27 |
+
+The code that produces this table is given in the examples of the help file of `saviMa`. The method should be chosen before the data are seen.
+
+# 3. <a name = "measures">Which summaries can be analysed: the measures</a>
+Studies do not always report an estimate with a standard error. The argument `measure` tells `saviMa` which summaries are given. The codes and the names of the arguments are those of the metafor package:
+
+| measure | Summaries per study | Test per study | Design function |
+|:---|:---|:---|:---|
+| `"GEN"` | `yi`, `vi` (or `sei`) | z-test | `designSaviZ` |
+| `"ZCOR"` | correlation `ri`, sample size `ni` | z-test on Fisher's z | `designSaviZ` |
+| `"PR"` | number of events `xi` out of `ni` | z-test of a proportion | `designSaviZ` |
+| `"MD"` | `m1i`, `m2i`, `sd1i`, `sd2i`, `n1i`, `n2i` | two-sample t-test | `designSaviT` |
+| `"MN"` | `mi`, `sdi`, `ni` | one-sample t-test | `designSaviT` |
+| `"OR"` | two-by-two table `ai`, `bi`, `ci`, `di` | conditional test of the odds ratio | `designSaviMaOddsRatio` |
+
+The same table, with the details per measure, is available with `?saviMaMeasures`. If `measure` is not given, it is derived from the summaries that are provided. We give an example of each.
+
+## Correlations
+Four studies report a correlation `ri` based on `ni` pairs of observations. The correlations are analysed on the scale of Fisher's z-transform, for which `meanDiffMin=0.2` roughly corresponds to a minimal relevant correlation of 0.2.
+
+```{r}
+designObjCor <- designSaviZ(meanDiffMin=0.2, testType="oneSample")
+
+datCor <- data.frame(ri=c(0.27, 0.12, 0.23, 0.21),
+                     ni=c(80, 120, 100, 90))
+
+resCor <- saviMa(measure="ZCOR", data=datCor, designObj=designObjCor)
+resCor
+```
+
+## Proportions
+Three studies report the number of successes `xi` out of `ni` attempts, and the null hypothesis is that the chance of a success is 1/2. Another null value can be set with the argument `p0`.
+
+```{r}
+datProp <- data.frame(xi=c(61, 101, 76), ni=c(100, 180, 122))
+
+resProp <- saviMa(measure="PR", data=datProp, designObj=designObjCor)
+resProp
+```
+
+## Means and standard deviations of two groups
+If the studies report the means, standard deviations and sample sizes of both groups, then the variance does not have to be treated as known, and each study is analysed with a two-sample t-test. The design object is now made with `designSaviT`, with the minimal clinically relevant standardised effect size.
+
+```{r}
+designObjT <- designSaviT(deltaMin=0.5, testType="twoSample")
+
+datT <- data.frame(m1i=c(5.1, 4.9, 5.4), m2i=c(4.6, 4.5, 4.9),
+                   sd1i=c(1.1, 0.9, 1.2), sd2i=c(1.0, 1.0, 1.1),
+                   n1i=c(40, 55, 48), n2i=c(42, 50, 48))
+
+resT <- saviMa(measure="MD", data=datT, designObj=designObjT)
+resT
+```
+
+For one group per study, or for the differences of paired measurements, use `measure="MN"` with the mean `mi`, the standard deviation `sdi` and the sample size `ni`.
+
+## Two-by-two tables
+For binary outcomes in two groups, each study reports the number of events `ai` and non-events `bi` in the first group, and the number of events `ci` and non-events `di` in the second group. The design object states the minimal clinically relevant log odds ratio.
+
+```{r}
+designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
+
+datOr <- data.frame(ai=c(32, 52, 25), bi=c(18, 38, 25),
+                    ci=c(20, 34, 16), di=c(30, 56, 34))
+
+resOr <- saviMa(measure="OR", data=datOr, designObj=designObjOr)
+resOr
+```
+
+## The measures side by side
+Both methods are available for all measures. The following code runs the examples above with the common-effect method as well, and collects the meta e-values:
+
+```{r}
+resCorFe <- saviMa(measure="ZCOR", data=datCor, designObj=designObjCor,
+                   method="CE")
+resPropFe <- saviMa(measure="PR", data=datProp, designObj=designObjCor,
+                    method="CE")
+resTFe <- saviMa(measure="MD", data=datT, designObj=designObjT,
+                 method="CE")
+resOrFe <- saviMa(measure="OR", data=datOr, designObj=designObjOr,
+                  method="CE")
+
+allMeasures <- data.frame(
+  "measure" = c("GEN", "ZCOR", "PR", "MD", "OR"),
+  "studies" = c(5, 4, 3, 3, 3),
+  "product" = exp(c(res$logMetaE, resCor$logMetaE, resProp$logMetaE,
+                    resT$logMetaE, resOr$logMetaE)),
+  "commonEffect" = exp(c(resFe$logMetaE, resCorFe$logMetaE, 
+                        resPropFe$logMetaE, resTFe$logMetaE,
+                        resOrFe$logMetaE))
+)
+knitr::kable(allMeasures, digits=1)
+```
+
+In all these examples the studies point in the same direction, and the common-effect meta e-value is the larger of the two.
+
+# 4. <a name = "confSeq">Anytime-valid confidence sequences for the common effect</a>
+For the measures `"GEN"`, `"ZCOR"` and `"PR"` the output contains an anytime-valid confidence interval. As in the document on interval estimation, the interval consists of all values of the effect that the meta e-value does not reject: all null values for which the meta e-value is smaller than 1/alpha.
+
+```{r}
+res$confSeq
+resFe$confSeq
+```
+
+The interval of the common-effect method is the narrower one for these data, as the studies agree. The following plot shows the interval after each study:
+
+```{r}
+plot(resFe, wantConfSeqPlot=TRUE)
+```
+
+The squares are the estimates of the single studies, and the dashed line is the null value. An interval can shift when a study disagrees with the earlier ones: after the third study, which found almost no difference, the interval includes zero again. After all five studies the interval runs from `r round(resFe$confSeq[1], 3)` to `r round(resFe$confSeq[2], 3)`, which excludes zero.
+
+For the product method the interval answers the question which common effects are compatible with all studies. If the studies contradict each other, then there is no such value, and the interval is empty:
+
+```{r}
+resEmpty <- saviMa(yi=c(1, -1), vi=c(0.02, 0.02), designObj=designObj)
+resEmpty$confSeq
+```
+
+An empty interval is thus evidence against a common effect, and not an error.
+
+# 5. <a name = "typeI">The meta e-value will **not** over-inflate the type I error</a>
+The following code generates 500 meta-analyses of six studies under the null, and counts how often the meta e-value is 20 or larger. We do so for both methods. The confidence intervals are skipped with `ciValue=NULL`, which saves time.
+
+```{r}
+mIter <- 500
+alpha <- 0.05
+
+set.seed(1)
+nullEValues <- replicate(mIter, {
+  nullData <- generateMaData(nStudies=6, n=50, esTrue=0)
+  
+  c("product"=exp(
+      saviMa(data=nullData, designObj=designObj, ciValue=NULL)$logMetaE),
+    "commonEffect"=exp(
+      saviMa(data=nullData, designObj=designObj, method="CE",
+             ciValue=NULL)$logMetaE))
+})
+
+typeIError <- data.frame(
+  "method" = c("product", "commonEffect"),
+  "falseRejections" = c(sum(nullEValues["product", ] >= 1/alpha),
+                        sum(nullEValues["commonEffect", ] >= 1/alpha)),
+  "outOf" = mIter
+)
+typeIError[["rate"]] <- typeIError[["falseRejections"]]/mIter
+knitr::kable(typeIError)
+```
+
+Both rates are far below the tolerable 5\%. As for a single study, this type I error control does not depend on the number of studies, on their sizes, or on the reason why a further study was added.
+
+# Concluding remarks
+With `saviMa` the evidence of finished studies can be combined from the summaries that the studies report. The product of the study e-values makes no assumption on how the studies relate, whereas the common-effect meta e-value gathers evidence faster when the studies share one effect. The next two documents consider network meta-analysis, where the studies compare different treatments, and the meta-analysis of individual participant data while the studies are still running.

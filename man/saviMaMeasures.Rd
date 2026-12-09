@@ -39,17 +39,17 @@ the e-value.
 }
 }
 
-\section{Fixed-effect meta e-value per measure}{
+\section{Common-effect meta e-value per measure}{
 
-With \code{method="FE"} all studies are taken to share one effect, on
+With \code{method="CE"} all studies are taken to share one effect, on
 which the prior of the design is put.
 \tabular{ll}{
-\strong{measure} \tab \strong{Fixed-effect meta e-value} \cr
+\strong{measure} \tab \strong{Common-effect meta e-value} \cr
 \code{"GEN"}, \code{"ZCOR"}, \code{"PR"} \tab z-test e-value of the inverse-variance weighted estimate \code{sum(yi/vi)/sum(1/vi)}, which has variance \code{1/sum(1/vi)}, with the sum of the nEff as effective sample size \cr
 \code{"MD"}, \code{"MN"} \tab the noncentral t likelihood ratios of the studies multiplied at a common standardised effect, averaged over the prior; for eType "mom", "eGauss" and "grow" \cr
 \code{"OR"} \tab the noncentral hypergeometric likelihood ratios of the tables multiplied at a common log odds ratio, averaged over the prior \cr
 }
-The fixed-effect meta e-relevance value is the likelihood ratio of all
+The common-effect meta e-relevance value is the likelihood ratio of all
 studies at a common effect of the relevance size, which is the product of
 those of the studies, taken per sign for a two-sided test.
 }

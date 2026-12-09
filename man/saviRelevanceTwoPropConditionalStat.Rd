@@ -34,7 +34,6 @@ the null of equal odds, conditional on the total number of events. Small
 values are evidence against an effect of at least the relevance size.
 }
 \examples{
-if (requireNamespace("BiasedUrn", quietly=TRUE))
-  saviRelevanceTwoPropConditionalStat(ya=10, na=20, nb=20, n1=19,
-                                      logOddsRatio=log(2))
+saviRelevanceTwoPropConditionalStat(ya=10, na=20, nb=20, n1=19,
+                                    logOddsRatio=log(2))
 }

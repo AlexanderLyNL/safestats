@@ -281,3 +281,84 @@ computeCorFromSums <- function(sums) {
   #
   return(max(min(ssXY/sqrt(ssX*ssY), 1), -1))
 }
+
+#' E-Value of a Site in an IPD Meta-Analysis of (Co)variance
+#'
+#' Helper function of \code{\link{saviIpdMa}()} for the analysisType
+#' "ancova". Computes the one-way anova or ancova e-value of a site from its
+#' running cross-product matrix, so that an update does not depend on the
+#' number of participants seen so far.
+#'
+#' The cross-product matrix is that of the rows
+#' (1, covariates, indicators of the groups 2 to K, outcome). The constant
+#' and the covariates are projected out with a Schur complement, which gives
+#' the residual sum of squares of the model without groups, and the adjusted
+#' counterparts of nQ and nQR that \code{saviAncovaStat()} needs.
+#'
+#' @param crossMat symmetric matrix of dimension 1 + nCovariates + (K-1) + 1,
+#' the sum over the participants of the outer products of the rows described
+#' above. Its upper left entry is the number of participants.
+#' @param nCovariates integer >= 0, the number of covariates.
+#' @param parameter numeric > 0, the parameter g of the design.
+#' @param sigma positive numeric, the known standard deviation, or
+#' \code{NULL} if it is unknown.
+#'
+#' @returns a list with eValue. The e-value is one as long as there are
+#' fewer than nCovariates + 2 participants, or the covariates are collinear.
+#' @keywords internal
+#'
+#' @examples
+#' # Internal function, hence the three colons
+#' y <- c(1, 3, 4, 7)
+#' z <- c(-1, 1, -1, 1)
+#' secondGroup <- c(0, 0, 1, 1)
+#' crossMat <- crossprod(cbind(1, z, secondGroup, y))
+#'
+#' # (100/51)/sqrt(2) = 1.386
+#' safestats:::computeIpdMaAncovaEValue(crossMat, nCovariates=1, parameter=1)
+computeIpdMaAncovaEValue <- function(crossMat, nCovariates, parameter,
+                                     sigma=NULL) {
+  result <- list("eValue"=1)
+
+  n <- crossMat[1L, 1L]
+  d <- nrow(crossMat)
+
+  if (n < nCovariates+2L)
+    return(result)
+
+  nuisanceIndex <- seq_len(1L+nCovariates)
+  groupIndex <- (2L+nCovariates):(d-1L)
+
+  nuisanceCross <- crossMat[nuisanceIndex, nuisanceIndex, drop=FALSE]
+
+  # Note: The covariates can be collinear at the start of a site, for
+  # instance, if the first participants share the value of a covariate
+  #
+  if (rcond(nuisanceCross) < 1e-12)
+    return(result)
+
+  # Projecting out the constant and the covariates
+  #
+  rest <- crossMat[nuisanceIndex, c(groupIndex, d), drop=FALSE]
+  adjusted <- crossMat[c(groupIndex, d), c(groupIndex, d), drop=FALSE] -
+    crossprod(rest, solve(nuisanceCross, rest))
+
+  kMinOne <- length(groupIndex)
+  rss0 <- adjusted[kMinOne+1L, kMinOne+1L]
+
+  if (rss0 <= 0)
+    return(result)
+
+  tempRes <- saviAncovaStat(
+    "rss0"=rss0, "nQZ"=adjusted[seq_len(kMinOne), seq_len(kMinOne), drop=FALSE],
+    "nQRZ"=adjusted[seq_len(kMinOne), kMinOne+1L], "n"=n, "p"=nCovariates,
+    "parameter"=unname(parameter), "sigma"=sigma)
+
+  # Note: Rounding can make the e-value of an uninformative site differ
+  # from one by a negligible amount
+  #
+  if (is.finite(tempRes[["eValue"]]))
+    result[["eValue"]] <- as.numeric(tempRes[["eValue"]])
+
+  return(result)
+}
