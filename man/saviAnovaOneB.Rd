@@ -7,9 +7,9 @@
 saviAnovaOneB(
   formula,
   data,
+  designObj = NULL,
   subset,
   na.action,
-  designObj = NULL,
   sigma = NULL,
   sequential = NULL,
   ...
@@ -24,16 +24,16 @@ least two levels/groups.}
 the variables in the formula. By default the variables are taken
 from environment(formula).}
 
+\item{designObj}{an object obtained from \code{\link{designSaviAnova}()},
+which specifies the parameter g of the multivariate Gaussian prior.
+If no designObj is given, then a pilot test is computed based on a default
+designObj, see \code{\link{designSaviAnova}()}, and a warning is given.}
+
 \item{subset}{an optional vector specifying a subset of observations
 to be used.}
 
 \item{na.action}{a function which indicates what should happen when
 the data contain NAs. Defaults to getOption("na.action").}
-
-\item{designObj}{an object obtained from \code{\link{designSaviAnova}()},
-which specifies the parameter g of the multivariate Gaussian prior.
-If no designObj is given, then a pilot test is computed based on a default
-designObj, see \code{\link{designSaviAnova}()}, and a warning is given.}
 
 \item{sigma}{numeric > 0 if a population standard deviation is assumed
 to be known. Default \code{NULL} to convey that the it is unknown.}

@@ -1,0 +1,1149 @@
+#' Generates Normally Distributed Data for IPD Meta-Analysis
+#'
+#' Generates an individual participant data (IPD) set of several sites
+#' (trials / replications) to be passed on to \code{\link{saviIpdMa}()}. The
+#' rows are in random order to mimic participants of the different sites
+#' coming in over time. Each row contains the measurement(s) of one participant:
+#'
+#' \describe{
+#'   \item{uid}{Integer to identify the participant, in order of arrival.}
+#'   \item{site}{Factor, the site to which the participant belongs.}
+#'   \item{outcome}{The normally distributed outcome.}
+#'   \item{outcome2}{The second normally distributed outcome of the
+#'   participant. Only for paired data and for correlations.}
+#'   \item{group}{Ordered factor, the group ("A" vs "B"). Only "A" for
+#'   one-sample and paired data.}
+#'   \item{timeRecord}{Date at which the measurement was registered, one day
+#'   after another starting tomorrow.}
+#' }
+#'
+#' For t- and z-tests esTrue is the standardised effect size:
+#' \describe{
+#'   \item{oneSample}{The mean is \code{baseLineMean + esTrue*sigma}.}
+#'   \item{twoSample}{The mean of group "A" is
+#'   \code{baseLineMean + esTrue*sigma/2} and that of group "B" is
+#'   \code{baseLineMean - esTrue*sigma/2}, thus, esTrue is the standardised
+#'   mean difference "A" minus "B".}
+#'   \item{paired}{The mean of outcome is
+#'   \code{baseLineMean + esTrue*sigma/sqrt(2)} and that of outcome2 is
+#'   \code{baseLineMean - esTrue*sigma/sqrt(2)}, both with standard deviation
+#'   sigma and independent. Thus, esTrue is the mean of the differences
+#'   outcome - outcome2 divided by their standard deviation
+#'   \code{sqrt(2)*sigma}.}
+#' }
+#'
+#' For correlations esTrue is the population correlation between outcome and
+#' outcome2 (oneSample), or the population correlation in group "A", while
+#' the outcomes in group "B" are uncorrelated (twoSample).
+#'
+#' The function draws with the random number generator of the session, thus,
+#' the result is reproducible after a call to \code{set.seed()}.
+#'
+#' @param n integer, representing the total sample size of the trial /
+#' experiment at a site. This could be a vector with different sample sizes,
+#' one for each site.
+#' @param esTrue numeric, the true standardised effect size (t- and z-tests)
+#' or correlation of the simulated data. This could be a vector with a
+#' different value for each site.
+#' @param nSites integer, number of sites / replications. Default \code{NULL}
+#' implies \code{length(n)}.
+#' @param analysisType character, either "t", "z", or "correlation". The
+#' data for "t" and "z" are the same.
+#' @param testType either "twoSample" (default), "oneSample", or "paired".
+#' @param baseLineMean numeric, the baseline (grand) means of the sites, to
+#' show that the test does not depend on these baselines. This can be a
+#' vector; one for each site. Default \code{NULL} implies 0.
+#' @param sigma numeric > 0, the population standard deviation. This can be a
+#' vector; one for each site. Default 1.
+#' @param siteId optional character vector of length nSites with the names of
+#' the sites. Default \code{NULL} implies "site1", "site2", etc.
+#' @param ratio numeric > 0 representing the randomisation ratio of group "B"
+#' over group "A" within each site, thus, n2/n1. Default 1.
+#'
+#' @returns a data frame with sum(n) rows and the columns uid, site, outcome,
+#' (outcome2), group, and timeRecord.
+#' @export
+#'
+#' @examples
+#' # Data generated under the alternative. Each data set with esTrue = 0.5
+#' dat <- generateIpdData(100, 0.5, nSites=7)
+#'
+#' # Data generated under the null. Each data set with esTrue = 0
+#' dat <- generateIpdData(100, 0, nSites=7)
+#'
+#' # Data generated with various esTrue = (1:7)/10
+#' dat <- generateIpdData(100, (1:7)/10, nSites=7)
+#'
+#' # Sites of different size, with different baselines, and twice as many
+#' # participants in group "B"
+#' set.seed(1)
+#' dat <- generateIpdData(c(12, 30), 0.5, baseLineMean=c(100, 120),
+#'                        sigma=15, ratio=2)
+#' table(dat$site, dat$group)
+#' aggregate(outcome ~ site, data=dat, FUN=mean)
+#'
+#' # One-sample and paired data
+#' dat <- generateIpdData(10, 0.5, nSites=2, testType="oneSample")
+#' dat <- generateIpdData(10, 0.5, nSites=2, testType="paired")
+#'
+#' # Correlated outcomes with population correlation 0.4
+#' dat <- generateIpdData(200, 0.4, nSites=2, analysisType="correlation",
+#'                        testType="oneSample")
+#' cor(dat$outcome, dat$outcome2)
+generateIpdData <- function(n,
+                            esTrue,
+                            nSites=NULL,
+                            analysisType=c("t", "z", "correlation"),
+                            testType=c("twoSample", "oneSample", "paired"),
+                            baseLineMean=NULL,
+                            sigma=1,
+                            siteId=NULL, ratio=1) {
+  analysisType <- match.arg(analysisType)
+  testType <- match.arg(testType)
+
+  if (analysisType=="correlation" && testType=="paired")
+    stop('For correlations testType should be "oneSample" or "twoSample".')
+
+  if (is.null(nSites))
+    nSites <- length(n)
+
+  if (nSites < 1)
+    stop("At least one site is needed to generate meta-analysis data.")
+
+  if (length(n)==1)
+    n <- rep(n, times=nSites)
+
+  if (nSites!=length(n))
+    stop("n and nSites of different length")
+
+  if (is.null(siteId))
+    siteId <- paste0("site", 1:nSites)
+
+  if (length(siteId)!=nSites)
+    stop("Site IDs length unequal to nSites")
+
+  if (anyDuplicated(siteId))
+    stop("Site IDs should be unique")
+
+  if (is.null(baseLineMean))
+    baseLineMean <- 0
+
+  # Note: Recycle the site specific settings
+  #
+  for (neem in c("esTrue", "baseLineMean", "sigma")) {
+    someValue <- get(neem)
+
+    if (!(length(someValue) %in% c(1, nSites)))
+      stop(neem, " should be of length 1 or of length nSites")
+
+    assign(neem, rep(someValue, length.out=nSites))
+  }
+
+  if (any(sigma <= 0))
+    stop("sigma should be positive")
+
+  if (ratio <= 0)
+    stop("ratio should be positive")
+
+  if (analysisType=="correlation" && any(abs(esTrue) >= 1))
+    stop("For correlations esTrue should be in (-1, 1)")
+
+  # Note: ratio = n2/n1, as in designSaviT
+  #
+  if (testType=="twoSample") {
+    n1 <- ceiling(n/(1+ratio))
+    n2 <- n-n1
+
+    if (any(n1 < 1) || any(n2 < 1))
+      stop("Each site needs at least one participant in each group. ",
+           "Please increase n.")
+  } else {
+    if (any(n < 1))
+      stop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  }
+
+  nTotal <- sum(n)
+  wantOutcome2 <- analysisType=="correlation" || testType=="paired"
+
+  dataList <- vector(mode="list", length=nSites)
+
+  for (i in 1:nSites) {
+    nNow <- n1[i]+n2[i]
+    isGroupA <- c(rep(TRUE, times=n1[i]), rep(FALSE, times=n2[i]))
+    outcome2 <- NULL
+
+    if (analysisType=="correlation") {
+      # Group "A" has correlation esTrue, group "B" is uncorrelated
+      #
+      rho <- ifelse(isGroupA, esTrue[i], 0)
+      z1 <- stats::rnorm(nNow)
+      z2 <- stats::rnorm(nNow)
+
+      outcome <- baseLineMean[i] + sigma[i]*z1
+      outcome2 <- baseLineMean[i] + sigma[i]*(rho*z1+sqrt(1-rho^2)*z2)
+    } else {
+      meanDiffTrue <- esTrue[i]*sigma[i]
+
+      if (testType=="twoSample") {
+        outcome <- stats::rnorm(
+          "n"=nNow, "mean"=baseLineMean[i]+ifelse(isGroupA, 1, -1)*meanDiffTrue/2,
+          "sd"=sigma[i])
+      } else if (testType=="oneSample") {
+        outcome <- stats::rnorm("n"=nNow, "mean"=baseLineMean[i]+meanDiffTrue,
+                                "sd"=sigma[i])
+      } else if (testType=="paired") {
+        outcome <- stats::rnorm("n"=nNow, "mean"=baseLineMean[i]+meanDiffTrue/sqrt(2),
+                                "sd"=sigma[i])
+        outcome2 <- stats::rnorm("n"=nNow, "mean"=baseLineMean[i]-meanDiffTrue/sqrt(2),
+                                 "sd"=sigma[i])
+      }
+    }
+
+    someDatFrame <- data.frame("site"=rep(siteId[i], times=nNow), "outcome"=outcome)
+
+    if (wantOutcome2)
+      someDatFrame[["outcome2"]] <- outcome2
+
+    someDatFrame[["group"]] <- ifelse(isGroupA, "A", "B")
+
+    dataList[[i]] <- someDatFrame
+  }
+
+  dataSet <- do.call(rbind, dataList)
+
+  # Note: Random order of arrival
+  #
+  dataSet <- dataSet[sample.int(nTotal), ]
+
+  dataSet <- cbind("uid"=1:nTotal, dataSet,
+                   "timeRecord"=Sys.Date() + 1:nTotal)
+
+  dataSet[["site"]] <- factor(dataSet[["site"]], levels=siteId)
+  dataSet[["group"]] <- factor(dataSet[["group"]],
+                               levels=if (testType=="twoSample") c("A", "B") else "A",
+                               ordered=TRUE)
+
+  rownames(dataSet) <- NULL
+  return(dataSet)
+}
+
+#' Safe Anytime-Valid Dynamic IPD Meta-analysis
+#'
+#' Runs a savi test at each site and combines the sites into a meta e-value,
+#' while the individual participant data (IPD) come in one participant at a
+#' time, in the order of the rows of dat. The meta e-value is the product of
+#' the e-values of the sites. As the sites are independent, the product is
+#' again an e-value, and it can be monitored after each participant.
+#'
+#' Within a site the data collection stops as soon as the e-value of that site
+#' is at least 1/alpha (evidence for an effect), or, if the designObj is made
+#' with \code{relevanceTest=TRUE}, as soon as its e-relevance value is at most
+#' alphaRelevance (evidence that the effect is smaller than the relevance
+#' size). Further participants of a stopped site are ignored. The
+#' meta-analysis itself stops as soon as the meta e-value is at least
+#' 1/alphaMeta, or the meta e-relevance value is at most alphaRelevanceMeta.
+#'
+#' The following analyses are available:
+#' \describe{
+#'   \item{t}{savi t-tests with a designObj of \code{\link{designSaviT}()}.
+#'   The results are those of \code{\link{saviTTest}()} applied to the data
+#'   of the site so far.}
+#'   \item{z}{savi z-tests with a designObj of \code{\link{designSaviZ}()},
+#'   which also specifies the known standard deviation sigma.}
+#'   \item{correlation}{savi z-tests on the Fisher z-transformed sample
+#'   correlations r between outcome and outcome2, with a designObj of
+#'   \code{\link{designSaviZ}()} with \code{sigma=1}. For "oneSample" the
+#'   z-score is \code{sqrt(n-3)*atanh(r)}, which tests whether the
+#'   correlation is zero. For "twoSample" it is
+#'   \code{sqrt(nEff)*(atanh(r1)-atanh(r2))} with
+#'   \code{nEff=(n1-3)*(n2-3)/(n1+n2-6)}, which tests whether the correlations
+#'   in the two groups are equal. The effect size of the design is on the
+#'   scale of \code{atanh(r)}.}
+#' }
+#'
+#' The testType "oneSample", "paired", or "twoSample" is taken from the
+#' designObj. For "paired" the test is the one-sample test on the differences
+#' outcome minus outcome2.
+#'
+#' To keep the computations fast the function only tracks running sums per
+#' site, and it stores the sample paths as one row per update of a site
+#' instead of a number of sites by number of participants matrix. The result
+#' is an object of class 'saviIpdMa' with a print method,
+#' \code{\link{print.saviIpdMa}()}, and a plot method,
+#' \code{\link{plot.saviIpdMa}()}. Use \code{\link{expandIpdMaPaths}()} for
+#' the matrix of sample paths.
+#'
+#' @param dat a data frame with one row per participant, in order of arrival,
+#' with a site column and an outcome column. Furthermore, a group column for
+#' "twoSample" tests, of which the first level is taken as "x" and the second
+#' as "y", see \code{\link{saviTTest}()}, and a second outcome column for
+#' "paired" tests and for correlations. See \code{\link{generateIpdData}()}.
+#' @param designObj an object obtained from \code{\link{designSaviT}()} or
+#' \code{\link{designSaviZ}()}, which is used at every site. A relevance test
+#' is only run if it is made with \code{relevanceTest=TRUE}.
+#' @param alphaMeta numeric in (0, 1), the meta-analysis stops for an effect
+#' if the meta e-value is at least 1/alphaMeta. The default 0.05^3 requires
+#' much more evidence than the 1/alpha of a single site.
+#' @param alphaRelevanceMeta numeric in (0, 1), the meta-analysis stops for
+#' an effect smaller than the relevance size if the meta e-relevance value is
+#' at most alphaRelevanceMeta. Default alphaMeta.
+#' @param nuMin numeric > 0, the minimum degrees of freedom of the t-tests,
+#' see \code{\link{saviTTest}()}.
+#' @param wantPaths logical, if \code{TRUE} (default) then the sample paths
+#' of the e-values are returned.
+#' @param nPlanLimit logical, if \code{TRUE} then no more than the planned
+#' sample size \code{designObj$nPlan} of each group is used within a site.
+#' Default \code{FALSE}.
+#' @param analysisType either "auto" (default), "t", "z", or "correlation".
+#' With "auto" the analysis is a t-test or a z-test depending on the function
+#' that made the designObj, and "correlation" if its testName is set to
+#' "Correlation".
+#' @param nEffMin numeric > 0, for correlations the e-values of a site are 1
+#' as long as its effective sample size is smaller than nEffMin. Default 2.
+#' @param siteCol,outcomeCol,outcome2Col,groupCol character strings, the names
+#' of the columns of dat with the site, the outcome, the second outcome, and
+#' the group. Defaults "site", "outcome", "outcome2", and "group".
+#'
+#' @returns an object of class 'saviIpdMa', which is a list containing the
+#' following components:
+#'
+#' \describe{
+#'   \item{logMetaE}{the logarithm of the meta e-value.}
+#'   \item{logMetaERelevance}{the logarithm of the meta e-relevance value,
+#'   0 if no relevance test is run.}
+#'   \item{logEValues}{the logarithm of the e-values per site.}
+#'   \item{logERelevance}{the logarithm of the e-relevance values per site.}
+#'   \item{nSamples}{the number of participants used per site.}
+#'   \item{stopDecision}{per site 1 if stopped for an effect, -1 if stopped
+#'   for an effect smaller than the relevance size, and 0 if not stopped.}
+#'   \item{metaStopDecision}{1 if the meta-analysis stopped for an effect,
+#'   -1 if it stopped for an effect smaller than the relevance size, and 0 if
+#'   it did not stop.}
+#'   \item{nUsed}{the number of rows of dat processed until the meta-analysis
+#'   stopped.}
+#'   \item{paths}{if wantPaths, a data frame with one row for each time the
+#'   e-value of a site was updated, with the columns index (the row of dat),
+#'   site, logE and logERelevance (of that site after the update), and
+#'   logMetaE and logMetaERelevance (after the update). Between two updates
+#'   of a site its e-value stays the same.}
+#'   \item{settings}{a list with the settings needed to print the result and
+#'   to expand and plot the paths, such as the names of the sites, the number
+#'   of rows of dat, the thresholds, and the parameter of the designObj.}
+#' }
+#' @export
+#'
+#' @examples
+#' # Null effect
+#' set.seed(1)
+#' dat <- generateIpdData(100, 0, nSites=3)
+#' designObj <- designSaviT(0.7,
+#'                          relevanceTest = TRUE,
+#'                          testType="twoSample")
+#'
+#' # Default is actually alphaMeta=alphaRelevance=0.05^3,
+#' # but requires more sampling and 3 powerful studies.
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.02)
+#' res$logMetaE
+#' res$logMetaERelevance
+#' res$nSamples
+#'
+#' # Alternative: Presence of an effect
+#' set.seed(1)
+#' dat <- generateIpdData(100, 1, nSites=3)
+#' designObj <- designSaviT(0.7,
+#'                          relevanceTest = TRUE,
+#'                          testType="twoSample")
+#'
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.02)
+#' res$logMetaE
+#' res$nSamples
+#'
+#' # The meta e-value is the product of the e-values of the sites
+#' sum(res$logEValues)
+#'
+#' # Print and plot the meta-analysis
+#' res
+#' plot(res)
+#'
+#' # The paths: one row per update of a site
+#' head(res$paths)
+#'
+#' # Paired t-test
+#' set.seed(2)
+#' dat <- generateIpdData(20, 1, nSites=2, testType="paired")
+#' designObj <- designSaviT(0.7, testType="paired")
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
+#' exp(res$logMetaE)
+#'
+#' # One-sample z-test with known sigma
+#' set.seed(3)
+#' dat <- generateIpdData(20, 1, nSites=2, testType="oneSample", sigma=2)
+#' designObj <- designSaviZ(meanDiffMin=1.4, sigma=2, testType="oneSample")
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
+#' exp(res$logMetaE)
+#'
+#' # Correlations: is the correlation between outcome and outcome2 zero?
+#' set.seed(4)
+#' dat <- generateIpdData(60, 0.6, nSites=2, analysisType="correlation",
+#'                        testType="oneSample")
+#' designObj <- designSaviZ(meanDiffMin=atanh(0.5), testType="oneSample")
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.05, analysisType="correlation")
+#' exp(res$logMetaE)
+saviIpdMa <- function(
+    dat, designObj, alphaMeta=0.05^3,
+    alphaRelevanceMeta=alphaMeta, nuMin=3,
+    wantPaths=TRUE, nPlanLimit=FALSE,
+    analysisType=c("auto", "t", "z", "correlation"),
+    nEffMin=2,
+    siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
+    groupCol="group") {
+
+  analysisType <- match.arg(analysisType)
+
+  ## Check: designObj ----
+  #
+  testType <- designObj[["testType"]]
+
+  if (is.null(testType) || !(testType %in% c("oneSample", "paired", "twoSample")))
+    stop('The designObj should have testType "oneSample", "paired", or "twoSample".')
+
+  if (analysisType=="auto") {
+    testName <- designObj[["testName"]]
+
+    analysisType <- if (is.null(testName)) "none" else
+      switch(testName, "T-Test"="t", "Z-Test"="z",
+             "Correlation"="correlation", "none")
+
+    if (analysisType=="none")
+      stop("Can't derive the analysisType from the designObj. Please ",
+           "provide analysisType.")
+  }
+
+  if (analysisType=="correlation" && testType=="paired")
+    stop('For correlations testType should be "oneSample" or "twoSample".')
+
+  alpha <- designObj[["alpha"]]
+
+  # Note: The relevance test is optional
+  #
+  alphaRelevance <- designObj[["relevanceTestSim"]][["alpha"]]
+  relevanceTest <- isTRUE(designObj[["relevanceTest"]]) && !is.null(alphaRelevance)
+
+  nPlan <- designObj[["nPlan"]]
+
+  if (nPlanLimit && is.null(nPlan))
+    stop("nPlanLimit=TRUE, but the designObj has no nPlan.")
+
+  nPlan1 <- if (is.null(nPlan)) Inf else nPlan[1]
+  nPlan2 <- if (length(nPlan) < 2 || is.na(nPlan[2])) Inf else nPlan[2]
+
+  ## Check: Data ----
+  #
+  wantOutcome2 <- analysisType=="correlation" || testType=="paired"
+
+  neededColumns <- c(siteCol, outcomeCol,
+                     if (wantOutcome2) outcome2Col,
+                     if (testType=="twoSample") groupCol)
+  missingColumns <- setdiff(neededColumns, names(dat))
+
+  if (length(missingColumns) > 0)
+    stop("dat misses the column(s): ", paste(missingColumns, collapse=", "))
+
+  nTotal <- nrow(dat)
+
+  # Note: Sites are tracked by an integer index that is matched on their
+  # names. Indexing with a factor would use its integer codes instead,
+  # which need not match the order of the names.
+  #
+  siteVector <- as.character(dat[[siteCol]])
+  allSites <- if (is.factor(dat[[siteCol]]))
+    intersect(levels(dat[[siteCol]]), siteVector)
+  else
+    unique(siteVector)
+
+  nSites <- length(allSites)
+  siteIndex <- match(siteVector, allSites)
+
+  if (testType=="twoSample") {
+    groupVector <- as.character(dat[[groupCol]])
+    groupLevels <- if (is.factor(dat[[groupCol]]))
+      levels(droplevels(dat[[groupCol]]))
+    else
+      sort(unique(groupVector))
+
+    if (length(groupLevels) != 2L)
+      stop("For a two-sample test the group should have exactly 2 levels.")
+
+    isFirstGroup <- groupVector==groupLevels[1]
+  } else {
+    isFirstGroup <- rep(TRUE, times=nTotal)
+  }
+
+  xVector <- as.numeric(dat[[outcomeCol]])
+  yVector <- if (wantOutcome2) as.numeric(dat[[outcome2Col]]) else NULL
+
+  # Note: A paired test is the one-sample test on the differences
+  #
+  if (testType=="paired") {
+    xVector <- xVector-yVector
+    yVector <- NULL
+  }
+
+  isMissing <- is.na(xVector) | is.na(siteIndex) | is.na(isFirstGroup)
+
+  if (analysisType=="correlation")
+    isMissing <- isMissing | is.na(yVector)
+
+  ## Init: State per site ----
+  #
+  # Running sums per site and group, so an update does not depend on the
+  # number of participants seen so far. The outcomes are centred at the
+  # first value of the site, which keeps the sums of squares accurate.
+  #
+  statsMat <- matrix(0, nrow=nSites, ncol=12,
+                     dimnames=list(allSites, c(
+                       "n1", "sx1", "sxx1", "sy1", "syy1", "sxy1",
+                       "n2", "sx2", "sxx2", "sy2", "syy2", "sxy2")))
+
+  centreX <- centreY <- rep(NA_real_, times=nSites)
+
+  nSamples <- integer(length=nSites)
+  names(nSamples) <- allSites
+  stopDecision <- nSamples
+
+  logETracker <- numeric(length=nSites)
+  names(logETracker) <- allSites
+  logERelevanceTracker <- logETracker
+
+  # Note: The paths are stored as one row per update of a site
+  #
+  if (wantPaths) {
+    pathIndex <- pathSite <- integer(nTotal)
+    pathLogE <- pathLogERelevance <- pathLogMetaE <- pathLogMetaERelevance <-
+      numeric(nTotal)
+  }
+
+  nPath <- 0L
+
+  # meta eValues are all 1 at the start
+  #
+  logMetaENow <- logMetaERelevanceNow <- 0
+
+  logThreshold <- log(1/alpha)
+  logThresholdRelevance <- if (relevanceTest) log(alphaRelevance) else -Inf
+  logThresholdMeta <- log(1/alphaMeta)
+  logThresholdRelevanceMeta <- log(alphaRelevanceMeta)
+
+  nUsed <- nTotal
+  metaStopDecision <- 0L
+
+  for (j in seq_len(nTotal)) {
+    if (isMissing[j])
+      next()
+
+    s <- siteIndex[j]
+
+    # Skip if already stopped within trial
+    #
+    if (stopDecision[s] != 0L)
+      next()
+
+    firstGroup <- isFirstGroup[j]
+    offset <- if (firstGroup) 0L else 6L
+
+    # Skip if the sample size limit of the group is reached within the trial
+    #
+    if (nPlanLimit && statsMat[s, offset+1L] >= (if (firstGroup) nPlan1 else nPlan2))
+      next()
+
+    ## Update: Running sums ----
+    #
+    if (is.na(centreX[s])) {
+      centreX[s] <- xVector[j]
+
+      if (analysisType=="correlation")
+        centreY[s] <- yVector[j]
+    }
+
+    x <- xVector[j]-centreX[s]
+
+    if (analysisType=="correlation") {
+      y <- yVector[j]-centreY[s]
+      statsMat[s, offset+1:6] <- statsMat[s, offset+1:6] + c(1, x, x^2, y, y^2, x*y)
+    } else {
+      statsMat[s, offset+1:3] <- statsMat[s, offset+1:3] + c(1, x, x^2)
+    }
+
+    nSamples[s] <- nSamples[s] + 1L
+
+    ## Compute: e-values of the site ----
+    #
+    tempRes <- computeIpdMaSiteEValues(
+      "siteStats"=statsMat[s, ], "centreX"=centreX[s],
+      "designObj"=designObj, "analysisType"=analysisType,
+      "testType"=testType, "relevanceTest"=relevanceTest,
+      "nuMin"=nuMin, "nEffMin"=nEffMin)
+
+    if (is.null(tempRes))
+      next()
+
+    logEValueNow <- log(tempRes[["eValue"]])
+
+    logMetaENow <- logMetaENow + logEValueNow - logETracker[[s]]
+    logETracker[s] <- logEValueNow
+
+    if (logEValueNow >= logThreshold)
+      stopDecision[s] <- 1L
+
+    if (relevanceTest) {
+      logERelevanceNow <- log(tempRes[["eRelevance"]])
+
+      logMetaERelevanceNow <- logMetaERelevanceNow +
+        logERelevanceNow - logERelevanceTracker[[s]]
+      logERelevanceTracker[s] <- logERelevanceNow
+
+      if (logERelevanceNow <= logThresholdRelevance)
+        stopDecision[s] <- -1L
+    }
+
+    if (wantPaths) {
+      nPath <- nPath + 1L
+      pathIndex[nPath] <- j
+      pathSite[nPath] <- s
+      pathLogE[nPath] <- logEValueNow
+      pathLogERelevance[nPath] <- logERelevanceTracker[[s]]
+      pathLogMetaE[nPath] <- logMetaENow
+      pathLogMetaERelevance[nPath] <- logMetaERelevanceNow
+    }
+
+    if (logMetaENow >= logThresholdMeta) {
+      metaStopDecision <- 1L
+    } else if (relevanceTest && logMetaERelevanceNow <= logThresholdRelevanceMeta) {
+      metaStopDecision <- -1L
+    }
+
+    if (metaStopDecision != 0L) {
+      nUsed <- j
+      break()
+    }
+  }
+
+  paths <- NULL
+
+  if (wantPaths) {
+    keep <- seq_len(nPath)
+
+    paths <- data.frame(
+      "index"=pathIndex[keep],
+      "site"=factor(allSites[pathSite[keep]], levels=allSites),
+      "logE"=pathLogE[keep],
+      "logERelevance"=pathLogERelevance[keep],
+      "logMetaE"=pathLogMetaE[keep],
+      "logMetaERelevance"=pathLogMetaERelevance[keep])
+  }
+
+  # Note: Only the parts of the designObj that print and plot need, as a
+  # designObj can carry large simulation results
+  #
+  settings <- list("sites"=allSites, "nTotal"=nTotal,
+                   "alpha"=alpha, "alphaRelevance"=alphaRelevance,
+                   "alphaMeta"=alphaMeta,
+                   "alphaRelevanceMeta"=alphaRelevanceMeta,
+                   "relevanceTest"=relevanceTest,
+                   "analysisType"=analysisType, "testType"=testType,
+                   "eType"=designObj[["eType"]],
+                   "parameter"=designObj[["parameter"]],
+                   "relevanceParameter"=designObj[["relevanceTestSim"]][["parameter"]],
+                   "alternative"=designObj[["alternative"]],
+                   "h0"=designObj[["h0"]],
+                   "sigma"=if (analysisType=="z") designObj[["sigma"]] else NULL,
+                   "esMin"=designObj[["esMin"]],
+                   "pilot"=isTRUE(designObj[["pilot"]]))
+
+  res <- list(logMetaE=logMetaENow, logMetaERelevance=logMetaERelevanceNow,
+              logERelevance=logERelevanceTracker,
+              logEValues=logETracker,
+              nSamples=nSamples,
+              stopDecision=stopDecision,
+              metaStopDecision=metaStopDecision,
+              nUsed=nUsed,
+              paths=paths,
+              settings=settings)
+
+  class(res) <- "saviIpdMa"
+  return(res)
+}
+
+#' Expands the paths of a savi IPD meta-analysis to a matrix
+#'
+#' \code{\link{saviIpdMa}()} stores the sample paths as one row per update of
+#' a site. This function expands them to a matrix with one row for each site
+#' (and one for the meta-analysis) and one column for each row of the data,
+#' in which a value is repeated until the next update.
+#'
+#' @param x an object of class 'saviIpdMa' obtained from
+#' \code{\link{saviIpdMa}()} with \code{wantPaths=TRUE}.
+#' @param type either "eValue" (default) or "eRelevance".
+#' @param wantMeta logical, if \code{TRUE} (default) then the last row, named
+#' "meta", is the path of the meta e-value.
+#'
+#' @returns a matrix with the logarithm of the e-values. After the
+#' meta-analysis stopped the paths stay at their last value.
+#' @export
+#'
+#' @examples
+#' set.seed(1)
+#' dat <- generateIpdData(20, 1, nSites=2)
+#' designObj <- designSaviT(0.7, testType="twoSample")
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
+#'
+#' logSamplePaths <- expandIpdMaPaths(res)
+#' dim(logSamplePaths)
+#' round(logSamplePaths[, 1:8], 2)
+expandIpdMaPaths <- function(x, type=c("eValue", "eRelevance"), wantMeta=TRUE) {
+  type <- match.arg(type)
+
+  paths <- x[["paths"]]
+
+  if (is.null(paths))
+    stop("No paths available. Please run saviIpdMa() with wantPaths=TRUE.")
+
+  sites <- x[["settings"]][["sites"]]
+  nTotal <- x[["settings"]][["nTotal"]]
+
+  siteColumn <- if (type=="eValue") "logE" else "logERelevance"
+  metaColumn <- if (type=="eValue") "logMetaE" else "logMetaERelevance"
+
+  fillForward <- function(index, values) {
+    # Position of the last update at or before each column, 0 if none
+    #
+    lastUpdate <- findInterval(seq_len(nTotal), index)
+    c(0, values)[lastUpdate+1L]
+  }
+
+  result <- matrix(0, nrow=length(sites)+wantMeta, ncol=nTotal,
+                   dimnames=list(c(sites, if (wantMeta) "meta"), NULL))
+
+  for (i in seq_along(sites)) {
+    someRows <- which(as.integer(paths[["site"]])==i)
+    result[i, ] <- fillForward(paths[["index"]][someRows],
+                               paths[[siteColumn]][someRows])
+  }
+
+  if (wantMeta)
+    result[length(sites)+1L, ] <- fillForward(paths[["index"]], paths[[metaColumn]])
+
+  return(result)
+}
+
+# S3 methods ----
+
+#' Print Method for Savi IPD Meta-Analysis Objects
+#'
+#' Printing objects of class 'saviIpdMa' modelled after
+#' \code{\link{print.saviTest}()}. The focus is on the meta e-value and the
+#' meta e-relevance value.
+#'
+#' @param x an object of class 'saviIpdMa' obtained from
+#' \code{\link{saviIpdMa}()}.
+#' @param digits number of significant digits to be used.
+#' @param prefix string, passed to strwrap for displaying the method
+#' components.
+#' @param maxSites integer, the results per site are only printed if there
+#' are at most maxSites sites. Default 10.
+#' @param ... further arguments to be passed to or from methods.
+#'
+#' @return No returned value, called for side effects.
+#' @export
+#'
+#' @examples
+#' set.seed(1)
+#' dat <- generateIpdData(100, 1, nSites=3)
+#' designObj <- designSaviT(0.7, relevanceTest=TRUE, testType="twoSample")
+#' saviIpdMa(dat, designObj, alphaMeta=0.02)
+print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
+                            maxSites=10, ...) {
+  settings <- x[["settings"]]
+
+  if (is.null(settings)) {
+    print.default(x)
+    return(invisible(x))
+  }
+
+  someDigits <- max(1L, digits - 2L)
+  formatNumber <- function(value) format(value, digits = someDigits)
+
+  analysisType <- settings[["analysisType"]]
+  testType <- settings[["testType"]]
+  relevanceTest <- isTRUE(settings[["relevanceTest"]])
+
+  sites <- settings[["sites"]]
+  nSites <- length(sites)
+
+  testName <- switch(analysisType,
+                     "t"="T-Test", "z"="Z-Test", "correlation"="Correlation Test")
+
+  analysisName <- paste(getNameTestType("testType"=testType, "testName"=testName),
+                        "IPD Meta-Analysis")
+
+  cat("\n")
+  cat(strwrap(analysisName, prefix = prefix), sep = "\n")
+  cat("\n")
+
+  ## Data ----
+  #
+  cat("data:  ", nSites, " sites, ", sum(x[["nSamples"]]), " of ",
+      settings[["nTotal"]], " participants used\n", sep="")
+  cat("\n")
+
+  ## Meta-analysis ----
+  #
+  out <- character()
+
+  parameter <- settings[["parameter"]]
+
+  if (!is.null(parameter))
+    out <- c(out, paste(names(parameter), "=", formatNumber(parameter)))
+
+  if (!is.null(settings[["eType"]]))
+    out <- c(out, paste("type", "=", settings[["eType"]]))
+
+  if (!is.null(settings[["sigma"]]))
+    out <- c(out, paste("sigma", "=", formatNumber(settings[["sigma"]])))
+
+  cat(paste0("test: ", paste(out, collapse = ", "), sep="\n"))
+
+  metaE <- exp(x[["logMetaE"]])
+  metaThreshold <- 1/settings[["alphaMeta"]]
+
+  cat("meta e-value =", formatNumber(metaE), ">= 1/alphaMeta =",
+      formatNumber(metaThreshold), ":", metaE >= metaThreshold)
+  cat("\n")
+
+  if (relevanceTest) {
+    metaERelevance <- exp(x[["logMetaERelevance"]])
+    metaThresholdRelevance <- settings[["alphaRelevanceMeta"]]
+
+    cat("meta e-relevance =", formatNumber(metaERelevance),
+        "<= alphaRelevanceMeta =", formatNumber(metaThresholdRelevance), ":",
+        metaERelevance <= metaThresholdRelevance)
+    cat("\n")
+  }
+
+  cat("\n")
+
+  if (analysisType=="correlation") {
+    alternativeName <- paste(
+      if (testType=="twoSample")
+        "true difference in correlations ('x' minus 'y') is"
+      else
+        "true correlation is",
+      switch(settings[["alternative"]],
+             "twoSided"="not equal to 0",
+             "greater"="greater than 0",
+             "less"="less than 0"))
+  } else {
+    alternativeName <- getNameAlternative(
+      "alternative"=settings[["alternative"]],
+      "testType"=testType, "h0"=settings[["h0"]])
+  }
+
+  cat("alternative hypothesis:", alternativeName, "\n")
+
+  if (relevanceTest && !is.null(settings[["relevanceParameter"]]))
+    cat("relevance hypothesis: effect size at least",
+        formatNumber(abs(settings[["relevanceParameter"]])), "\n")
+
+  metaDecision <- switch(as.character(x[["metaStopDecision"]]),
+                         "1"="stopped in favour of the alternative",
+                         "-1"="stopped as the effect is smaller than relevant",
+                         "0"="did not stop")
+
+  cat("meta-analysis: ", metaDecision, " after ", x[["nUsed"]],
+      " of ", settings[["nTotal"]], " participants\n", sep="")
+
+  cat("\n")
+
+  ## Sites ----
+  #
+  stopDecision <- x[["stopDecision"]]
+
+  out <- paste("e-value >= 1/alpha =", formatNumber(1/settings[["alpha"]]), "at",
+               sum(stopDecision==1), "of", nSites)
+
+  if (relevanceTest)
+    out <- paste0(out, ", e-relevance <= alphaRelevance = ",
+                  formatNumber(settings[["alphaRelevance"]]), " at ",
+                  sum(stopDecision==-1), " of ", nSites)
+
+  cat("sites: ", out, "\n", sep="")
+
+  if (nSites <= maxSites) {
+    siteTable <- data.frame("n"=x[["nSamples"]],
+                            "eValue"=exp(x[["logEValues"]]))
+
+    if (relevanceTest)
+      siteTable[["eRelevance"]] <- exp(x[["logERelevance"]])
+
+    siteTable[["stopped"]] <- c("no relevant effect", "no", "effect")[stopDecision+2L]
+    rownames(siteTable) <- sites
+
+    print(siteTable, digits = someDigits)
+  }
+
+  cat("\n")
+
+  return(invisible(x))
+}
+
+#' Plots the sample paths of a savi IPD meta-analysis
+#'
+#' Plots the evidence, that is, the meta e-value and the e-values of the
+#' sites, as a function of the number of participants that came in, in the
+#' style of \code{\link{plot.saviTest}()} and \code{\link{plot.saviDesign}()}.
+#' If a relevance test was run, then by default also the meta e-relevance
+#' value and the e-relevance values of the sites are shown, in a second
+#' colour.
+#'
+#' The thick lines are the meta e-value and the meta e-relevance value, and
+#' the solid horizontal lines their thresholds 1/alphaMeta and
+#' alphaRelevanceMeta. The thin lines are the sites, and the dotted
+#' horizontal lines their thresholds 1/alpha and alphaRelevance. A square
+#' marks a site that stopped. The paths are step functions, as an e-value
+#' only changes when a participant of that site comes in.
+#'
+#' If one of the two meta paths reaches its threshold and the other never
+#' does, the one that does not is drawn dashed and thinner. If neither or
+#' both reach their threshold, both are drawn in full.
+#'
+#' As \code{\link{plot.saviTest}()} the function sets the 'safestats' plot
+#' options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}.
+#'
+#' @inheritParams plot.saviDesign
+#' @param x an object of class 'saviIpdMa' obtained from
+#' \code{\link{saviIpdMa}()} with \code{wantPaths=TRUE}.
+#' @param type either "both" (default), "eValue", or "eRelevance". Without a
+#' relevance test "both" equals "eValue".
+#' @param wantSitePaths logical, if \code{TRUE} (default) then also the paths
+#' of the sites are shown.
+#' @param wantLegend logical, if \code{TRUE} (default) then the meta e-value
+#' and the meta e-relevance value are shown at the bottom of the plot.
+#' @param lwd The line width of the paths of the sites, a positive number,
+#' defaulting to 2. The meta paths are twice as wide.
+#' @param overColour colour of the e-values of the sites
+#' @param overColourBorder colour of the meta e-value
+#' @param underColour colour of the e-relevance values of the sites
+#' @param underColourBorder colour of the meta e-relevance value
+#' @param ... further arguments to be passed to or from methods.
+#'
+#' @return Returns nothing just plots
+#' @export
+#'
+#' @examples
+#' set.seed(1)
+#' dat <- generateIpdData(100, 1, nSites=3)
+#' designObj <- designSaviT(0.7, relevanceTest=TRUE, testType="twoSample")
+#' res <- saviIpdMa(dat, designObj, alphaMeta=0.02)
+#'
+#' plot(res)
+#' plot(res, type="eValue")
+#' plot(res, wantSitePaths=FALSE)
+plot.saviIpdMa <- function(x, type=c("both", "eValue", "eRelevance"),
+                           main=NULL, xlab=NULL, ylab=NULL,
+                           xlim=NULL, ylim=NULL, lwd=2, cex=1.3, pch=15,
+                           overColour="#8FC6E3",
+                           overColourBorder="#1F78B4E6",
+                           underColour="#E7A72199",
+                           underColourBorder="#BD8E17FF",
+                           wantSitePaths=TRUE, wantLegend=TRUE,
+                           legendAdj=c(0.1, 0.9), legendCexFactor=0.85,
+                           ...) {
+  type <- match.arg(type)
+
+  paths <- x[["paths"]]
+
+  if (is.null(paths)) {
+    warning("Can't plot. No paths available, please run saviIpdMa() with wantPaths=TRUE.")
+    return(invisible(NULL))
+  }
+
+  settings <- x[["settings"]]
+  relevanceTest <- isTRUE(settings[["relevanceTest"]])
+
+  if (type=="eRelevance" && !relevanceTest) {
+    warning("Can't plot. No relevance test was run.")
+    return(invisible(NULL))
+  }
+
+  wantE <- type %in% c("both", "eValue")
+  wantRelevance <- relevanceTest && type %in% c("both", "eRelevance")
+
+  nSites <- length(settings[["sites"]])
+  nUsed <- x[["nUsed"]]
+  siteIndex <- as.integer(paths[["site"]])
+  stopDecision <- x[["stopDecision"]]
+
+  alpha <- settings[["alpha"]]
+  alphaMeta <- settings[["alphaMeta"]]
+  alphaRelevance <- settings[["alphaRelevance"]]
+  alphaRelevanceMeta <- settings[["alphaRelevanceMeta"]]
+
+  ## Axes ----
+  #
+  # Evidence on the logarithmic scale, labelled with the e-values at the
+  # thresholds of the meta-analysis
+  #
+  criticalValues <- c(if (wantRelevance) alphaRelevanceMeta, 1,
+                      if (wantE) 1/alphaMeta)
+
+  if (is.null(ylim)) {
+    allValues <- c(log(criticalValues),
+                   if (wantE) paths[["logMetaE"]],
+                   if (wantRelevance) paths[["logMetaERelevance"]],
+                   if (wantE && wantSitePaths) c(paths[["logE"]], log(1/alpha)),
+                   if (wantRelevance && wantSitePaths)
+                     c(paths[["logERelevance"]], log(alphaRelevance)))
+    allValues <- allValues[is.finite(allValues)]
+
+    ylim <- range(allValues)
+    ylim <- ylim + c(-1, 1)*0.04*diff(ylim)
+  }
+
+  if (is.null(xlim))
+    xlim <- c(0, nUsed)
+
+  oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
+
+  plot(NULL, xlim = xlim, ylim = ylim, xlab = "", ylab = "",
+       cex.lab = cex, cex.axis = cex, las = 1, main=main,
+       xaxt = "n", yaxt = "n", bty = "n", type = "p", pch = pch, ...)
+
+  graphics::axis(side = 2, at = log(criticalValues), tick = TRUE, las = 2,
+                 cex.axis = cex,
+                 labels = format(criticalValues, digits=2, scientific=FALSE,
+                                 drop0trailing=TRUE, trim=TRUE))
+  graphics::axis(side = 1)
+  graphics::axis(side = 1, at=c(0, 2*xlim[2]))
+
+  if (is.null(ylab))
+    ylab <- "Evidence"
+
+  graphics::mtext(ylab, side = 2, line = 4, las = 0, cex = cex, adj=0.5)
+
+  if (is.null(xlab))
+    xlab <- "Number of participants"
+
+  graphics::mtext(xlab, side = 1, line = 2.5, las = 1, cex = cex)
+
+  ## Thresholds ----
+  #
+  xLine <- c(0, 1.5*max(xlim[2], nUsed))
+
+  graphics::lines(x=xLine, y=c(0, 0), col="darkgrey", lwd=lwd, lty=2)
+
+  if (wantE) {
+    graphics::lines(x=xLine, y=log(c(1/alphaMeta, 1/alphaMeta)))
+
+    if (wantSitePaths)
+      graphics::lines(x=xLine, y=log(c(1/alpha, 1/alpha)), lty=3, col="grey40")
+  }
+
+  if (wantRelevance) {
+    graphics::lines(x=xLine, y=log(c(alphaRelevanceMeta, alphaRelevanceMeta)))
+
+    if (wantSitePaths)
+      graphics::lines(x=xLine, y=log(c(alphaRelevance, alphaRelevance)),
+                      lty=3, col="grey40")
+  }
+
+  ## Paths ----
+  #
+  # Step functions: a path starts at 0 = log(1) and stays at its value until
+  # the next update of the site, and until the last participant used
+  #
+  drawSteps <- function(index, values, ...) {
+    graphics::lines(c(0, index, nUsed), c(0, values, values[length(values)]),
+                    type="s", ...)
+  }
+
+  drawSitePaths <- function(valueColumn, someColour, someBorderColour, stopValue) {
+    someColour <- grDevices::adjustcolor(
+      someColour, alpha.f=max(1-nSites/100, 0.25))
+
+    for (i in seq_len(nSites)) {
+      someRows <- which(siteIndex==i)
+
+      if (length(someRows)==0)
+        next()
+
+      drawSteps(paths[["index"]][someRows], paths[[valueColumn]][someRows],
+                col=someColour, lwd=lwd)
+
+      # A site that stopped for this reason
+      #
+      if (stopDecision[i]==stopValue) {
+        lastRow <- someRows[length(someRows)]
+        graphics::points(paths[["index"]][lastRow], paths[[valueColumn]][lastRow],
+                         col=someBorderColour, pch=pch, lwd=lwd)
+      }
+    }
+  }
+
+  if (wantSitePaths) {
+    if (wantRelevance)
+      drawSitePaths("logERelevance", underColour, underColourBorder, stopValue=-1L)
+
+    if (wantE)
+      drawSitePaths("logE", overColour, overColourBorder, stopValue=1L)
+  }
+
+  if (nrow(paths) > 0) {
+    # Note: A meta path that never reaches its threshold is drawn dashed
+    # and thinner if the other one does reach its threshold. If neither
+    # does, or both do, both are drawn in full.
+    #
+    crossedE <- wantE &&
+      any(paths[["logMetaE"]] >= log(1/alphaMeta), na.rm=TRUE)
+    crossedRelevance <- wantRelevance &&
+      any(paths[["logMetaERelevance"]] <= log(alphaRelevanceMeta), na.rm=TRUE)
+
+    subdueE <- crossedRelevance && !crossedE
+    subdueRelevance <- crossedE && !crossedRelevance
+
+    if (wantRelevance)
+      drawSteps(paths[["index"]], paths[["logMetaERelevance"]],
+                col=underColourBorder,
+                lwd=if (subdueRelevance) lwd else 2*lwd,
+                lty=if (subdueRelevance) 2 else 1)
+
+    if (wantE)
+      drawSteps(paths[["index"]], paths[["logMetaE"]],
+                col=overColourBorder,
+                lwd=if (subdueE) lwd else 2*lwd,
+                lty=if (subdueE) 2 else 1)
+  }
+
+  ## Legend ----
+  #
+  if (wantLegend) {
+    someFormat <- function(value) format(value, digits=3)
+
+    if (wantE)
+      graphics::mtext(paste0("Meta e-value: ", someFormat(exp(x[["logMetaE"]]))),
+                      col=overColourBorder, side=1, line = 4, las = 1,
+                      cex = cex*legendCexFactor,
+                      adj=if (wantRelevance) legendAdj[1] else 0.5)
+
+    if (wantRelevance)
+      graphics::mtext(paste0("Meta e-relevance: ",
+                             someFormat(exp(x[["logMetaERelevance"]]))),
+                      col=underColourBorder, side=1, line = 4, las = 1,
+                      cex = cex*legendCexFactor,
+                      adj=if (wantE) legendAdj[2] else 0.5)
+  }
+
+  return(invisible(NULL))
+}
