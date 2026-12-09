@@ -32,7 +32,7 @@ saviZTestStat <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
     ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -694,7 +694,7 @@ computeConfidenceIntervalZ <- function(
             "freq", "credibleInterval"),
     maxRoot=20) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -889,7 +889,7 @@ designFreqZ <- function(
 
   testType <- match.arg(testType)
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1099,7 +1099,7 @@ designSaviZ <- function(
 
   stopifnot(alpha > 0, alpha < 1, sigma > 0, kappa > 0)
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1596,7 +1596,7 @@ computeNPlanBatchSaviZ <- function(
     parameter=NULL, meanDiffMin=NULL, beta=NULL,
     highN=1e4L, ratio=1, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1729,7 +1729,7 @@ computeBetaBatchSaviZ <- function(
     parameter=NULL,
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow")) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1803,7 +1803,7 @@ computeMinEsBatchSaviZ <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
     lowEsTrue=0.01, highEsTrue=0.002, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1985,7 +1985,7 @@ sampleStoppingTimesSaviZ <- function(
     stopifnot(alphaRelevance > 0, alphaRelevance < 1)
   }
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -2200,7 +2200,7 @@ computePowerSaviZ <- function(
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -2279,7 +2279,7 @@ computeNPlanSaviZ <- function(
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     highN=1e4L, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',

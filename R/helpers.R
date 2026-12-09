@@ -138,7 +138,7 @@ checkAndReturnEsMinParameterSide <- function(
                 "hrMin", "thetaS", "deltaTrue",
                 "g", "kappaG", "propDiffMin", "logOddsMin"), paramDomain=NULL) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -285,7 +285,7 @@ checkAndReturnsEsMinParameterSide <- function(paramToCheck, alternative=c("twoSi
                                                           "hrMin", "thetaS", "deltaTrue"),
                                               paramDomain=NULL) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',

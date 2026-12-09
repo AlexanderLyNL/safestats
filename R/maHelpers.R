@@ -1,4 +1,4 @@
-# Helper functions of the savi IPD meta-analysis, see metaAnalysis.R -------
+# Helper functions of the savi IPD meta-analysis, see saviIpdMa.R -------
 
 #' Checks whether a two-sample test can be computed
 #'
