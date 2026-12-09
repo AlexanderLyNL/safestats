@@ -45,6 +45,8 @@
 #'   The designObj can be made with \code{\link{designSaviMaOddsRatio}}.}
 #' }
 #' If \code{measure} is not given it is derived from the summaries provided.
+#' The help page \code{\link{saviMaMeasures}} has a table of the measures
+#' with their inputs, tests, design objects and effective sample sizes.
 #'
 #' @section Effective sample size for "GEN":
 #' The z-statistic of study i is \code{(yi-h0)/sqrt(vi)}. Unlike a p-value,
@@ -175,7 +177,8 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   ## Data: evaluated in data first, as in rma ----
   #
   mf <- match.call()
-  getVar <- function(name) eval(mf[[name]], data, parent.frame(2))
+  callerEnv <- parent.frame()
+  getVar <- function(name) eval(mf[[name]], data, callerEnv)
 
   varNames <- c("yi", "vi", "sei", "ri", "n1i", "n2i", "ni", "m1i", "m2i",
                 "sd1i", "sd2i", "mi", "sdi", "ai", "bi", "ci", "di", "xi")
@@ -800,21 +803,112 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
   invisible(x)
 }
 
+#' Measures of a Savi Meta-Analysis Based on Summary Statistics
+#'
+#' The argument \code{measure} of \code{\link{saviMa}} says what kind of
+#' summary statistics the studies report, and with that how each study is
+#' turned into an e-value. The codes and the names of the inputs are those of
+#' \code{escalc} and \code{rma} in the metafor package.
+#'
+#' \tabular{lllll}{
+#'   \strong{measure} \tab \strong{Inputs} \tab \strong{Test per study} \tab \strong{designObj} \tab \strong{testType} \cr
+#'   \code{"GEN"} \tab \code{yi}, \code{vi} or \code{sei}; optional \code{n1i}, \code{n2i} or \code{ni} \tab z-test \tab \code{\link{designSaviZ}} \tab any \cr
+#'   \code{"ZCOR"} \tab \code{ri}, \code{ni} \tab z-test on Fisher's z \tab \code{\link{designSaviZ}} \tab oneSample \cr
+#'   \code{"PR"} \tab \code{xi}, \code{ni}, and \code{p0} \tab z-test of a proportion \tab \code{\link{designSaviZ}} \tab oneSample \cr
+#'   \code{"MD"} \tab \code{m1i}, \code{m2i}, \code{sd1i}, \code{sd2i}, \code{n1i}, \code{n2i} \tab two-sample t-test \tab \code{\link{designSaviT}} \tab twoSample \cr
+#'   \code{"MN"} \tab \code{mi}, \code{sdi}, \code{ni} \tab one-sample t-test \tab \code{\link{designSaviT}} \tab oneSample or paired \cr
+#'   \code{"OR"} \tab \code{ai}, \code{bi}, \code{ci}, \code{di} \tab conditional test of the odds ratio \tab \code{\link{designSaviMaOddsRatio}} \tab - \cr
+#' }
+#'
+#' @section Estimate, variance and effective sample size:
+#' The table below gives, per measure, the estimate \code{yi} and variance
+#' \code{vi} that \code{saviMa} reports in its \code{studies} table, the
+#' statistic that is tested, and the effective sample size nEff that enters
+#' the e-value.
+#'
+#' \tabular{lllll}{
+#'   \strong{measure} \tab \strong{yi} \tab \strong{vi} \tab \strong{Statistic} \tab \strong{nEff} \cr
+#'   \code{"GEN"} \tab as given \tab as given \tab \code{(yi-h0)/sqrt(vi)} \tab \code{n1i*n2i/(n1i+n2i)}, \code{ni}, or \code{sigma^2/vi} without sample sizes \cr
+#'   \code{"ZCOR"} \tab \code{atanh(ri)} \tab \code{1/(ni-3)} \tab \code{yi/sqrt(vi)} \tab \code{ni-3} \cr
+#'   \code{"PR"} \tab \code{xi/ni} \tab \code{p0*(1-p0)/ni} \tab \code{(yi-p0)/sqrt(vi)} \tab \code{ni} \cr
+#'   \code{"MD"} \tab \code{m1i-m2i} \tab pooled variance/nEff, or \code{sd1i^2/n1i+sd2i^2/n2i} (Welch) \tab \code{(yi-h0)/sqrt(vi)}, with \code{n1i+n2i-2} or Welch degrees of freedom \tab \code{n1i*n2i/(n1i+n2i)} \cr
+#'   \code{"MN"} \tab \code{mi} \tab \code{sdi^2/ni} \tab \code{(yi-h0)/sqrt(vi)}, with \code{ni-1} degrees of freedom \tab \code{ni} \cr
+#'   \code{"OR"} \tab log odds ratio \tab sum of the reciprocal cells \tab \code{ai} given \code{ai+ci} \tab - \cr
+#' }
+#'
+#' @section Details per measure:
+#' \describe{
+#'   \item{"GEN"}{The sampling variances are taken to be known, as is usual
+#'   in meta-analysis. The effective sample size is needed on top of the
+#'   z-statistic, because the parameter of the test is on the scale of a
+#'   standardised effect of a single observation. Without sample sizes
+#'   \code{sigma^2/vi} is used, with sigma the standard deviation of the
+#'   designObj: the sample size at which a study with standard deviation
+#'   sigma has sampling variance \code{vi}.}
+#'   \item{"ZCOR"}{\code{ni} is the number of pairs of observations behind
+#'   each correlation. The parameter of the designObj, and the relevance
+#'   size, are on the scale of Fisher's z.}
+#'   \item{"PR"}{\code{xi} is the number of events out of \code{ni}. The
+#'   variance is the one under the null proportion \code{p0}, so the
+#'   standardised effect is \code{(p-p0)/sqrt(p0*(1-p0))}.}
+#'   \item{"MD"}{Student's t-test with pooled variance, or Welch's t-test if
+#'   the designObj has \code{varEqual=FALSE}.}
+#'   \item{"MN"}{For a paired design \code{mi} and \code{sdi} are the mean
+#'   and standard deviation of the differences, and \code{ni} is the number
+#'   of pairs.}
+#'   \item{"OR"}{\code{ai} and \code{bi} are the events and non-events in
+#'   group 1, \code{ci} and \code{di} those in group 2. The test conditions
+#'   on the total number of events \code{ai+ci}, as Fisher's exact test
+#'   does. \code{yi} and \code{vi} are for display only; 1/2 is added to all
+#'   cells of a table with a zero. Needs the package BiasedUrn.}
+#' }
+#'
+#' @name saviMaMeasures
+#' @aliases saviMaMeasures measures
+#' @seealso \code{\link{saviMa}}
+#'
+#' @examples
+#' designObj <- designSaviZ(meanDiffMin=0.2, testType="oneSample")
+#'
+#' # The same correlations as "ZCOR" and as "GEN"
+#' ri <- c(0.31, 0.12, 0.25)
+#' ni <- c(40, 85, 60)
+#'
+#' saviMa(measure="ZCOR", ri=ri, ni=ni, designObj=designObj)
+#' saviMa(measure="GEN", yi=atanh(ri), vi=1/(ni-3), ni=ni-3,
+#'        designObj=designObj)
+NULL
+
 #' Plot Method for Savi Meta-Analyses Based on Summary Statistics
 #'
-#' Plots the e-values of the studies and, to the right of them, the meta
-#' e-value on the logarithmic scale, in the colours of \code{plot.saviTest}.
-#' If a relevance test was run the e-relevance values are added.
+#' Plots the meta e-value, and if a relevance test was run the meta
+#' e-relevance value, against the cumulative sample size, in the style of
+#' \code{plot.saviTest}. The meta values are step functions: they start at
+#' one, stay constant while a study collects its data, and jump when the
+#' study reports. The width of each plateau is thus the sample size of the
+#' study that reports at its end. The e-values of the single studies are
+#' shown as points at the place where they report.
+#'
+#' The studies are plotted in the order in which they were given. The order
+#' affects the path, but not where it ends.
+#'
+#' If no sample sizes are available (measure "GEN" without them) the
+#' effective sample sizes \code{sigma^2/vi} are used instead.
 #'
 #' @param x an object of class "saviMa".
 #' @param type "both" (default), "eValue" or "eRelevance".
-#' @param main,xlab,ylab,ylim the usual plot arguments.
-#' @param lwd,cex,pch line width, text size, and point symbol.
+#' @param main,xlab,ylab,xlim,ylim the usual plot arguments.
+#' @param lwd,cex,pch line width, text size, and point symbol of the studies.
 #' @param overColour,overColourBorder,underColour,underColourBorder colours
 #' of the study and meta e-values, and of the study and meta e-relevance
 #' values.
-#' @param wantLegend logical, if \code{TRUE} a legend is drawn above the
-#' plot.
+#' @param wantStudies logical, if \code{TRUE} the study values are shown as
+#' points.
+#' @param wantStudyLabels logical, if \code{TRUE} the studies are labelled
+#' at the top of the plot.
+#' @param legendAdj numeric of length two, the horizontal positions of the
+#' meta e-value and the meta e-relevance value below the plot.
+#' @param legendCexFactor numeric, size of that text relative to cex.
 #' @param ... further arguments passed to \code{plot}.
 #'
 #' @return No returned value, called for side effects.
@@ -824,14 +918,18 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #' designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
 #'                          relevanceTest=TRUE)
 #' res <- saviMa(yi=c(0.2, 0.5, -0.1, 0.3, 0.4),
-#'               vi=c(0.04, 0.06, 0.05, 0.03, 0.04), designObj=designObj)
+#'               vi=c(0.04, 0.06, 0.05, 0.03, 0.04),
+#'               n1i=c(25, 100, 40, 70, 50), n2i=c(25, 100, 40, 60, 50),
+#'               designObj=designObj)
 #' plot(res)
+#' plot(res, type="eValue")
 plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
-                        main="", xlab="", ylab="Evidence", ylim=NULL,
-                        lwd=2, cex=1.3, pch=15,
+                        main="", xlab=NULL, ylab="Evidence",
+                        xlim=NULL, ylim=NULL, lwd=2, cex=1.3, pch=15,
                         overColour="#8FC6E3", overColourBorder="#1F78B4E6",
                         underColour="#E7A72199", underColourBorder="#BD8E17FF",
-                        wantLegend=TRUE, ...) {
+                        wantStudies=TRUE, wantStudyLabels=TRUE,
+                        legendAdj=c(0.1, 0.9), legendCexFactor=0.85, ...) {
   type <- match.arg(type)
 
   settings <- x[["settings"]]
@@ -850,83 +948,116 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
   alphaMeta <- settings[["alphaMeta"]]
   alphaRelevanceMeta <- settings[["alphaRelevanceMeta"]]
 
+  ## Horizontal axis: cumulative sample size ----
+  #
+  widths <- studies[["nSamples"]]
+
+  if (anyNA(widths)) {
+    widths <- studies[["nEff"]]
+
+    if (is.null(xlab))
+      xlab <- "Effective sample size"
+  }
+
+  if (is.null(xlab))
+    xlab <- "Number of participants"
+
+  cumN <- cumsum(widths)
+
+  if (is.null(xlim))
+    xlim <- c(0, cumN[k])
+
+  ## Vertical axis: evidence on the log scale ----
+  #
+  logE <- log(studies[["eValue"]])
+  logERelevance <- log(studies[["eRelevance"]])
+
   criticalValues <- c(if (wantRelevance) alphaRelevanceMeta, 1,
                       if (wantE) 1/alphaMeta)
 
   if (is.null(ylim)) {
     allValues <- c(log(criticalValues),
-                   if (wantE) c(log(studies[["eValue"]]), x[["logMetaE"]]),
-                   if (wantRelevance) c(log(studies[["eRelevance"]]),
-                                        x[["logMetaERelevance"]]))
+                   if (wantE) cumsum(logE),
+                   if (wantRelevance) cumsum(logERelevance),
+                   if (wantE && wantStudies) logE,
+                   if (wantRelevance && wantStudies) logERelevance)
     allValues <- allValues[is.finite(allValues)]
     ylim <- range(allValues)
     ylim <- ylim + c(-1, 1)*0.06*diff(ylim)
   }
 
-  # Note: Extra room at the bottom for the study labels
   oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
   on.exit(graphics::par(oldPar))
 
-  labels <- c(rownames(studies), "Meta")
-  maxLabelWidth <- max(graphics::strwidth(labels, units="inches", cex=cex))
+  labels <- rownames(studies)
   rotateLabels <- k > 6 || max(nchar(labels)) > 9
 
-  if (rotateLabels)
-    graphics::par(mai=c(maxLabelWidth+0.9, graphics::par("mai")[2:4]))
+  if (wantStudyLabels && rotateLabels) {
+    labelWidth <- max(graphics::strwidth(labels, units="inches", cex=0.75*cex))
+    someMai <- graphics::par("mai")
+    someMai[3] <- max(someMai[3], labelWidth+0.5)
+    graphics::par(mai=someMai)
+  }
 
-  xMeta <- k+1.5
-
-  graphics::plot(NULL, xlim=c(0.5, xMeta+0.5), ylim=ylim, xlab="", ylab=ylab,
-                 main="", yaxt="n", xaxt="n", cex.lab=cex, cex.axis=cex, ...)
-  graphics::title(main=main, line=3, cex.main=cex)
-  graphics::axis(1, at=c(seq_len(k), xMeta), labels=labels,
-                 las=if (rotateLabels) 2 else 1, cex.axis=0.85*cex)
+  graphics::plot(NULL, xlim=xlim, ylim=ylim, xlab="", ylab="", main="",
+                 yaxt="n", cex.axis=cex, ...)
   graphics::axis(2, at=log(criticalValues),
                  labels=format(criticalValues, digits=3, drop0trailing=TRUE),
                  las=1, cex.axis=cex)
+  graphics::mtext(ylab, side=2, line=4, las=0, cex=cex, font=2)
+  graphics::mtext(xlab, side=1, line=2.5, cex=cex, font=2)
 
-  if (nzchar(xlab))
-    graphics::mtext(xlab, side=1, line=2.5, cex=cex, font=2)
-
+  # Note: Light vertical lines mark where the studies report
+  graphics::abline(v=cumN, col="grey90")
   graphics::abline(h=0, col="grey60", lty=3)
-  graphics::abline(v=k+0.75, col="grey80")
 
-  # Note: Small horizontal shifts keep the two kinds of values apart
-  shift <- if (wantE && wantRelevance) 0.12 else 0
-
-  if (wantRelevance) {
-    graphics::abline(h=log(alphaRelevanceMeta), col=underColourBorder, lty=2, lwd=lwd)
-    graphics::points(seq_len(k)+shift, log(studies[["eRelevance"]]), pch=pch,
-                     col=underColour, cex=cex)
-    graphics::points(xMeta+shift, x[["logMetaERelevance"]], pch=pch,
-                     col=underColourBorder, cex=1.6*cex)
+  if (wantStudyLabels) {
+    graphics::axis(3, at=cumN, labels=labels, las=if (rotateLabels) 2 else 1,
+                   cex.axis=0.75*cex, tick=FALSE, line=-0.8)
   }
 
-  if (wantE) {
-    graphics::abline(h=log(1/alphaMeta), col=overColourBorder, lty=2, lwd=lwd)
-    graphics::points(seq_len(k)-shift, log(studies[["eValue"]]), pch=pch,
-                     col=overColour, cex=cex)
-    graphics::points(xMeta-shift, x[["logMetaE"]], pch=pch,
-                     col=overColourBorder, cex=1.6*cex)
+  if (nzchar(main))
+    graphics::title(main=main, cex.main=cex,
+                    line=if (wantStudyLabels) graphics::par("mar")[3]-1.5 else 1)
+
+  ## Paths ----
+  #
+  # A path stays where it is while a study collects its data, and jumps at
+  # the cumulative sample size at which the study reports.
+  #
+  drawPath <- function(someLogE, pathColour, pointColour, threshold) {
+    graphics::abline(h=threshold, col=pathColour, lty=2, lwd=lwd)
+
+    if (wantStudies)
+      graphics::points(cumN, someLogE, pch=pch, col=pointColour, cex=cex)
+
+    graphics::lines(c(0, cumN), c(0, cumsum(someLogE)), type="s",
+                    col=pathColour, lwd=lwd+1)
+    graphics::points(cumN[k], sum(someLogE), pch=19, col=pathColour, cex=cex)
   }
 
-  if (wantLegend) {
-    someFormat <- function(value) format(value, digits=4)
+  if (wantRelevance)
+    drawPath(logERelevance, underColourBorder, underColour, log(alphaRelevanceMeta))
 
-    legendText <- c(
-      if (wantE) paste0("meta e-value: ", someFormat(exp(x[["logMetaE"]]))),
-      if (wantE) "study e-value",
-      if (wantRelevance) paste0("meta e-relevance: ",
-                                someFormat(exp(x[["logMetaERelevance"]]))),
-      if (wantRelevance) "study e-relevance")
-    legendCol <- c(if (wantE) c(overColourBorder, overColour),
-                   if (wantRelevance) c(underColourBorder, underColour))
-    legendSize <- rep(c(1.6, 1), length(legendText)/2)
+  if (wantE)
+    drawPath(logE, overColourBorder, overColour, log(1/alphaMeta))
 
-    graphics::legend("top", legend=legendText, col=legendCol, pch=pch,
-                     pt.cex=legendSize*0.75*cex, bty="n", cex=0.75*cex,
-                     ncol=length(legendText)/2, xpd=TRUE, inset=c(0, -0.16))
-  }
+  ## Meta values below the plot ----
+  #
+  someFormat <- function(value) format(value, digits=4)
+
+  if (wantE)
+    graphics::mtext(paste0("Meta e-value: ", someFormat(exp(x[["logMetaE"]]))),
+                    col=overColourBorder, side=1, line=4,
+                    cex=cex*legendCexFactor,
+                    adj=if (wantRelevance) legendAdj[1] else 0.5)
+
+  if (wantRelevance)
+    graphics::mtext(paste0("Meta e-relevance: ",
+                           someFormat(exp(x[["logMetaERelevance"]]))),
+                    col=underColourBorder, side=1, line=4,
+                    cex=cex*legendCexFactor,
+                    adj=if (wantE) legendAdj[2] else 0.5)
 
   invisible(NULL)
 }
