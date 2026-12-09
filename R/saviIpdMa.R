@@ -1,4 +1,4 @@
-#' Generates Normally Distributed Data for IPD Meta-Analysis
+#' Generates (model) data sets for Individual-Participant Data Meta-Analysis
 #'
 #' Generates an individual participant data (IPD) set of several sites
 #' (trials / replications) to be passed on to \code{\link{saviIpdMa}()}. The

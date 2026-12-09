@@ -262,6 +262,7 @@ test_that("Without a designObj a pilot test is run", {
 })
 
 test_that("The savi ancova controls the type I error in simulations", {
+  skip_on_cran()
   designObj <- designSaviAncova(deltaMin=0.5, K=3, p=1)
 
   nSim <- 1000

@@ -509,7 +509,7 @@ designSaviLogrank <- function(
 
   result <- list()
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1302,7 +1302,7 @@ sampleLogrankStoppingTimes <- function(
     stopifnot(alphaRelevance > 0, alphaRelevance < 1)
   }
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1448,7 +1448,7 @@ computeLogrankBetaFrom <- function(
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
@@ -1525,7 +1525,7 @@ computeLogrankNEvents <- function(hrMin, beta, m0=50000, m1=50000, alpha=0.05,
                                   nMax=1e3L, parameter=NULL, digits = getOption("digits"), pb=TRUE,
                                   ...) {
 
-  # TODO(Alexander): Remove in v0.9.0
+  # TODO(Alexander): Remove in v0.9.3
   #
   if (length(alternative)==1 && alternative=="two.sided") {
     warning('The option alternative="two.sided" is deprecated;',
