@@ -37,7 +37,7 @@ Description: Functions to design and apply tests that are anytime valid. The
   Grunwald (2024) "Generic E-variables for exact sequential k-sample tests that 
   allow for optional stopping" (<doi:10.1016/j.jspi.2023.106116>) for 
   details on safe contingency table tests.
-License: LGPL (>= 3)
+License: GPL (>= 3)
 Encoding: UTF-8
 LazyData: true
 Depends:
