@@ -2970,7 +2970,9 @@ generateNormalData <- function(nPlan, nSim=1000L,
     stop("Please provide either deltaTrue (T-test), or meanDiffTrue (Z-test).")
 
   result <- list("dataGroup1"=NULL, "dataGroup2"=NULL)
-  set.seed(seed)
+
+  if (!is.null(seed))
+    set.seed(seed)
 
   # TODO(Alexander): vector("mode"="list", length=length(nPlan))
 
