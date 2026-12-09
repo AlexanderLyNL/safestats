@@ -1,13 +1,17 @@
 ## Test environments
-* local macOS 11.7 M1 install, R 4.1.1
-* devtools::check_win_release()
-* devtools::check_win_devel()
-* devtools::check_rhub()
+* local macOS 15.7.9 M1 install, R 4.5.2
+* devtools::check()
+* devtools::release_checks()
+* devtools::check_mac_release()
+* rhub::rhub_check()
+* https://win-builder.r-project.org/upload.aspx
 
 ## R CMD check results
-There were no ERRORs, WARNINGs or NOTEs.
+There were no ERRORs, or WARNINGs. There was 1 NOTE. Win-builder (R-oldrelease) flags my 
+email address again? It also mentions an invalid URL, but when I copy paste it, it does 
+work. Nothing on Win-builder R-release and R-devel.
 
 ## Downstream dependencies
 * revdepcheck::revdep_check(num_workers = 4)
 
-No problems found, probably because no other packages depends on this package
+No problems found, still no other packages depends on this package
