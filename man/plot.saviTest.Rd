@@ -172,6 +172,12 @@ Returns nothing just plots
 a ggplot object.
 }
 \description{
+If a relevance test was run, both the e-value and the e-relevance value
+are shown. If one of the two reaches its threshold (1/alpha and
+alphaRelevance, respectively) and the other never does, the one that
+does not is drawn dashed and thinner. If neither or both reach their
+threshold, both are drawn in full.
+
 Plots either the sequence of e-values or the confidence sequence of a
 saviTest object using ggplot2. Returns a ggplot object, so the plot can be
 further modified with the usual \code{+} syntax.
