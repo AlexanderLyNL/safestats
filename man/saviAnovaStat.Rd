@@ -15,8 +15,8 @@ of the K groups}
 \item{sumSquares}{vector of numerics representing the sum of the
 square of the observations of the K groups}
 
-\item{parameter}{numeric > 0 representing the scaling the in
-the multivatiate Gaussian prior}
+\item{parameter}{numeric > 0 representing the scaling g in the
+multivariate Gaussian prior}
 
 \item{sigma}{numeric > 0 if a population standard deviation is assumed
 to be known. Default \code{NULL} to convey that the it is unknown.}

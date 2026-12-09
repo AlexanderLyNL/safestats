@@ -17,6 +17,7 @@ getNameTestType <- function(testType, testName, relevanceTest=FALSE) {
                            "oneSample"="One Sample",
                            "paired"="Paired Sample",
                            "twoSample"="Two Sample",
+                           "oneWay"="One-Way",
                            "gLogrank"="Gaussian",
                            "eLogrank"="Exact",
                            "logrank"="",
@@ -28,6 +29,7 @@ getNameTestType <- function(testType, testName, relevanceTest=FALSE) {
                            "oneSample"="One Sample",
                            "paired"="Paired Sample",
                            "twoSample"="Two Sample",
+                           "oneWay"="One-Way",
                            "gLogrank"="Gaussian",
                            "eLogrank"="Exact",
                            "logrank"="",
@@ -139,6 +141,8 @@ getNameAlternative <- function(alternative=c("twoSided", "greater", "less"), tes
     trueMeanStatement <- paste0("\n", names(h0), " is")
   } else if (testType %in% c("paired", "twoSample")) {
     trueMeanStatement <- "true difference in means ('x' minus 'y') is"
+  } else if (testType == "oneWay") {
+    trueMeanStatement <- "at least one pairwise difference in (adjusted) means is"
   } else if (testType == "2x2") {
     trueMeanStatement <- "true difference between proportions in group a and b is"
   } else if (testType %in% c("gLogrank", "eLogrank", "logrank")) {
@@ -1137,6 +1141,8 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     xlab <- switch(x[["testName"]],
                    "Z-Test"="n1",
                    "T-Test"="n1",
+                   "Anova"="n",
+                   "Ancova"="n",
                    "logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }
@@ -1418,6 +1424,8 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     xlab <- switch(x[["testName"]],
                    "Z-Test"="n1",
                    "T-Test"="n1",
+                   "Anova"="n",
+                   "Ancova"="n",
                    "logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }
