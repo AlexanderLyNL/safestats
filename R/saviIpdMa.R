@@ -301,13 +301,26 @@ generateIpdData <- function(n,
 #' the e-values of the sites. As the sites are independent, the product is
 #' again an e-value, and it can be monitored after each participant.
 #'
-#' Within a site the data collection stops as soon as the e-value of that site
-#' is at least 1/alpha (evidence for an effect), or, if the designObj is made
-#' with \code{relevanceTest=TRUE}, as soon as its e-relevance value is at most
-#' alphaRelevance (evidence that the effect is smaller than the relevance
-#' size). Further participants of a stopped site are ignored. The
-#' meta-analysis itself stops as soon as the meta e-value is at least
-#' 1/alphaMeta, or the meta e-relevance value is at most alphaRelevanceMeta.
+#' The meta-analysis stops as soon as the meta e-value is at least
+#' 1/alphaMeta, or, if the designObj is made with \code{relevanceTest=TRUE},
+#' as soon as the meta e-relevance value is at most alphaRelevanceMeta.
+#'
+#' By default the sites do not stop by themselves: every site keeps
+#' contributing all its participants until the meta-analysis stops. The
+#' result still reports per site whether its e-value is at least 1/alpha, or
+#' its e-relevance value at most alphaRelevance, at the moment the
+#' meta-analysis ends. There are two optional rules that end the data
+#' collection within a site:
+#' \describe{
+#'   \item{siteStop=TRUE}{A site stops as soon as its e-value is at least
+#'   1/alpha (evidence for an effect), or its e-relevance value is at most
+#'   alphaRelevance (evidence that the effect is smaller than the relevance
+#'   size). Further participants of a stopped site are ignored, and the
+#'   site keeps contributing the e-value at which it stopped.}
+#'   \item{nPlanLimit=TRUE}{No more than the planned sample size of the
+#'   designObj is used per group within a site.}
+#' }
+#' Both the default and the two rules lead to a valid meta e-value.
 #'
 #' The following analyses are available:
 #' \describe{
@@ -333,8 +346,8 @@ generateIpdData <- function(n,
 #'   \code{designSaviAnova()} or \code{designSaviAncova()}. The group column
 #'   can have any number of levels, and the covariates are adjusted for
 #'   within each site. The standard deviation is unknown, unless \code{sigma}
-#'   is given. There is no relevance test for this analysis, so a site only
-#'   stops for an effect. A site contributes the e-value one until it has
+#'   is given. There is no relevance test for this analysis, so the
+#'   meta-analysis only stops for an effect. A site contributes the e-value one until it has
 #'   more observations than covariates plus one, and as long as its
 #'   covariates are collinear.}
 #' }
@@ -372,6 +385,10 @@ generateIpdData <- function(n,
 #' @param nPlanLimit logical, if \code{TRUE} then no more than the planned
 #' sample size \code{designObj$nPlan} of each group is used within a site.
 #' Default \code{FALSE}.
+#' @param siteStop logical, if \code{TRUE} then a site stops as soon as its
+#' own e-value is at least 1/alpha, or its own e-relevance value is at most
+#' alphaRelevance, and its later participants are ignored. Default
+#' \code{FALSE}: the sites continue until the meta-analysis stops.
 #' @param analysisType either "auto" (default), "t", "z", "correlation", or
 #' "ancova".
 #' With "auto" the analysis is a t-test or a z-test depending on the function
@@ -398,8 +415,11 @@ generateIpdData <- function(n,
 #'   \item{logEValues}{the logarithm of the e-values per site.}
 #'   \item{logERelevance}{the logarithm of the e-relevance values per site.}
 #'   \item{nSamples}{the number of participants used per site.}
-#'   \item{stopDecision}{per site 1 if stopped for an effect, -1 if stopped
-#'   for an effect smaller than the relevance size, and 0 if not stopped.}
+#'   \item{stopDecision}{per site 1 if its e-value is at least 1/alpha, -1
+#'   if its e-relevance value is at most alphaRelevance (and its e-value is
+#'   below 1/alpha), and 0 otherwise. With \code{siteStop=TRUE} this is the
+#'   reason for which the site stopped, otherwise the status of the site
+#'   when the meta-analysis ended.}
 #'   \item{metaStopDecision}{1 if the meta-analysis stopped for an effect,
 #'   -1 if it stopped for an effect smaller than the relevance size, and 0 if
 #'   it did not stop.}
@@ -476,7 +496,7 @@ generateIpdData <- function(n,
 saviIpdMa <- function(
     dat, designObj, alphaMeta=0.05^3,
     alphaRelevanceMeta=alphaMeta, nuMin=3,
-    wantPaths=TRUE, nPlanLimit=FALSE,
+    wantPaths=TRUE, nPlanLimit=FALSE, siteStop=FALSE,
     analysisType=c("auto", "t", "z", "correlation", "ancova"),
     nEffMin=2,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
@@ -688,9 +708,10 @@ saviIpdMa <- function(
 
     s <- siteIndex[j]
 
-    # Skip if already stopped within trial
+    # Skip if already stopped within trial. Only if the sites are asked to
+    # stop by themselves
     #
-    if (stopDecision[s] != 0L)
+    if (siteStop && stopDecision[s] != 0L)
       next()
 
     firstGroup <- isFirstGroup[j]
@@ -750,6 +771,12 @@ saviIpdMa <- function(
     logMetaENow <- logMetaENow + logEValueNow - logETracker[[s]]
     logETracker[s] <- logEValueNow
 
+    # Note: Without site stopping the decision of a site is its current
+    # status, which can change with the next participant
+    #
+    if (!siteStop)
+      stopDecision[s] <- 0L
+
     if (logEValueNow >= logThreshold)
       stopDecision[s] <- 1L
 
@@ -760,7 +787,7 @@ saviIpdMa <- function(
         logERelevanceNow - logERelevanceTracker[[s]]
       logERelevanceTracker[s] <- logERelevanceNow
 
-      if (logERelevanceNow <= logThresholdRelevance)
+      if (logERelevanceNow <= logThresholdRelevance && stopDecision[s]==0L)
         stopDecision[s] <- -1L
     }
 
@@ -819,6 +846,7 @@ saviIpdMa <- function(
                    "groups"=if (isAncova) groupLevels,
                    "covariates"=if (isAncova) covariateCols,
                    "esMin"=designObj[["esMin"]],
+                   "siteStop"=siteStop, "nPlanLimit"=nPlanLimit,
                    "pilot"=isTRUE(designObj[["pilot"]]))
 
   res <- list(logMetaE=logMetaENow, logMetaERelevance=logMetaERelevanceNow,
@@ -1064,7 +1092,10 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
     if (relevanceTest)
       siteTable[["eRelevance"]] <- exp(x[["logERelevance"]])
 
-    siteTable[["stopped"]] <- c("no relevant effect", "no", "effect")[stopDecision+2L]
+    # Note: Only with siteStop=TRUE a site that reaches a threshold stops
+    #
+    statusName <- if (isTRUE(settings[["siteStop"]])) "stopped" else "threshold"
+    siteTable[[statusName]] <- c("no relevant effect", "no", "effect")[stopDecision+2L]
     rownames(siteTable) <- sites
 
     print(siteTable, digits = someDigits)
@@ -1260,7 +1291,7 @@ plot.saviIpdMa <- function(x, type=c("both", "eValue", "eRelevance"),
 
       # A site that stopped for this reason
       #
-      if (stopDecision[i]==stopValue) {
+      if (isTRUE(settings[["siteStop"]]) && stopDecision[i]==stopValue) {
         lastRow <- someRows[length(someRows)]
         graphics::points(paths[["index"]][lastRow], paths[[valueColumn]][lastRow],
                          col=someBorderColour, pch=pch, lwd=lwd)

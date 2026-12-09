@@ -59,12 +59,11 @@ res
 ```
 
 ## When does it stop?
-After each participant, the e-value of the site of that participant is updated, and the meta e-value is the product of the current e-values of the sites. There are stopping rules at two levels:
+After each participant, the e-value of the site of that participant is updated, and the meta e-value is the product of the current e-values of the sites. **The meta-analysis stops** as soon as the meta e-value is at least `1/alphaMeta`. No further participants are used at any site.
 
-- **A site stops** as soon as its e-value is at least `1/alpha`, where alpha is that of the design object. Further participants of that site are not used, and the site keeps contributing its last e-value.
-- **The meta-analysis stops** as soon as the meta e-value is at least `1/alphaMeta`. No further participants are used at any site.
+By default the sites do not stop by themselves: every site keeps contributing its participants until the meta-analysis stops. The output does report per site whether its own e-value has reached `1/alpha`, where alpha is that of the design object.
 
-In the example the meta-analysis stopped after `r res$nUsed` of the `r nrow(dat)` participants, that is, long before the sites had all their participants. At that moment none of the sites had an e-value of 20 by itself: the evidence of the three sites together was sufficient.
+In the example the meta-analysis stopped after `r res$nUsed` of the `r nrow(dat)` participants, that is, long before the sites had all their participants. At that moment `r sum(res$stopDecision==1)` of the sites had an e-value of 20 or larger by itself: the evidence of the three sites together was sufficient.
 
 The default of `alphaMeta` is `0.05^3`, which demands much more evidence of the meta-analysis than of a single site. We set it to 0.02 here.
 
@@ -92,7 +91,6 @@ exp(res$logMetaE)
 # 2. <a name = "relevance">No effect: stopping for the absence of a relevant effect</a>
 If there is no effect, then the e-values drift towards zero, and they will (most likely) never reach `1/alpha`. Without a further rule the experiment would then only stop when the funds run out. For this reason the design object was made with `relevanceTest=TRUE`. Each site then also tracks an e-relevance value, which measures the evidence for an effect of at least the minimal clinically relevant size. A **small** e-relevance value is evidence against such an effect:
 
-- A site also stops as soon as its e-relevance value is at most the alpha of the relevance test.
 - The meta-analysis also stops as soon as the meta e-relevance value, the product of the e-relevance values of the sites, is at most `alphaRelevanceMeta`, by default equal to `alphaMeta`.
 
 The following code generates data without an effect, and runs the same meta-analysis:
@@ -106,7 +104,33 @@ resNull
 plot(resNull)
 ```
 
-The meta-analysis now stopped after `r resNull$nUsed` participants, because the meta e-relevance value dropped below `alphaRelevanceMeta`. In the plot the roles are reversed: the meta e-relevance value is drawn in full, and the meta e-value is dashed.
+```{r, include=FALSE}
+nullReason <- switch(as.character(resNull$metaStopDecision),
+                     "-1"="because the meta e-relevance value dropped below `alphaRelevanceMeta`",
+                     "1"="because the meta e-value reached `1/alphaMeta`",
+                     "0"="without reaching a threshold")
+```
+
+The meta-analysis now ended after `r resNull$nUsed` participants, `r nullReason`. In the plot the roles are reversed compared to the first example: the meta e-relevance value is drawn in full, and the meta e-value is dashed.
+
+## Letting the sites stop by themselves
+A site can also be given its own stopping rule, with `siteStop=TRUE`. A site then stops as soon as its own e-value is at least `1/alpha`, or its own e-relevance value is at most the alpha of the relevance test. Further participants of a stopped site are not used, and the site keeps contributing the e-value at which it stopped. This is of use if a site should not continue to include participants once its own data are conclusive.
+
+```{r}
+resNullSiteStop <- saviIpdMa(datNull, designObj, alphaMeta=0.02, 
+                             siteStop=TRUE)
+
+knitr::kable(data.frame(
+  "siteStop" = c(FALSE, TRUE),
+  "participantsUsed" = c(resNull$nUsed, resNullSiteStop$nUsed),
+  "metaEValue" = exp(c(resNull$logMetaE, resNullSiteStop$logMetaE)),
+  "metaERelevance" = exp(c(resNull$logMetaERelevance, 
+                           resNullSiteStop$logMetaERelevance)),
+  "sitesStopped" = c(0, sum(resNullSiteStop$stopDecision != 0))
+), digits=3)
+```
+
+Both versions lead to a valid meta e-value. A third option, `nPlanLimit=TRUE`, limits each site to the planned sample size of the design object.
 
 The two data sets side by side:
 
@@ -219,7 +243,7 @@ plot(resAncova)
 Three remarks:
 
 - Each site adjusts for the covariates by itself, with its own baseline and its own regression coefficients.
-- There is no relevance test for the analysis of (co)variance yet. A site therefore only stops for an effect, and the plot shows e-values only.
+- There is no relevance test for the analysis of (co)variance yet. The meta-analysis therefore only stops for an effect, and the plot shows e-values only.
 - A site contributes the e-value one until it has enough participants to estimate its baseline and regression coefficients.
 
 ## Does adjusting for the covariate help?
@@ -261,4 +285,4 @@ mean(metaDecisions==1)
 Hence, `r sum(metaDecisions==1)` out of the 200 trials stopped for an effect that is not there, despite the `r 3*100` looks at the data per trial. This is below the tolerable 5\%.
 
 # Concluding remarks
-With `saviIpdMa` the evidence of several sites can be monitored as the participants come in. The sites can stop by themselves, and the meta-analysis as a whole stops as soon as the sites together provide sufficient evidence for an effect, or for the absence of a relevant effect. The sites only share their e-values: nothing is assumed about the baselines, the standard deviations, or the covariate effects of the different sites being alike.
+With `saviIpdMa` the evidence of several sites can be monitored as the participants come in. The meta-analysis stops as soon as the sites together provide sufficient evidence for an effect, or for the absence of a relevant effect. The sites only share their e-values: nothing is assumed about the baselines, the standard deviations, or the covariate effects of the different sites being alike.
