@@ -912,6 +912,10 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #' marks a site that stopped. The paths are step functions, as an e-value
 #' only changes when a participant of that site comes in.
 #'
+#' If one of the two meta paths reaches its threshold and the other never
+#' does, the one that does not is drawn dashed and thinner. If neither or
+#' both reach their threshold, both are drawn in full.
+#'
 #' As \code{\link{plot.saviTest}()} the function sets the 'safestats' plot
 #' options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}.
 #'
@@ -1094,13 +1098,29 @@ plot.saviIpdMa <- function(x, type=c("both", "eValue", "eRelevance"),
   }
 
   if (nrow(paths) > 0) {
+    # Note: A meta path that never reaches its threshold is drawn dashed
+    # and thinner if the other one does reach its threshold. If neither
+    # does, or both do, both are drawn in full.
+    #
+    crossedE <- wantE &&
+      any(paths[["logMetaE"]] >= log(1/alphaMeta), na.rm=TRUE)
+    crossedRelevance <- wantRelevance &&
+      any(paths[["logMetaERelevance"]] <= log(alphaRelevanceMeta), na.rm=TRUE)
+
+    subdueE <- crossedRelevance && !crossedE
+    subdueRelevance <- crossedE && !crossedRelevance
+
     if (wantRelevance)
       drawSteps(paths[["index"]], paths[["logMetaERelevance"]],
-                col=underColourBorder, lwd=2*lwd)
+                col=underColourBorder,
+                lwd=if (subdueRelevance) lwd else 2*lwd,
+                lty=if (subdueRelevance) 2 else 1)
 
     if (wantE)
       drawSteps(paths[["index"]], paths[["logMetaE"]],
-                col=overColourBorder, lwd=2*lwd)
+                col=overColourBorder,
+                lwd=if (subdueE) lwd else 2*lwd,
+                lty=if (subdueE) 2 else 1)
   }
 
   ## Legend ----

@@ -23,9 +23,7 @@
 #' @section Measures:
 #' \describe{
 #'   \item{"GEN"}{Generic estimates \code{yi} with known sampling variances
-#'   \code{vi} (or standard errors \code{sei}), analysed with a z-test.
-#'   Sample sizes \code{n1i} and \code{n2i} (two-sample design) or \code{ni}
-#'   (one-sample or paired design) are optional, see below.}
+#'   \code{vi} (or standard errors \code{sei}), analysed with a z-test.}
 #'   \item{"ZCOR"}{Correlations \code{ri} based on \code{ni} pairs, analysed
 #'   with a z-test on Fisher's z-transform, \code{atanh(ri)}, which has
 #'   variance \code{1/(ni-3)}.}
@@ -48,28 +46,88 @@
 #' The help page \code{\link{saviMaMeasures}} has a table of the measures
 #' with their inputs, tests, design objects and effective sample sizes.
 #'
+#' @section Methods:
+#' Both methods test the same null, no effect in any study, and both give
+#' an e-value that is valid under that null, whether or not the effects of
+#' the studies are alike. They differ in the alternative they are built
+#' for, and with that in when they are powerful.
+#' \describe{
+#'   \item{"product"}{The meta e-value is the product of the study
+#'   e-values. Each study learns its own effect from scratch, so nothing is
+#'   assumed about how the effects of the studies relate. It does well when
+#'   the effects differ between studies, in size or even in sign, or when
+#'   only some studies have an effect. The price is that each study pays
+#'   for learning its effect, which costs evidence when the studies are
+#'   small and in fact share one effect.}
+#'   \item{"FE"}{The fixed-effect (also: equal-effects or common-effect)
+#'   meta e-value. The alternative is that all studies share one effect,
+#'   and the prior of the design is put on that common effect. For the
+#'   z-test measures this is the e-value of the inverse-variance weighted
+#'   estimate, as in a fixed-effect meta-analysis; for the other measures
+#'   see \code{\link{saviMaMeasures}}. It is the same as multiplying the
+#'   studies while each study starts from what the previous ones learned.
+#'   It does well when the effects are alike, and can lose all evidence
+#'   when they point in different directions and cancel in the pooled
+#'   estimate.}
+#' }
+#' The e-values of the single studies are the same under both methods. The
+#' method should be chosen before seeing the data.
+#'
+#' The table shows the difference in a simulation of 500 meta-analyses per
+#' row, each of six two-sample studies with 50 participants per group and
+#' known standard deviation one, analysed with
+#' \code{designSaviZ(meanDiffMin=0.3, testType="twoSample")} and
+#' \code{alphaMeta=0.05}. The last example below reproduces it.
+#' \tabular{lrrrr}{
+#'   \strong{True effects} \tab \strong{Median e, product} \tab \strong{Median e, FE} \tab \strong{P(e >= 20), product} \tab \strong{P(e >= 20), FE} \cr
+#'   None \tab 0.03 \tab 0.08 \tab 0.002 \tab 0 \cr
+#'   0.3 in all studies \tab 28 \tab 266 \tab 0.54 \tab 0.78 \cr
+#'   0.45 and -0.45, alternating \tab 28,982 \tab 0.08 \tab 0.96 \tab 0 \cr
+#'   0.9 in one study, 0 in five \tab 57 \tab 0.9 \tab 0.64 \tab 0.11 \cr
+#'   Normal around 0 with standard deviation 0.5 \tab 27,189 \tab 0.7 \tab 0.86 \tab 0.27 \cr
+#' }
+#' The last two columns are the proportions of the 500 meta-analyses in
+#' which the meta e-value is at least 20.
+#'
+#' Fixed-effect does better when the studies share an effect. The product
+#' does better when the effects differ in sign, vary strongly, or are
+#' present in only some of the studies.
+#'
+#' @section Confidence sequence:
+#' For the measures "GEN", "ZCOR" and "PR" the result has an anytime-valid
+#' confidence interval for the effect: the null values theta0 for which the
+#' meta e-value of "the effect is theta0 in all studies" stays below
+#' \code{1/(1-ciValue)}. The intervals after each study form a confidence
+#' sequence, shown by \code{plot(x, wantConfSeqPlot=TRUE)}. It is available
+#' for every eType, also for the default moment prior "mom".
+#'
+#' With \code{method="FE"} and a two-sided eType "eGauss" the interval is
+#' \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},
+#' \quad g = \psi_{min}^2/se^2,}
+#' with \eqn{\hat\theta} the inverse-variance weighted estimate, se its
+#' standard error, and \eqn{\psi_{min}} the minimal relevant effect of the
+#' design. For the other types the bounds are found numerically.
+#'
+#' With \code{method="product"} the interval is wider when the studies
+#' agree, and it can be empty: if the studies contradict each other, no
+#' common effect is compatible with all of them. An empty set is evidence
+#' against a common effect, not an error.
+#'
 #' @section Effective sample size for "GEN":
 #' The z-statistic of study i is \code{(yi-h0)/sqrt(vi)}. Unlike a p-value,
 #' the e-value also depends on the effective sample size nEff, because the
 #' parameter of the test (e.g., g) is on the scale of a standardised effect
-#' of a single observation. nEff is \code{n1i*n2i/(n1i+n2i)} for a two-sample
-#' design, and \code{ni} for a one-sample or paired design. Without sample
-#' sizes nEff is \code{sigma^2/vi}, where sigma is the standard deviation of
-#' the designObj. This is the sample size at which a study with standard
-#' deviation sigma has sampling variance \code{vi}; for instance,
-#' \code{vi=0.04} and \code{sigma=1} give nEff = 25.
+#' of a single observation. With the sampling variance \code{vi} known, nEff
+#' is \code{sigma^2/vi}, where sigma is the standard deviation of the
+#' designObj: the sample size at which a study with standard deviation sigma
+#' has sampling variance \code{vi}. For instance, \code{vi=0.04} and
+#' \code{sigma=1} give nEff = 25. Put differently, the minimal clinically
+#' relevant effect of the designObj is on the scale of \code{yi}, and the
+#' e-value depends on the data only through \code{yi} and \code{vi}.
 #'
-#' Each study e-value is valid whatever nEff is used, because the
-#' z-statistic is standard normal under the null. nEff only determines how
-#' much evidence a given z-statistic yields.
-#'
-#' Parameters on the scale of \code{yi}, that is, the relevance size and
-#' the parameter phiS of eType "grow", are standardised per study with the
-#' implied standard deviation \code{sqrt(vi*nEff)} rather than with the
-#' sigma of the designObj. This makes them enter as \code{size/sqrt(vi)},
-#' whatever the sample sizes. For the e-relevance value this is necessary:
-#' it is only valid if the relevance size is expressed in the actual
-#' standard error of the study.
+#' Sample sizes \code{n1i} and \code{n2i}, or \code{ni}, can be given for
+#' "GEN". They do not change the e-values. They are reported, and used as
+#' the widths of the plateaus in the plot.
 #'
 #' @param yi vector of effect estimates, or the name of such a column in
 #' \code{data}.
@@ -93,6 +151,8 @@
 #' @param designObj a design object: made with \code{\link{designSaviZ}} for
 #' "GEN", "ZCOR" and "PR", with \code{\link{designSaviT}} for "MD" and "MN",
 #' and with \code{\link{designSaviMaOddsRatio}} for "OR".
+#' @param method "product" (default) or "FE", see the section on methods.
+#' "EE" and "CE" are other names for "FE".
 #' @param alphaMeta numeric in (0, 1). The meta e-value is compared to
 #' 1/alphaMeta.
 #' @param alphaRelevanceMeta numeric in (0, 1). The meta e-relevance value is
@@ -100,76 +160,139 @@
 #' @param p0 numeric in (0, 1), the proportion under the null for "PR".
 #' @param nuMin numeric, studies with at most this many degrees of freedom
 #' get t-statistic zero for "MD" and "MN", as in \code{\link{saviIpdMa}}.
+#' @param ciValue numeric in (0, 1), the level of the confidence sequence,
+#' by default 1-alphaMeta. \code{NULL} skips it.
 #'
 #' @return An object of class "saviMa", a list with
 #' \describe{
 #'   \item{logMetaE, logMetaERelevance}{log of the meta e-value and the meta
 #'   e-relevance value.}
+#'   \item{confSeq}{for the z-test measures, the anytime-valid confidence
+#'   interval of level ciValue based on all studies, see the section on the
+#'   confidence sequence. \code{c(NA, NA)} if it is empty.}
+#'   \item{estimate}{the inverse-variance weighted estimate of \code{yi}
+#'   and its standard error, for reference. Not used by "product".}
 #'   \item{metaDecision}{1 if the meta e-value is at least 1/alphaMeta, -1 if
 #'   it is not and the meta e-relevance value is at most alphaRelevanceMeta,
 #'   0 otherwise.}
 #'   \item{studies}{data frame with one row per study: the estimate yi, its
 #'   variance vi, the test statistic, n1, n2, nEff, nSamples, pValue,
 #'   eValue, eRelevance and decision; for the z-tests also impliedSigma
-#'   (\code{sqrt(vi*nEff)}) and for the t-tests nu.}
+#'   (\code{sqrt(vi*nEff)}) and for the t-tests nu; and logMetaE and
+#'   logMetaERelevance, the meta values of the studies up to and including
+#'   that row, which the plot uses; and ciLower and ciUpper, the confidence
+#'   interval based on the studies up to and including that row.}
 #'   \item{settings}{list with the thresholds and the design parameters.}
 #' }
 #'
 #' @export
 #'
 #' @examples
-#' set.seed(1)
-#'
 #' data <- data.frame(
 #'   study = c("Study 1", "Study 2", "Study 3", "Study 4", "Study 5"),
-#'   yi = c(0.20, 0.50, -0.10, 0.30, 0.40),
-#'   vi = c(0.04, 0.06, 0.05, 0.03, 0.04),
-#'   n1i = sample(1:1000, 5),
-#'   n2i = sample(1:1000, 5)
+#'   yi = c(0.25, 0.42, 0.02, 0.24, 0.33),
+#'   vi = c(0.020, 0.030, 0.025, 0.015, 0.020)
 #' )
 #'
 #' designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
 #'                          relevanceTest=TRUE)
 #'
-#' res <- saviMa(yi, vi, n1i=n1i, n2i=n2i, data=data, slab=study,
-#'               designObj=designObj)
+#' # Product of the study e-values (default)
+#' res <- saviMa(yi, vi, data=data, slab=study, designObj=designObj)
 #' res
 #' plot(res)
 #'
-#' # Without sample sizes nEff = sigma^2/vi
-#' saviMa(yi, vi, data=data, designObj=designObj)
+#' # Fixed-effect: one effect common to all studies
+#' resFe <- saviMa(yi, vi, data=data, slab=study, designObj=designObj,
+#'                 method="FE")
+#' resFe
+#' plot(resFe)
+#'
+#' ## When does which method do well?
+#'
+#' # 1. All studies share the effect 0.3: fixed-effect gathers more evidence
+#' sameData <- generateMaData(nStudies=6, n=50, esTrue=0.3, seed=1)
+#' saviMa(data=sameData, designObj=designObj)
+#' saviMa(data=sameData, designObj=designObj, method="FE")
+#'
+#' # 2. The effects differ in sign and cancel in the pooled estimate: the
+#' # product still finds them, fixed-effect does not
+#' mixedData <- generateMaData(nStudies=6, n=50, seed=1,
+#'                             esTrue=c(0.45, -0.45, 0.45, -0.45, 0.45, -0.45))
+#' saviMa(data=mixedData, designObj=designObj)
+#' saviMa(data=mixedData, designObj=designObj, method="FE")
+#'
+#' # 3. The table in the section on methods: 500 meta-analyses per scenario
+#' \donttest{
+#' designObjSim <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+#'
+#' scenarios <- list(
+#'   "None"=function() 0,
+#'   "0.3 in all studies"=function() 0.3,
+#'   "0.45 and -0.45, alternating"=function() rep(c(0.45, -0.45), 3),
+#'   "0.9 in one study, 0 in five"=function() c(0.9, 0, 0, 0, 0, 0),
+#'   "Normal around 0 with sd 0.5"=function() rnorm(6, mean=0, sd=0.5))
+#'
+#' simTable <- t(sapply(scenarios, function(esFunc) {
+#'   set.seed(123)
+#'
+#'   eValues <- replicate(500, {
+#'     dat <- generateMaData(nStudies=6, n=50, esTrue=esFunc())
+#'     # ciValue=NULL skips the confidence sequence, which saves time
+#'     c(exp(saviMa(data=dat, designObj=designObjSim,
+#'                  ciValue=NULL)$logMetaE),
+#'       exp(saviMa(data=dat, designObj=designObjSim, method="FE",
+#'                  ciValue=NULL)$logMetaE))
+#'   })
+#'
+#'   c("medianProduct"=median(eValues[1, ]), "medianFE"=median(eValues[2, ]),
+#'     "reaches20Product"=mean(eValues[1, ] >= 20),
+#'     "reaches20FE"=mean(eValues[2, ] >= 20))
+#' }))
+#'
+#' signif(simTable, 3)
+#' }
+#'
+#' ## Other measures
 #'
 #' # Correlations
 #' designObjCor <- designSaviZ(meanDiffMin=0.2, testType="oneSample")
-#' saviMa(measure="ZCOR", ri=c(0.31, 0.12, 0.25), ni=c(40, 85, 60),
-#'        designObj=designObjCor)
+#' saviMa(measure="ZCOR", ri=c(0.27, 0.12, 0.23, 0.21),
+#'        ni=c(80, 120, 100, 90), designObj=designObjCor)
 #'
 #' # Proportions against 1/2
-#' saviMa(measure="PR", xi=c(31, 48, 40), ni=c(50, 90, 61),
+#' saviMa(measure="PR", xi=c(61, 101, 76), ni=c(100, 180, 122),
 #'        designObj=designObjCor)
 #'
 #' # Mean differences with a t-test
 #' designObjT <- designSaviT(deltaMin=0.5, testType="twoSample")
-#' saviMa(measure="MD", m1i=c(5.1, 4.8, 5.6), m2i=c(4.6, 4.7, 4.9),
+#' saviMa(measure="MD", m1i=c(5.1, 4.9, 5.4), m2i=c(4.6, 4.5, 4.9),
 #'        sd1i=c(1.1, 0.9, 1.2), sd2i=c(1.0, 1.0, 1.1),
-#'        n1i=c(20, 35, 28), n2i=c(22, 30, 28), designObj=designObjT)
+#'        n1i=c(40, 55, 48), n2i=c(42, 50, 48), designObj=designObjT)
 #'
 #' # Two-by-two tables
 #' if (requireNamespace("BiasedUrn", quietly=TRUE)) {
 #'   designObjOr <- designSaviMaOddsRatio(logOddsRatioMin=log(2))
-#'   saviMa(measure="OR", ai=c(12, 20, 9), bi=c(8, 15, 11), ci=c(7, 12, 6),
-#'          di=c(13, 22, 14), designObj=designObjOr)
+#'   saviMa(measure="OR", ai=c(32, 52, 25), bi=c(18, 38, 25),
+#'          ci=c(20, 34, 16), di=c(30, 56, 34), designObj=designObjOr)
 #' }
 saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
                    m1i=NULL, m2i=NULL, sd1i=NULL, sd2i=NULL, mi=NULL, sdi=NULL,
                    ai=NULL, bi=NULL, ci=NULL, di=NULL, xi=NULL,
                    data=NULL, slab=NULL, subset=NULL,
                    measure=c("GEN", "ZCOR", "PR", "MD", "MN", "OR"),
-                   designObj, alphaMeta=0.05, alphaRelevanceMeta=alphaMeta,
-                   p0=0.5, nuMin=3) {
+                   designObj, method=c("product", "FE", "EE", "CE"),
+                   alphaMeta=0.05, alphaRelevanceMeta=alphaMeta,
+                   p0=0.5, nuMin=3, ciValue=1-alphaMeta) {
 
   if (missing(designObj) || is.null(designObj))
     stop("Please provide a designObj.")
+
+  method <- match.arg(method)
+
+  # Note: Equal-effects and common-effect are other names for fixed-effect
+  if (method %in% c("EE", "CE"))
+    method <- "FE"
 
   stopifnot(alphaMeta > 0, alphaMeta < 1,
             alphaRelevanceMeta > 0, alphaRelevanceMeta < 1)
@@ -178,7 +301,14 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   #
   mf <- match.call()
   callerEnv <- parent.frame()
-  getVar <- function(name) eval(mf[[name]], data, callerEnv)
+  getVar <- function(name) {
+    # Note: An argument that is not given is taken from the column of data
+    # with its name, if there is one
+    if (is.null(mf[[name]]))
+      return(if (is.data.frame(data)) data[[name]])
+
+    eval(mf[[name]], data, callerEnv)
+  }
 
   varNames <- c("yi", "vi", "sei", "ri", "n1i", "n2i", "ni", "m1i", "m2i",
                 "sd1i", "sd2i", "mi", "sdi", "ai", "bi", "ci", "di", "xi")
@@ -186,9 +316,15 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   vars <- vars[!vapply(vars, is.null, logical(1))]
 
   labels <- getVar("slab")
+
+  if (is.null(labels) && is.data.frame(data))
+    labels <- data[["study"]]
+
   subsetVector <- getVar("subset")
 
-  if (missing(measure)) {
+  if (missing(measure) && !is.null(attr(data, "measure"))) {
+    measure <- match.arg(attr(data, "measure"), measure)
+  } else if (missing(measure)) {
     measure <- if (!is.null(vars[["ai"]])) "OR" else
       if (!is.null(vars[["m1i"]])) "MD" else
         if (!is.null(vars[["mi"]])) "MN" else
@@ -288,31 +424,24 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   n2 <- getNumeric("n2i")
   n <- getNumeric("ni")
   nu <- rep(NA_real_, k)
-  nEffSource <- "sampleSizes"
 
   if (measure=="GEN") {
     y <- getNumeric("yi")
     v <- getNumeric("vi")
 
-    if (testType=="twoSample" && !anyNA(c(n1, n2)[is.finite(y)])) {
-      nEff <- 1/(1/n1+1/n2)
+    # Note: The effective sample size is the one at which a study with the
+    # standard deviation of the designObj has sampling variance vi. Sample
+    # sizes, if given, are only reported and used as widths in the plot.
+    nEff <- sigma^2/v
+
+    if (testType=="twoSample") {
       nSamples <- n1+n2
-    } else if (testType != "twoSample" && (!all(is.na(n)) || !all(is.na(n1)))) {
+    } else {
       if (all(is.na(n)))
         n <- n1
 
-      nEff <- nSamples <- n1 <- n
+      nSamples <- n1 <- n
       n2 <- rep(NA_real_, k)
-    } else {
-      if (!all(is.na(c(n1, n2, n))))
-        warning("A two-sample design needs both n1i and n2i. ",
-                "The sample sizes given are ignored.")
-
-      nEffSource <- "variances"
-      nEff <- sigma^2/v
-      n1 <- n2 <- nSamples <- rep(NA_real_, k)
-      message("No sample sizes given: nEff = sigma^2/vi with sigma = ", sigma,
-              " from the designObj.")
     }
   } else if (measure=="ZCOR") {
     y <- atanh(getNumeric("ri"))
@@ -403,6 +532,11 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   #
   eValues <- eRelevance <- statistic <- pValues <- rep(NA_real_, k)
 
+  # The fixed-effect e-relevance value needs the one-sided values per study
+  sides <- if (alternative=="twoSided") c("greater", "less") else alternative
+  relevanceSides <- matrix(NA_real_, nrow=k, ncol=length(sides),
+                           dimnames=list(NULL, sides))
+
   pFromStat <- function(stat, pFunc) switch(
     alternative,
     "twoSided"=2*pFunc(-abs(stat)),
@@ -419,8 +553,9 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       impliedSigma <- sqrt(someV*someNEff)
 
       # Note: Given nEff as n1 the z-test functions use it as is, also for a
-      # two-sample design. sigma is only used by eType "grow" and by the
-      # relevance test, for which sqrt(nEff)/impliedSigma = 1/sqrt(vi).
+      # two-sample design. sqrt(nEff)/impliedSigma = 1/sqrt(vi), so that
+      # parameters on the scale of yi are standardised with the standard
+      # error of the study.
       eValues[i] <- saviZTestStat(
         "z"=zStat, "n1"=someNEff, "parameter"=parameter,
         "alternative"=alternative, "sigma"=impliedSigma,
@@ -430,6 +565,10 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
         eRelevance[i] <- saviRelevanceZStat(
           "z"=zStat, "n1"=someNEff, "parameter"=relevanceParameter,
           "alternative"=alternative, "sigma"=impliedSigma)[["eValue"]]
+
+      relevanceFunc <- function(side) saviRelevanceZStat(
+        "z"=zStat, "n1"=someNEff, "parameter"=relevanceParameter,
+        "alternative"=side, "sigma"=impliedSigma)[["eValue"]]
 
       statistic[i] <- zStat
       pValues[i] <- pFromStat(zStat, stats::pnorm)
@@ -453,6 +592,11 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
           "parameter"=relevanceParameter, "alternative"=alternative,
           "paired"=FALSE, "nuMin"=nuMin)[["eValue"]])
 
+      relevanceFunc <- function(side) suppressWarnings(saviRelevanceTStatNEffNu(
+        "t"=tStat, "nEff"=someNEff, "nu"=someNu,
+        "parameter"=relevanceParameter, "alternative"=side,
+        "paired"=FALSE, "nuMin"=nuMin)[["eValue"]])
+
       statistic[i] <- tStat
       pValues[i] <- if (someNu > 0)
         pFromStat(tStat, function(q) stats::pt(q, df=someNu)) else 1
@@ -473,12 +617,19 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
           "logOddsRatio"=relevanceParameter,
           "alternative"=alternative)[["eValue"]]
 
+      relevanceFunc <- function(side) saviRelevanceTwoPropConditionalStat(
+        "ya"=ya, "na"=na, "nb"=nb, "n1"=nEvents,
+        "logOddsRatio"=relevanceParameter, "alternative"=side)[["eValue"]]
+
       statistic[i] <- someY/sqrt(someV)
       pValues[i] <- stats::fisher.test(
         matrix(c(ya, na-ya, nEvents-ya, nb-(nEvents-ya)), nrow=2),
         "alternative"=switch(alternative, "twoSided"="two.sided", alternative)
       )[["p.value"]]
     }
+
+    if (relevanceTest && method=="FE")
+      relevanceSides[i, ] <- vapply(sides, relevanceFunc, numeric(1))
   }
 
   if (analysisType=="t") {
@@ -502,19 +653,78 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
 
   studies[["decision"]] <- decision
 
-  ## Meta-analysis: product of the study e-values ----
+  ## Meta-analysis ----
   #
-  logMetaE <- sum(log(eValues))
-  logMetaERelevance <- if (relevanceTest) sum(log(eRelevance)) else NA_real_
+  # The running values after each study are kept for the plot. The meta
+  # values are the last of these.
+  #
+  if (method=="product") {
+    logMetaEPath <- cumsum(log(eValues))
+    logMetaERelevancePath <- if (relevanceTest) cumsum(log(eRelevance)) else
+      rep(NA_real_, k)
+  } else {
+    logMetaEPath <- vapply(seq_len(k), function(i) computeSaviMaFixedEffect(
+      studies[seq_len(i), , drop=FALSE], "analysisType"=analysisType,
+      "parameter"=if (analysisType=="2x2") designObj[["esMin"]] else parameter,
+      "eType"=if (is.null(eType)) "eGauss" else eType,
+      "alternative"=alternative, "h0"=h0, "nuMin"=nuMin), numeric(1))
+
+    # Note: At a common effect of the relevance size the likelihood ratio of
+    # all studies is the product of those of the studies, per side
+    logMetaERelevancePath <- rep(NA_real_, k)
+
+    if (relevanceTest) {
+      runningSides <- matrix(NA_real_, nrow=k, ncol=length(sides))
+
+      for (j in seq_along(sides))
+        runningSides[, j] <- cumsum(log(relevanceSides[, j]))
+
+      logMetaERelevancePath <- do.call(pmax, as.data.frame(runningSides))
+    }
+  }
+
+  studies[["logMetaE"]] <- unname(logMetaEPath)
+  studies[["logMetaERelevance"]] <- unname(logMetaERelevancePath)
+
+  logMetaE <- logMetaEPath[k]
+  logMetaERelevance <- logMetaERelevancePath[k]
 
   metaDecision <- if (logMetaE >= log(1/alphaMeta)) 1L else
     if (relevanceTest && logMetaERelevance <= log(alphaRelevanceMeta)) -1L else 0L
 
+  ## Confidence sequence ----
+  #
+  # After each study: the null values that the meta e-value of the studies
+  # so far does not reject. Only for the z-test measures.
+  #
+  confSeq <- matrix(NA_real_, nrow=k, ncol=2)
+
+  if (analysisType=="z" && !is.null(ciValue)) {
+    stopifnot(ciValue > 0, ciValue < 1)
+
+    for (i in seq_len(k))
+      confSeq[i, ] <- computeSaviMaConfInt(
+        studies[seq_len(i), , drop=FALSE], "method"=method,
+        "parameter"=parameter, "eType"=eType, "alternative"=alternative,
+        "ciValue"=ciValue)
+  }
+
+  studies[["ciLower"]] <- confSeq[, 1]
+  studies[["ciUpper"]] <- confSeq[, 2]
+
+  # The usual inverse-variance estimate, for reference
+  weights <- 1/studies[["vi"]]
+  estimate <- if (all(is.finite(weights)))
+    c("estimate"=sum(weights*studies[["yi"]])/sum(weights),
+      "se"=1/sqrt(sum(weights))) else c("estimate"=NA_real_, "se"=NA_real_)
+
   result <- list(
     "logMetaE"=logMetaE, "logMetaERelevance"=logMetaERelevance,
-    "metaDecision"=metaDecision, "studies"=studies,
+    "metaDecision"=metaDecision, "estimate"=estimate,
+    "confSeq"=if (analysisType=="z" && !is.null(ciValue)) confSeq[k, ],
+    "studies"=studies,
     "settings"=list(
-      "measure"=measure, "analysisType"=analysisType, "testType"=testType,
+      "measure"=measure, "method"=method, "analysisType"=analysisType, "testType"=testType,
       "alpha"=alpha, "alphaRelevance"=alphaRelevance,
       "alphaMeta"=alphaMeta, "alphaRelevanceMeta"=alphaRelevanceMeta,
       "relevanceTest"=relevanceTest, "eType"=eType,
@@ -522,10 +732,409 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       "relevanceParameter"=relevanceParameter, "alternative"=alternative,
       "h0"=unname(h0), "sigma"=sigma, "esMin"=designObj[["esMin"]],
       "varEqual"=designObj[["varEqual"]],
-      "nEffSource"=nEffSource, "pilot"=isTRUE(designObj[["pilot"]])))
+      "ciValue"=ciValue, "pilot"=isTRUE(designObj[["pilot"]])))
 
   class(result) <- "saviMa"
   return(result)
+}
+
+#' Generates Summary Statistics of Studies for a Meta-Analysis
+#'
+#' Simulates the summary statistics that a set of finished studies report,
+#' in the format that \code{\link{saviMa}} reads for the given measure. It is
+#' the counterpart of \code{\link{generateIpdData}} for summary statistics.
+#'
+#' The true effect of study i is \code{esTrue} plus a normal deviation with
+#' standard deviation \code{tau}. With \code{tau=0} and a single
+#' \code{esTrue} all studies share one effect; a vector \code{esTrue} sets
+#' the effect of each study. What "effect" means depends on the measure:
+#' \tabular{lll}{
+#'   \strong{measure} \tab \strong{esTrue} \tab \strong{Scale of tau} \cr
+#'   \code{"GEN"} \tab mean, or difference in means, in the units of \code{yi} \tab the same \cr
+#'   \code{"MD"}, \code{"MN"} \tab standardised mean (difference), the mean is \code{esTrue*sigma} \tab the same \cr
+#'   \code{"ZCOR"} \tab correlation \tab Fisher's z \cr
+#'   \code{"PR"} \tab proportion \tab log odds \cr
+#'   \code{"OR"} \tab log odds ratio \tab the same \cr
+#' }
+#'
+#' @param nStudies integer, the number of studies.
+#' @param n integer, or vector of length nStudies: the sample size of each
+#' study. For measures with two groups it is the size of the first group,
+#' the second group has \code{ratio*n} participants.
+#' @param esTrue numeric, or vector of length nStudies, the true effect, see
+#' the table.
+#' @param tau non-negative numeric, the standard deviation of the true
+#' effects between studies.
+#' @param measure character, one of "GEN", "ZCOR", "PR", "MD", "MN", "OR",
+#' see \code{\link{saviMaMeasures}}.
+#' @param testType "twoSample", "oneSample" or "paired". Only used for
+#' "GEN".
+#' @param sigma positive numeric, the standard deviation of an observation
+#' for "GEN", "MD" and "MN".
+#' @param ratio positive numeric, the size of the second group relative to
+#' the first.
+#' @param baseLineMean numeric, the mean of the second group for "MD".
+#' @param pBase numeric in (0, 1), the probability of an event in the second
+#' group for "OR".
+#' @param seed optional seed.
+#'
+#' @return A data frame with one row per study, with the column study, the
+#' columns that \code{saviMa} needs for the measure (named as its
+#' arguments, so that \code{saviMa(data=dat, designObj=designObj)} finds
+#' them), and the column esTrue with the true effect of each study. The
+#' measure is stored in the attribute "measure".
+#' @export
+#'
+#' @examples
+#' # Five studies with the same effect
+#' generateMaData(nStudies=5, n=40, esTrue=0.3, seed=1)
+#'
+#' # Effects that differ between studies
+#' generateMaData(nStudies=5, n=40, esTrue=0.3, tau=0.4, seed=1)
+#'
+#' # Other measures
+#' generateMaData(nStudies=3, n=c(40, 85, 60), esTrue=0.25, measure="ZCOR",
+#'                seed=1)
+#' generateMaData(nStudies=3, n=50, esTrue=0.5, measure="MD", seed=1)
+#' generateMaData(nStudies=3, n=60, esTrue=log(2), measure="OR", seed=1)
+generateMaData <- function(nStudies, n, esTrue, tau=0,
+                           measure=c("GEN", "ZCOR", "PR", "MD", "MN", "OR"),
+                           testType=c("twoSample", "oneSample", "paired"),
+                           sigma=1, ratio=1, baseLineMean=0, pBase=0.3,
+                           seed=NULL) {
+  measure <- match.arg(measure)
+  testType <- match.arg(testType)
+
+  stopifnot(nStudies >= 1, all(n >= 2), tau >= 0, sigma > 0, ratio > 0,
+            length(n) %in% c(1, nStudies), length(esTrue) %in% c(1, nStudies))
+
+  if (!is.null(seed))
+    set.seed(seed)
+
+  k <- nStudies
+  n1 <- rep(as.integer(n), length.out=k)
+  n2 <- pmax(as.integer(round(ratio*n1)), 2L)
+  esTrue <- rep(esTrue, length.out=k)
+
+  # The study effects vary on a scale without bounds
+  toScale <- switch(measure, "ZCOR"=atanh, "PR"=stats::qlogis, identity)
+  fromScale <- switch(measure, "ZCOR"=tanh, "PR"=stats::plogis, identity)
+
+  if (measure=="ZCOR" && any(abs(esTrue) >= 1))
+    stop("For ZCOR esTrue is a correlation, strictly between -1 and 1.")
+
+  if (measure=="PR" && any(esTrue <= 0 | esTrue >= 1))
+    stop("For PR esTrue is a proportion, strictly between 0 and 1.")
+
+  effects <- fromScale(toScale(esTrue)+stats::rnorm(k, mean=0, sd=tau))
+
+  result <- data.frame("study"=paste("Study", seq_len(k)), stringsAsFactors=FALSE)
+
+  # Mean and standard deviation of a normal sample of size m
+  sampleMean <- function(mu, m) stats::rnorm(k, mean=mu, sd=sigma/sqrt(m))
+  sampleSd <- function(m) sigma*sqrt(stats::rchisq(k, df=m-1)/(m-1))
+
+  if (measure=="GEN") {
+    nEff <- if (testType=="twoSample") 1/(1/n1+1/n2) else n1
+
+    result[["vi"]] <- sigma^2/nEff
+    result[["yi"]] <- stats::rnorm(k, mean=effects, sd=sqrt(result[["vi"]]))
+    result <- result[, c("study", "yi", "vi")]
+
+    if (testType=="twoSample") {
+      result[["n1i"]] <- n1
+      result[["n2i"]] <- n2
+    } else {
+      result[["ni"]] <- n1
+    }
+  } else if (measure=="ZCOR") {
+    result[["ri"]] <- vapply(seq_len(k), function(i) {
+      x <- stats::rnorm(n1[i])
+      y <- effects[i]*x+sqrt(1-effects[i]^2)*stats::rnorm(n1[i])
+      stats::cor(x, y)
+    }, numeric(1))
+    result[["ni"]] <- n1
+  } else if (measure=="PR") {
+    result[["xi"]] <- stats::rbinom(k, size=n1, prob=effects)
+    result[["ni"]] <- n1
+  } else if (measure=="MD") {
+    result[["m1i"]] <- sampleMean(baseLineMean+effects*sigma, n1)
+    result[["m2i"]] <- sampleMean(baseLineMean, n2)
+    result[["sd1i"]] <- sampleSd(n1)
+    result[["sd2i"]] <- sampleSd(n2)
+    result[["n1i"]] <- n1
+    result[["n2i"]] <- n2
+  } else if (measure=="MN") {
+    result[["mi"]] <- sampleMean(effects*sigma, n1)
+    result[["sdi"]] <- sampleSd(n1)
+    result[["ni"]] <- n1
+  } else if (measure=="OR") {
+    stopifnot(pBase > 0, pBase < 1)
+
+    result[["ai"]] <- stats::rbinom(k, size=n1,
+                                    prob=stats::plogis(stats::qlogis(pBase)+effects))
+    result[["bi"]] <- n1-result[["ai"]]
+    result[["ci"]] <- stats::rbinom(k, size=n2, prob=pBase)
+    result[["di"]] <- n2-result[["ci"]]
+  }
+
+  result[["esTrue"]] <- effects
+  attr(result, "measure") <- measure
+
+  return(result)
+}
+
+#' Fixed-Effect Meta e-Value
+#'
+#' Helper function of \code{\link{saviMa}} for \code{method="FE"}. Computes
+#' the log of the e-value for the null of no effect in any study against the
+#' alternative that all studies share one effect, with the prior of the
+#' design on that common effect.
+#'
+#' For the z-test measures the e-value is the z-test e-value of the
+#' inverse-variance weighted estimate, with the effective sample sizes
+#' added up. For the t-test measures and the two-by-two tables the
+#' likelihood ratios of the studies (noncentral t, and Fisher's noncentral
+#' hypergeometric, respectively) are multiplied at a common standardised
+#' effect or log odds ratio, and averaged over the prior numerically.
+#'
+#' @param studies the studies data frame made by \code{saviMa}.
+#' @param analysisType "z", "t" or "2x2".
+#' @param parameter the parameter of the design; for "2x2" the minimal log
+#' odds ratio.
+#' @param eType the type of e-value. For "t" one of "mom", "eGauss" and
+#' "grow", for "2x2" one of "eGauss" and "grow".
+#' @param alternative "twoSided", "greater" or "less".
+#' @param h0 the null value.
+#' @param nuMin studies with at most this many degrees of freedom are
+#' skipped for "t".
+#'
+#' @return numeric, the log of the fixed-effect meta e-value.
+#' @keywords internal
+computeSaviMaFixedEffect <- function(studies, analysisType, parameter, eType,
+                                     alternative, h0=0, nuMin=3) {
+  if (analysisType=="z") {
+    weights <- 1/studies[["vi"]]
+    nEffTotal <- sum(studies[["nEff"]])
+    zStat <- sum(weights*(studies[["yi"]]-h0))/sqrt(sum(weights))
+
+    eValue <- saviZTestStat(
+      "z"=zStat, "n1"=nEffTotal, "parameter"=parameter,
+      "alternative"=alternative, "sigma"=sqrt(nEffTotal/sum(weights)),
+      "eType"=eType)[["eValue"]]
+
+    return(log(unname(eValue)))
+  }
+
+  ## Log likelihood ratio of all studies at a common effect ----
+  #
+  if (analysisType=="t") {
+    usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin
+    tStats <- studies[["ti"]][usable]
+    nus <- studies[["nu"]][usable]
+    rootNEffs <- sqrt(studies[["nEff"]][usable])
+
+    if (length(tStats)==0)
+      return(0)
+
+    logNull <- sum(stats::dt(tStats, df=nus, log=TRUE))
+
+    logLr <- function(delta) suppressWarnings(
+      sum(stats::dt(tStats, df=nus, ncp=rootNEffs*delta, log=TRUE))-logNull)
+  } else {
+    if (!requireNamespace("BiasedUrn", quietly=TRUE))
+      stop("The package BiasedUrn is needed for two-by-two tables.")
+
+    nEvents <- studies[["ai"]]+studies[["ci"]]
+    usable <- nEvents > 0 & nEvents < studies[["n1"]]+studies[["n2"]]
+
+    if (!any(usable))
+      return(0)
+
+    logDensity <- function(logOdds) sum(vapply(which(usable), function(i)
+      log(BiasedUrn::dFNCHypergeo(
+        "x"=studies[["ai"]][i], "m1"=studies[["n1"]][i],
+        "m2"=studies[["n2"]][i], "n"=nEvents[i], "odds"=exp(logOdds))),
+      numeric(1)))
+
+    logNull <- logDensity(0)
+    logLr <- function(logOdds) logDensity(logOdds)-logNull
+  }
+
+  size <- abs(unname(parameter))
+
+  ## Prior on the common effect ----
+  #
+  if (eType=="grow") {
+    points <- switch(alternative, "twoSided"=c(size, -size),
+                     "greater"=size, "less"=-size)
+    logValues <- vapply(points, logLr, numeric(1))
+
+    return(max(logValues)+log(mean(exp(logValues-max(logValues)))))
+  }
+
+  if (analysisType=="t" && eType=="mom") {
+    # Normal moment prior with scale g, as in saviTTestStatNEffNu
+    priorSd <- sqrt(size)
+    logPrior <- function(x) log(x^2/size)+stats::dnorm(x, sd=priorSd, log=TRUE)
+  } else if (analysisType=="t" && eType=="eGauss") {
+    priorSd <- sqrt(size)
+    logPrior <- function(x) stats::dnorm(x, sd=priorSd, log=TRUE)
+  } else if (analysisType=="2x2" && eType=="eGauss") {
+    priorSd <- size
+    logPrior <- function(x) stats::dnorm(x, sd=priorSd, log=TRUE)
+  } else {
+    stop('method="FE" is not available for eType "', eType,
+         '" with this measure. Use "mom", "eGauss" or "grow".')
+  }
+
+  # Note: A one-sided prior is the two-sided one restricted to a side
+  bound <- 10*priorSd
+  intervals <- switch(alternative,
+                      "twoSided"=list(c(-bound, 0), c(0, bound)),
+                      "greater"=list(c(0, bound)), "less"=list(c(-bound, 0)))
+  logSideFactor <- if (alternative=="twoSided") 0 else log(2)
+
+  # Note: Kept finite, as the moment prior is zero at zero
+  logIntegrand <- function(x) {
+    value <- vapply(x, function(z) logLr(z)+logPrior(z), numeric(1))
+    value[!is.finite(value)] <- -1e100
+    value
+  }
+
+  # Note: Each side is integrated around its own peak, on a scale on which
+  # the peak is one, so that a narrow peak is not missed
+  logPieces <- vapply(intervals, function(interval) {
+    peak <- stats::optimize(logIntegrand, interval, maximum=TRUE)
+
+    scaled <- function(x) {
+      value <- exp(logIntegrand(x)-peak[["objective"]])
+      value[!is.finite(value)] <- 0
+      value
+    }
+
+    area <- stats::integrate(scaled, interval[1], peak[["maximum"]],
+                             rel.tol=1e-8, stop.on.error=FALSE)[["value"]] +
+      stats::integrate(scaled, peak[["maximum"]], interval[2],
+                       rel.tol=1e-8, stop.on.error=FALSE)[["value"]]
+
+    peak[["objective"]]+log(area)
+  }, numeric(1))
+
+  logSideFactor+max(logPieces)+log(sum(exp(logPieces-max(logPieces))))
+}
+
+#' Anytime-Valid Confidence Interval of a Savi Meta-Analysis
+#'
+#' Helper function of \code{\link{saviMa}} for the z-test measures. The
+#' interval consists of the null values theta0 that the meta e-value of the
+#' given studies does not reject, that is, for which the meta e-value of the
+#' null "the effect is theta0 in all studies" is smaller than
+#' \code{1/(1-ciValue)}.
+#'
+#' For \code{method="FE"} with a two-sided eType "eGauss" this is the
+#' interval
+#' \code{estimate -/+ se*sqrt((1+g)/g*log((1+g)/alpha^2))} with
+#' \code{g = nEff*parameter}, that is, the minimal relevant effect squared
+#' over \code{se^2}. For the other types and for \code{method="product"} the
+#' bounds are found numerically.
+#'
+#' For \code{method="product"} the set can be empty: if the studies
+#' contradict each other, every value of a common effect is rejected. The
+#' result is then \code{c(NA, NA)}.
+#'
+#' @param studies the studies data frame made by \code{saviMa}.
+#' @param method "product" or "FE".
+#' @param parameter,eType,alternative as in \code{\link{saviZTestStat}}.
+#' @param ciValue numeric in (0, 1), the confidence level.
+#'
+#' @return numeric vector of length two, the lower and upper bound. For a
+#' one-sided alternative one of the bounds is infinite.
+#' @keywords internal
+computeSaviMaConfInt <- function(studies, method=c("product", "FE"), parameter,
+                                 eType, alternative="twoSided", ciValue=0.95) {
+  method <- match.arg(method)
+
+  y <- studies[["yi"]]
+  v <- studies[["vi"]]
+  nEff <- studies[["nEff"]]
+  weights <- 1/v
+  estimate <- sum(weights*y)/sum(weights)
+  se <- 1/sqrt(sum(weights))
+  threshold <- -log(1-ciValue)
+
+  ## Log meta e-value of the null theta0, minus the threshold ----
+  #
+  target <- function(theta0) {
+    logE <- if (method=="FE") {
+      computeSaviMaFixedEffect(studies, "analysisType"="z", "parameter"=parameter,
+                               "eType"=eType, "alternative"=alternative, "h0"=theta0)
+    } else {
+      sum(vapply(seq_along(y), function(i) log(saviZTestStat(
+        "z"=(y[i]-theta0)/sqrt(v[i]), "n1"=nEff[i], "parameter"=parameter,
+        "alternative"=alternative, "sigma"=sqrt(v[i]*nEff[i]),
+        "eType"=eType)[["eValue"]]), numeric(1)))
+    }
+
+    # Note: Kept finite for the root finder
+    max(min(unname(logE), 1e300), -1e300)-threshold
+  }
+
+  # Searches from a value inside the set in the given direction for the
+  # value at which the target becomes positive
+  findBound <- function(inside, direction) {
+    step <- se
+
+    for (iteration in seq_len(60)) {
+      outside <- inside+direction*step
+
+      if (target(outside) > 0)
+        return(stats::uniroot(target, sort(c(inside, outside)),
+                              tol=1e-10*max(1, abs(estimate)))[["root"]])
+
+      step <- 2*step
+    }
+
+    direction*Inf
+  }
+
+  if (alternative=="twoSided") {
+    # The meta e-value is smallest in between the estimates of the studies
+    centre <- estimate
+
+    if (method=="product" && diff(range(y)) > 0) {
+      # Note: A grid first, as the product need not have a single valley
+      grid <- sort(unique(c(estimate, y, seq(min(y), max(y), length.out=41))))
+      best <- which.min(vapply(grid, target, numeric(1)))
+      neighbours <- grid[c(max(best-1, 1), min(best+1, length(grid)))]
+
+      centre <- stats::optimize(target, neighbours)[["minimum"]]
+
+      if (target(grid[best]) < target(centre))
+        centre <- grid[best]
+    }
+
+    if (target(centre) >= 0)
+      return(c(NA_real_, NA_real_))
+
+    return(c(findBound(centre, -1), findBound(centre, 1)))
+  }
+
+  # One-sided: the e-value for "greater" grows as theta0 decreases, which
+  # gives a lower bound, and the other way around for "less"
+  direction <- if (alternative=="greater") -1 else 1
+  inside <- estimate
+
+  for (iteration in seq_len(60)) {
+    if (target(inside) < 0)
+      break
+
+    inside <- inside-direction*se*2^iteration
+  }
+
+  bound <- findBound(inside, direction)
+
+  if (alternative=="greater") c(bound, Inf) else c(-Inf, bound)
 }
 
 #' Design for a Savi Meta-Analysis of Two-by-Two Tables
@@ -732,9 +1341,11 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
   cat("test: ", parameterName, " = ", formatNumber(unname(parameter)),
       ", type = ", settings[["eType"]],
       if (measure=="GEN") paste0(", sigma = ", formatNumber(settings[["sigma"]])),
-      if (settings[["nEffSource"]]=="variances") ", nEff = sigma^2/vi",
       if (measure=="MD" && isFALSE(settings[["varEqual"]])) ", Welch",
       "\n", sep="")
+  cat("method: ", if (settings[["method"]]=="FE")
+    "fixed-effect (FE), one effect common to all studies" else
+      "product of the study e-values", "\n", sep="")
 
   alphaMeta <- settings[["alphaMeta"]]
   metaE <- exp(x[["logMetaE"]])
@@ -771,6 +1382,34 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
   if (relevanceTest)
     cat("relevance hypothesis: effect size at least ",
         formatNumber(abs(unname(settings[["relevanceParameter"]]))), "\n", sep="")
+
+  estimate <- x[["estimate"]]
+  confSeq <- x[["confSeq"]]
+
+  if (!is.null(confSeq)) {
+    effectLabel <- switch(measure, "ZCOR"="Fisher's z", "PR"="the proportion",
+                          if (testType=="oneSample") "the mean" else
+                            "the difference in means")
+
+    cat(format(100*settings[["ciValue"]]), " percent confidence sequence for ",
+        effectLabel, ": ", sep="")
+
+    if (anyNA(confSeq)) {
+      cat("empty, no common effect is compatible with all studies\n")
+    } else {
+      cat("[", formatNumber(confSeq[1]), ", ", formatNumber(confSeq[2]), "]",
+          if (measure=="ZCOR") paste0(", correlation [",
+                                      formatNumber(tanh(confSeq[1])), ", ",
+                                      formatNumber(tanh(confSeq[2])), "]"),
+          "\n", sep="")
+    }
+  }
+
+  if (!is.null(estimate) && !anyNA(estimate))
+    cat("inverse-variance estimate", if (measure=="OR") " of the log odds ratio",
+        if (measure=="ZCOR") " of Fisher's z", ": ",
+        formatNumber(estimate[["estimate"]]), " (se = ",
+        formatNumber(estimate[["se"]]), ")\n", sep="")
 
   cat("\n")
 
@@ -812,7 +1451,7 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #'
 #' \tabular{lllll}{
 #'   \strong{measure} \tab \strong{Inputs} \tab \strong{Test per study} \tab \strong{designObj} \tab \strong{testType} \cr
-#'   \code{"GEN"} \tab \code{yi}, \code{vi} or \code{sei}; optional \code{n1i}, \code{n2i} or \code{ni} \tab z-test \tab \code{\link{designSaviZ}} \tab any \cr
+#'   \code{"GEN"} \tab \code{yi}, \code{vi} or \code{sei} \tab z-test \tab \code{\link{designSaviZ}} \tab any \cr
 #'   \code{"ZCOR"} \tab \code{ri}, \code{ni} \tab z-test on Fisher's z \tab \code{\link{designSaviZ}} \tab oneSample \cr
 #'   \code{"PR"} \tab \code{xi}, \code{ni}, and \code{p0} \tab z-test of a proportion \tab \code{\link{designSaviZ}} \tab oneSample \cr
 #'   \code{"MD"} \tab \code{m1i}, \code{m2i}, \code{sd1i}, \code{sd2i}, \code{n1i}, \code{n2i} \tab two-sample t-test \tab \code{\link{designSaviT}} \tab twoSample \cr
@@ -828,7 +1467,7 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #'
 #' \tabular{lllll}{
 #'   \strong{measure} \tab \strong{yi} \tab \strong{vi} \tab \strong{Statistic} \tab \strong{nEff} \cr
-#'   \code{"GEN"} \tab as given \tab as given \tab \code{(yi-h0)/sqrt(vi)} \tab \code{n1i*n2i/(n1i+n2i)}, \code{ni}, or \code{sigma^2/vi} without sample sizes \cr
+#'   \code{"GEN"} \tab as given \tab as given \tab \code{(yi-h0)/sqrt(vi)} \tab \code{sigma^2/vi} \cr
 #'   \code{"ZCOR"} \tab \code{atanh(ri)} \tab \code{1/(ni-3)} \tab \code{yi/sqrt(vi)} \tab \code{ni-3} \cr
 #'   \code{"PR"} \tab \code{xi/ni} \tab \code{p0*(1-p0)/ni} \tab \code{(yi-p0)/sqrt(vi)} \tab \code{ni} \cr
 #'   \code{"MD"} \tab \code{m1i-m2i} \tab pooled variance/nEff, or \code{sd1i^2/n1i+sd2i^2/n2i} (Welch) \tab \code{(yi-h0)/sqrt(vi)}, with \code{n1i+n2i-2} or Welch degrees of freedom \tab \code{n1i*n2i/(n1i+n2i)} \cr
@@ -836,15 +1475,26 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #'   \code{"OR"} \tab log odds ratio \tab sum of the reciprocal cells \tab \code{ai} given \code{ai+ci} \tab - \cr
 #' }
 #'
+#' @section Fixed-effect meta e-value per measure:
+#' With \code{method="FE"} all studies are taken to share one effect, on
+#' which the prior of the design is put.
+#' \tabular{ll}{
+#'   \strong{measure} \tab \strong{Fixed-effect meta e-value} \cr
+#'   \code{"GEN"}, \code{"ZCOR"}, \code{"PR"} \tab z-test e-value of the inverse-variance weighted estimate \code{sum(yi/vi)/sum(1/vi)}, which has variance \code{1/sum(1/vi)}, with the sum of the nEff as effective sample size \cr
+#'   \code{"MD"}, \code{"MN"} \tab the noncentral t likelihood ratios of the studies multiplied at a common standardised effect, averaged over the prior; for eType "mom", "eGauss" and "grow" \cr
+#'   \code{"OR"} \tab the noncentral hypergeometric likelihood ratios of the tables multiplied at a common log odds ratio, averaged over the prior \cr
+#' }
+#' The fixed-effect meta e-relevance value is the likelihood ratio of all
+#' studies at a common effect of the relevance size, which is the product of
+#' those of the studies, taken per sign for a two-sided test.
+#'
 #' @section Details per measure:
 #' \describe{
 #'   \item{"GEN"}{The sampling variances are taken to be known, as is usual
-#'   in meta-analysis. The effective sample size is needed on top of the
-#'   z-statistic, because the parameter of the test is on the scale of a
-#'   standardised effect of a single observation. Without sample sizes
-#'   \code{sigma^2/vi} is used, with sigma the standard deviation of the
-#'   designObj: the sample size at which a study with standard deviation
-#'   sigma has sampling variance \code{vi}.}
+#'   in meta-analysis. The effective sample size is \code{sigma^2/vi}, with
+#'   sigma the standard deviation of the designObj: the sample size at which
+#'   a study with standard deviation sigma has sampling variance \code{vi}.
+#'   Sample sizes, if given, are only reported and used in the plot.}
 #'   \item{"ZCOR"}{\code{ni} is the number of pairs of observations behind
 #'   each correlation. The parameter of the designObj, and the relevance
 #'   size, are on the scale of Fisher's z.}
@@ -875,25 +1525,31 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #' ni <- c(40, 85, 60)
 #'
 #' saviMa(measure="ZCOR", ri=ri, ni=ni, designObj=designObj)
-#' saviMa(measure="GEN", yi=atanh(ri), vi=1/(ni-3), ni=ni-3,
-#'        designObj=designObj)
+#' saviMa(measure="GEN", yi=atanh(ri), vi=1/(ni-3), designObj=designObj)
 NULL
 
 #' Plot Method for Savi Meta-Analyses Based on Summary Statistics
 #'
 #' Plots the meta e-value, and if a relevance test was run the meta
 #' e-relevance value, against the cumulative sample size, in the style of
-#' \code{plot.saviTest}. The meta values are step functions: they start at
+#' \code{plot.saviTest}, for the method with which \code{saviMa} was run.
+#' The meta values are step functions: they start at
 #' one, stay constant while a study collects its data, and jump when the
 #' study reports. The width of each plateau is thus the sample size of the
 #' study that reports at its end. The e-values of the single studies are
 #' shown as points at the place where they report.
 #'
+#' The horizontal lines in the colours of the paths are the thresholds
+#' 1/alphaMeta and alphaRelevanceMeta. If one of the two meta paths reaches
+#' its threshold and the other never does, the one that does not is drawn
+#' dashed and thinner. If neither or both reach their threshold, both are
+#' drawn in full.
+#'
 #' The studies are plotted in the order in which they were given. The order
 #' affects the path, but not where it ends.
 #'
 #' If no sample sizes are available (measure "GEN" without them) the
-#' effective sample sizes \code{sigma^2/vi} are used instead.
+#' effective sample sizes \code{sigma^2/vi} are used as widths instead.
 #'
 #' @param x an object of class "saviMa".
 #' @param type "both" (default), "eValue" or "eRelevance".
@@ -904,6 +1560,13 @@ NULL
 #' values.
 #' @param wantStudies logical, if \code{TRUE} the study values are shown as
 #' points.
+#' @param wantConfSeqPlot logical, if \code{TRUE} the confidence sequence is
+#' plotted instead of the evidence, as in \code{plot.saviTest}: after each
+#' study the interval of effects that the meta e-value of the studies so far
+#' does not reject, with the null value as a dashed line and the estimates
+#' of the studies as points. Only for the measures "GEN", "ZCOR" and "PR".
+#' @param h0Colour colour of the line at the null value in the confidence
+#' sequence plot.
 #' @param wantStudyLabels logical, if \code{TRUE} the studies are labelled
 #' at the top of the plot.
 #' @param legendAdj numeric of length two, the horizontal positions of the
@@ -917,24 +1580,39 @@ NULL
 #' @examples
 #' designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
 #'                          relevanceTest=TRUE)
-#' res <- saviMa(yi=c(0.2, 0.5, -0.1, 0.3, 0.4),
-#'               vi=c(0.04, 0.06, 0.05, 0.03, 0.04),
-#'               n1i=c(25, 100, 40, 70, 50), n2i=c(25, 100, 40, 60, 50),
+#' res <- saviMa(yi=c(0.25, 0.42, 0.02, 0.24, 0.33),
+#'               vi=c(0.020, 0.030, 0.025, 0.015, 0.020),
+#'               n1i=c(100, 70, 80, 130, 100), n2i=c(100, 65, 80, 135, 100),
 #'               designObj=designObj)
 #' plot(res)
 #' plot(res, type="eValue")
+#'
+#' # The confidence sequence
+#' plot(res, wantConfSeqPlot=TRUE)
 plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
                         main="", xlab=NULL, ylab="Evidence",
                         xlim=NULL, ylim=NULL, lwd=2, cex=1.3, pch=15,
                         overColour="#8FC6E3", overColourBorder="#1F78B4E6",
                         underColour="#E7A72199", underColourBorder="#BD8E17FF",
                         wantStudies=TRUE, wantStudyLabels=TRUE,
-                        legendAdj=c(0.1, 0.9), legendCexFactor=0.85, ...) {
+                        legendAdj=c(0.1, 0.9), legendCexFactor=0.85,
+                        wantConfSeqPlot=FALSE, h0Colour="darkgrey", ...) {
   type <- match.arg(type)
 
   settings <- x[["settings"]]
   studies <- x[["studies"]]
   relevanceTest <- isTRUE(settings[["relevanceTest"]])
+
+  if (isTRUE(wantConfSeqPlot)) {
+    plotSaviMaConfSeq(x, "main"=main, "xlab"=xlab,
+                      "ylab"=if (missing(ylab)) NULL else ylab,
+                      "xlim"=xlim, "ylim"=ylim, "lwd"=lwd, "cex"=cex, "pch"=pch,
+                      "col"=overColour, "border"=overColourBorder,
+                      "h0Colour"=h0Colour, "wantStudies"=wantStudies,
+                      "wantStudyLabels"=wantStudyLabels,
+                      "legendCexFactor"=legendCexFactor, ...)
+    return(invisible(NULL))
+  }
 
   if (type=="eRelevance" && !relevanceTest) {
     warning("Can't plot. No relevance test was run.")
@@ -977,8 +1655,8 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
 
   if (is.null(ylim)) {
     allValues <- c(log(criticalValues),
-                   if (wantE) cumsum(logE),
-                   if (wantRelevance) cumsum(logERelevance),
+                   if (wantE) studies[["logMetaE"]],
+                   if (wantRelevance) studies[["logMetaERelevance"]],
                    if (wantE && wantStudies) logE,
                    if (wantRelevance && wantStudies) logERelevance)
     allValues <- allValues[is.finite(allValues)]
@@ -1025,22 +1703,35 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
   # A path stays where it is while a study collects its data, and jumps at
   # the cumulative sample size at which the study reports.
   #
-  drawPath <- function(someLogE, pathColour, pointColour, threshold) {
-    graphics::abline(h=threshold, col=pathColour, lty=2, lwd=lwd)
+  drawPath <- function(someLogE, somePath, pathColour, pointColour, threshold,
+                       subdue) {
+    graphics::abline(h=threshold, col=pathColour, lty=1, lwd=1)
 
     if (wantStudies)
       graphics::points(cumN, someLogE, pch=pch, col=pointColour, cex=cex)
 
-    graphics::lines(c(0, cumN), c(0, cumsum(someLogE)), type="s",
-                    col=pathColour, lwd=lwd+1)
-    graphics::points(cumN[k], sum(someLogE), pch=19, col=pathColour, cex=cex)
+    graphics::lines(c(0, cumN), c(0, somePath), type="s", col=pathColour,
+                    lwd=if (subdue) lwd else lwd+1, lty=if (subdue) 2 else 1)
+    graphics::points(cumN[k], somePath[k], pch=19, col=pathColour, cex=cex)
   }
 
+  # Note: A meta path that never reaches its threshold is drawn dashed and
+  # thinner if the other one does reach its threshold. If neither does, or
+  # both do, both are drawn in full.
+  #
+  crossedE <- wantE &&
+    any(studies[["logMetaE"]] >= log(1/alphaMeta), na.rm=TRUE)
+  crossedRelevance <- wantRelevance &&
+    any(studies[["logMetaERelevance"]] <= log(alphaRelevanceMeta), na.rm=TRUE)
+
   if (wantRelevance)
-    drawPath(logERelevance, underColourBorder, underColour, log(alphaRelevanceMeta))
+    drawPath(logERelevance, studies[["logMetaERelevance"]], underColourBorder,
+             underColour, log(alphaRelevanceMeta),
+             subdue=crossedE && !crossedRelevance)
 
   if (wantE)
-    drawPath(logE, overColourBorder, overColour, log(1/alphaMeta))
+    drawPath(logE, studies[["logMetaE"]], overColourBorder, overColour,
+             log(1/alphaMeta), subdue=crossedRelevance && !crossedE)
 
   ## Meta values below the plot ----
   #
@@ -1058,6 +1749,146 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
                     col=underColourBorder, side=1, line=4,
                     cex=cex*legendCexFactor,
                     adj=if (wantE) legendAdj[2] else 0.5)
+
+  invisible(NULL)
+}
+
+#' Confidence Sequence Plot of a Savi Meta-Analysis
+#'
+#' Helper function of \code{\link{plot.saviMa}} for
+#' \code{wantConfSeqPlot=TRUE}.
+#'
+#' @inheritParams plot.saviMa
+#' @param col,border colours of the confidence sequence and its border.
+#'
+#' @return No returned value, called for side effects.
+#' @keywords internal
+plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
+                              ylim=NULL, lwd=2, cex=1.3, pch=15,
+                              col="#8FC6E3", border="#1F78B4E6",
+                              h0Colour="darkgrey", wantStudies=TRUE,
+                              wantStudyLabels=TRUE, legendCexFactor=0.85, ...) {
+  settings <- x[["settings"]]
+  studies <- x[["studies"]]
+  measure <- settings[["measure"]]
+
+  if (is.null(x[["confSeq"]])) {
+    warning("Can't plot. Confidence sequences are only available for the ",
+            'measures "GEN", "ZCOR" and "PR".')
+    return(invisible(NULL))
+  }
+
+  k <- nrow(studies)
+  lower <- studies[["ciLower"]]
+  upper <- studies[["ciUpper"]]
+  h0 <- settings[["h0"]]
+
+  ## Horizontal axis: cumulative sample size ----
+  #
+  widths <- studies[["nSamples"]]
+
+  if (anyNA(widths)) {
+    widths <- studies[["nEff"]]
+
+    if (is.null(xlab))
+      xlab <- "Effective sample size"
+  }
+
+  if (is.null(xlab))
+    xlab <- "Number of participants"
+
+  cumN <- cumsum(widths)
+
+  # Note: Some room to the right, as the last interval starts at the end
+  xEnd <- cumN[k]+0.08*cumN[k]
+
+  if (is.null(xlim))
+    xlim <- c(0, xEnd)
+
+  ## Vertical axis ----
+  #
+  finiteBounds <- c(lower, upper)[is.finite(c(lower, upper))]
+
+  if (is.null(ylim)) {
+    ylim <- range(c(finiteBounds, h0, if (wantStudies) studies[["yi"]]))
+    ylim <- ylim + c(-1, 1)*0.06*diff(ylim)
+  }
+
+  # Infinite bounds of one-sided intervals run off the plot
+  lower[is.infinite(lower)] <- ylim[1]-diff(ylim)
+  upper[is.infinite(upper)] <- ylim[2]+diff(ylim)
+
+  if (is.null(ylab))
+    ylab <- switch(measure, "ZCOR"="Fisher's z", "PR"="Proportion",
+                   if (settings[["testType"]]=="oneSample") "Mean" else
+                     "Mean difference")
+
+  oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
+  on.exit(graphics::par(oldPar))
+
+  labels <- rownames(studies)
+  rotateLabels <- k > 6 || max(nchar(labels)) > 9
+
+  if (wantStudyLabels && rotateLabels) {
+    labelWidth <- max(graphics::strwidth(labels, units="inches", cex=0.75*cex))
+    someMai <- graphics::par("mai")
+    someMai[3] <- max(someMai[3], labelWidth+0.5)
+    graphics::par(mai=someMai)
+  }
+
+  graphics::plot(NULL, xlim=xlim, ylim=ylim, xlab="", ylab="", main="",
+                 cex.axis=cex, ...)
+  graphics::mtext(ylab, side=2, line=4, las=0, cex=cex, font=2)
+  graphics::mtext(xlab, side=1, line=2.5, cex=cex, font=2)
+  graphics::abline(v=cumN, col="grey90")
+
+  if (wantStudyLabels)
+    graphics::axis(3, at=cumN, labels=labels, las=if (rotateLabels) 2 else 1,
+                   cex.axis=0.75*cex, tick=FALSE, line=-0.8)
+
+  if (nzchar(main))
+    graphics::title(main=main, cex.main=cex,
+                    line=if (wantStudyLabels) graphics::par("mar")[3]-1.5 else 1)
+
+  ## Confidence sequence ----
+  #
+  # The interval after study i holds from where that study reports until
+  # the next one does. Before the first study everything is possible.
+  #
+  xLeft <- cumN
+  xRight <- c(cumN[-1], xEnd)
+
+  for (i in seq_len(k)) {
+    if (is.na(lower[i]))
+      next()
+
+    graphics::rect(xLeft[i], lower[i], xRight[i], upper[i], col=col, border=NA)
+  }
+
+  drawBound <- function(bound) {
+    ok <- !is.na(bound)
+
+    if (any(ok))
+      graphics::lines(c(rbind(xLeft, xRight))[rep(ok, each=2)],
+                      rep(bound[ok], each=2), col=border, lwd=lwd)
+  }
+
+  drawBound(lower)
+  drawBound(upper)
+
+  graphics::lines(c(0, xEnd), c(h0, h0), lwd=lwd, lty=2, col=h0Colour)
+
+  if (wantStudies)
+    graphics::points(cumN, studies[["yi"]], pch=pch, col=border, cex=0.8*cex)
+
+  confSeq <- x[["confSeq"]]
+  someFormat <- function(value) format(value, digits=3)
+
+  graphics::mtext(
+    paste0(format(100*settings[["ciValue"]]), "% confidence sequence: ",
+           if (anyNA(confSeq)) "empty" else
+             paste0("[", someFormat(confSeq[1]), ", ", someFormat(confSeq[2]), "]")),
+    col=border, side=1, line=4, cex=cex*legendCexFactor)
 
   invisible(NULL)
 }
