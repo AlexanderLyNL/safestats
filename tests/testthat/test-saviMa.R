@@ -492,3 +492,20 @@ test_that("saviMa: confidence sequence", {
   expect_warning(plot(resT, wantConfSeqPlot=TRUE), "only available")
   expect_output(print(resFe), "95 percent confidence sequence")
 })
+
+test_that("GEN: smallest example of product versus common-effect", {
+  designObj <- makeGaussDesign(relevanceTest=FALSE)
+
+  metaE <- function(yi, method) {
+    exp(saviMa(yi=yi, vi=c(1, 1), designObj=designObj, method=method,
+               ciValue=NULL)$logMetaE)
+  }
+
+  # Product: exp((z1^2 + z2^2)/4)/2, which does not see the signs
+  expect_equal(metaE(c(2, 2), "product"), exp(2)/2)
+  expect_equal(metaE(c(2, -2), "product"), exp(2)/2)
+
+  # Common-effect: exp((z1 + z2)^2/6)/sqrt(3)
+  expect_equal(metaE(c(2, 2), "CE"), exp(8/3)/sqrt(3))
+  expect_equal(metaE(c(2, -2), "CE"), 1/sqrt(3))
+})

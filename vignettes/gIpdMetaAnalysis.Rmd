@@ -229,7 +229,7 @@ datAncova <- generateIpdData(n=c(120, 90, 150), analysisType="ancova",
 head(datAncova)
 ```
 
-The design object is made with `designSaviAncova`. Its `deltaMin` is the minimal clinically relevant root mean square of the standardised differences between pairs of groups, `K` is the number of groups, and `p` the number of covariates. The covariates are named with the argument `covariateCols`:
+The design object is made with `designSaviAncova`. Its `deltaMin` is the minimal clinically relevant standardised difference of one group with the other groups, `K` is the number of groups, and `p` the number of covariates. The covariates are named with the argument `covariateCols`:
 
 ```{r}
 designObjAncova <- designSaviAncova(deltaMin=0.5, K=3, p=1)
