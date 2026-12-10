@@ -22,20 +22,36 @@
 #' The estimate of arm a in study i is normal with mean
 #' \code{level_i + effect_a} and known variance \code{vi}. The level of each
 #' study is unknown and not of interest; only differences between arms of the
-#' same study are used. The effects of the treatments are the same in every
-#' study (the consistency assumption of network meta-analysis). The null
-#' hypothesis is that all treatments have the same effect.
+#' same study are used. The null hypothesis is that all treatments have the
+#' same effect.
 #'
-#' The e-value is the Gaussian mixture e-value of the one-way analysis of
-#' variance with known variances. With delta the vector of effects relative
+#' A common effect means that a comparison of two treatments has the same
+#' true value in every study that makes it: all studies of A versus B share
+#' one difference. It does not mean that A versus B equals A versus C; each
+#' treatment has its own effect. Because the treatments have one effect
+#' each, the difference of B versus C is the difference of A versus C minus
+#' that of A versus B, whether or not a study compares B and C directly
+#' (the consistency assumption of network meta-analysis).
+#'
+#' The network is thus analysed as a one-way analysis of variance with
+#' known variances, in which the treatments are the groups, with two
+#' extensions: every arm has its own known variance, and every study has
+#' its own level, so that a study only contributes the differences between
+#' its own arms. For a single study with all treatments and equal variances
+#' per observation the e-value below is the Gaussian mixture e-value of the
+#' one-way analysis of variance with known standard deviation.
+#'
+#' The e-value is the Gaussian mixture e-value of this analysis of
+#' variance. With delta the vector of effects relative
 #' to a reference treatment, the prior is normal with mean zero and
 #' covariance \code{g*sigma^2*J}, where J has ones on the diagonal and 1/2
 #' elsewhere. With this prior every difference between two treatments has
 #' the same prior variance \code{g*sigma^2}, so the result does not depend on
 #' which treatment is the reference. The parameter g is taken from the
-#' designObj; for a scalar deltaMin it is \code{deltaMin^2}, with deltaMin
-#' the minimal relevant root mean square difference between two treatments
-#' in units of sigma.
+#' designObj; for a single number deltaMin it is \code{2*deltaMin^2/K},
+#' with deltaMin the minimal relevant difference, in units of sigma, of one
+#' treatment with all the others, and K the number of treatments, see
+#' \code{\link{computeGAnova}}.
 #'
 #' Write P for the precision matrix of delta and b for the score,
 #' \eqn{P = \sum_i L_i' W_i L_i} and \eqn{b = \sum_i L_i' W_i y_i}, where for
@@ -49,22 +65,48 @@
 #' \code{\link{saviMa}} with eType "eGauss".
 #'
 #' @section Methods:
+#' At a fixed vector of effects delta the likelihood ratio of study i
+#' against the null is \eqn{\exp(\delta' b_i - \delta' P_i \delta / 2)},
+#' and those of independent studies are multiplied, which adds up the
+#' \eqn{b_i} and the \eqn{P_i}. This product over the studies is part of
+#' both methods, and it already contains the indirect comparisons: a study
+#' of A versus B and one of A versus C together determine the likelihood
+#' of every value of B versus C. The methods differ in where the average
+#' over the prior is taken.
 #' \describe{
-#'   \item{"CE"}{(default) One e-value for the whole network, with P and b
-#'   added up over the studies. This is the common-effect, also known as
-#'   fixed-effect, network meta-analysis: the estimates are the
-#'   inverse-variance weighted ones. It is the same as analysing the studies
-#'   one after another, with what the earlier studies learned as the prior
-#'   for the next. It is the only one of the two methods that combines
-#'   evidence across different comparisons.}
-#'   \item{"product"}{The product of the e-values of the single studies,
-#'   each computed with its own P_i and b_i. Nothing is assumed about how the
-#'   studies relate, but no evidence is combined across different
-#'   comparisons, and each study pays for learning its own effects.}
+#'   \item{"CE"}{(default) First multiply the likelihood ratios of the
+#'   studies at one and the same delta, then average once over the prior:
+#'   the formula above with P and b added up over the studies. This is the
+#'   common-effect, also known as fixed-effect, network meta-analysis: the
+#'   estimates are the inverse-variance weighted ones, and studies of the
+#'   same comparison, as well as direct and indirect evidence on the same
+#'   comparison, are pooled. It is the same as analysing the studies one
+#'   after another, with what the earlier studies learned as the prior for
+#'   the next.}
+#'   \item{"product"}{First average within each study, then multiply: the
+#'   product of the e-values of the single studies, each computed from the
+#'   formula above with its own \eqn{P_i} and \eqn{b_i}. This is not the
+#'   product of likelihood ratios at one fixed delta, which is part of
+#'   "CE". It is the same as one average over a prior under which every
+#'   study has its own, independent, effects. Nothing is then assumed
+#'   about how the studies relate, but two studies of the same comparison
+#'   are not pooled, nor are direct and indirect evidence, and each study
+#'   pays for learning its own effects. No estimates of the differences
+#'   are reported for this method.}
 #' }
 #' Both are e-values under the null that no treatment differs from another
-#' in any study. Unlike \code{saviMa} the default is "CE", because indirect
-#' comparisons are the purpose of a network meta-analysis.
+#' in any study. "CE" gathers more evidence when the studies of a
+#' comparison agree, and can lose it when they contradict each other;
+#' "product" does not see whether they agree. For a network of two studies of A
+#' versus B with z-statistics 2 and 2, equal precision and a prior with
+#' g = 1 per study, the meta e-value is 8.31 for "CE" and 3.69 for
+#' "product"; for z-statistics 2 and -2 it is 0.58 and 3.69.
+#'
+#' The two methods can only give the same number, for a suitable prior, if
+#' there is nothing to pool: no comparison is made by more than one study
+#' and the network has no closed loops. Unlike \code{saviMa} the default is
+#' "CE", because pooling the evidence on each comparison is the purpose of
+#' a network meta-analysis.
 #'
 #' @section Estimates and confidence intervals:
 #' The estimates are those of the common-effect network meta-analysis,
@@ -155,7 +197,8 @@
 #' res
 #' plot(res)
 #'
-#' # The product of the study e-values does not use indirect comparisons
+#' # The product of the study e-values: every study with its own effects,
+#' # so that studies of the same comparison are not pooled
 #' saviNma(yi, vi, treat=treat, study=study, data=dat, designObj=designObj,
 #'         method="product")
 #'

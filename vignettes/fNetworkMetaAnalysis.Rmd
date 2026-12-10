@@ -25,7 +25,8 @@ We illustrate the following:
 2. [How to run it from estimated differences between two treatments](#contrastBased)
 3. [Indirect comparisons: treatments that were never compared within a study](#indirect)
 4. [Why the common-effect method is the default for networks](#methods)
-5. [The network meta e-value will **not** over-inflate the type I error](#typeI)
+5. [What the minimal relevant effect `deltaMin` means for three or more treatments](#deltaMin)
+6. [The network meta e-value will **not** over-inflate the type I error](#typeI)
 
 For this demonstration we use functions from the safestats package.
 
@@ -57,7 +58,7 @@ dat
 
 For means, `vi` is the squared standard error of the mean, that is, the variance of the outcome divided by the number of participants in the arm.
 
-The test is the savi version of the one-way analysis of variance with known variances, and its design object is made with `designSaviAnova`. The minimal clinically relevant effect `deltaMin` is the root mean square of the differences between pairs of treatments, in units of the standard deviation of a single observation. With `deltaMin=0.3` we thus aim to detect treatments that typically differ by 0.3 standard deviations.
+The test is the savi version of the one-way analysis of variance with known variances, and its design object is made with `designSaviAnova`. The minimal clinically relevant effect `deltaMin` is the difference of one treatment with all the others, in units of the standard deviation of a single observation. With `deltaMin=0.3` we thus aim to detect that a single treatment differs by 0.3 standard deviations from the other treatments. Section 5 explains this choice in more detail.
 
 ```{r}
 designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE)
@@ -152,12 +153,34 @@ knitr::kable(data.frame(
 ```
 
 # 4. <a name = "methods">Why the common-effect method is the default for networks</a>
-As `saviMa`, the function `saviNma` has two methods.
+As `saviMa`, the function `saviNma` has two methods. Both multiply over the studies: at a fixed vector of treatment effects the likelihood ratios of independent studies are multiplied, and this product already contains the indirect comparisons. A study of A versus B and a study of A versus C together determine how likely each value of B versus C is. The methods differ in where the average over the prior is taken.
 
-- `method="CE"` (default) computes one e-value for the whole network, in which the effects of the treatments are the same in all studies.
-- `method="product"` multiplies the e-values of the single studies.
+- `method="CE"` (default) first multiplies the likelihood ratios of the studies at one and the same vector of effects, and then averages once over the prior. A common effect means that a comparison has the same true value in every study that makes it: all studies of A versus B share one difference. It does not mean that A versus B equals A versus C.
+- `method="product"` first averages within each study, and then multiplies. This is the product of the study e-values. It is the same as one average over a prior that gives every study its own, unrelated, effects.
 
-Both are e-values under the null hypothesis that no treatment differs from another in any study. For `saviMa` the product is the default, as it makes the fewest assumptions. For a network the situation is different. The product gives each study its own, unrelated, effects. The study of A versus B then only says something about A and B, and nothing links it to the study of B versus C. With the common-effect method both studies inform the same set of effects, which is what makes indirect comparisons possible.
+Both are e-values under the null hypothesis that no treatment differs from another in any study. The difference shows where there is something to pool: two studies of the same comparison, or direct and indirect evidence on the same comparison. The common-effect method pools these, the product does not. If no comparison is made twice and the network has no closed loops, then there is nothing to pool, and the two methods only differ through their priors.
+
+The following example has two studies of A versus B and one of A versus C, all with variance one. In the first data set the two studies of A versus B agree, in the second they contradict each other:
+
+```{r}
+designObjPool <- designSaviAnova(deltaMin=1, K=3, sigmaKnown=TRUE)
+
+poolExample <- function(yi, method) {
+  exp(saviNma(yi=yi, vi=c(1, 1, 1), treat1=c("B", "B", "C"), 
+              treat2=c("A", "A", "A"), designObj=designObjPool, 
+              method=method)$logMetaE)
+}
+
+knitr::kable(data.frame(
+  "studiesOfAB" = c("2 and 2", "2 and -2"),
+  "product" = c(poolExample(c(2, 2, 1), "product"), 
+                poolExample(c(2, -2, 1), "product")),
+  "commonEffect" = c(poolExample(c(2, 2, 1), "CE"), 
+                     poolExample(c(2, -2, 1), "CE"))
+), digits=2)
+```
+
+The product is the same for both data sets, as it does not see whether the two studies of A versus B agree. The common-effect meta e-value is larger when they agree, and smaller when they contradict each other. For `saviMa` the product is the default, as it makes the fewest assumptions. For a network the default is the common-effect method, because pooling the evidence on each comparison is the purpose of a network meta-analysis.
 
 The following code compares the two methods on the four studies:
 
@@ -171,7 +194,7 @@ knitr::kable(data.frame(
 ), digits=2)
 ```
 
-The product of the four study e-values is `r round(exp(resProduct$logMetaE), 1)`, whereas the common-effect meta e-value is `r round(exp(res$logMetaE), 1)`. The product can show that not all treatments are equal, but it does not provide estimates for specific pairs of treatments, and it does not pool the direct and indirect evidence on the same pair.
+The product of the four study e-values is `r round(exp(resProduct$logMetaE), 1)`, whereas the common-effect meta e-value is `r round(exp(res$logMetaE), 1)`. The product can show that not all treatments are equal, but it does not pool the studies of the same pair, nor the direct and indirect evidence on the same pair, and `saviNma` reports no estimates for it.
 
 With two treatments a network meta-analysis reduces to an ordinary meta-analysis. The common-effect network meta e-value then equals the common-effect meta e-value of `saviMa` with a Gaussian mixture (`eType="eGauss"`):
 
@@ -195,7 +218,71 @@ knitr::kable(data.frame(
 ), digits=4)
 ```
 
-# 5. <a name = "typeI">The network meta e-value will **not** over-inflate the type I error</a>
+# 5. <a name = "deltaMin">What `deltaMin` means for three or more treatments</a>
+With two treatments there is one difference, and `deltaMin` is its minimal clinically relevant size in units of the standard deviation. With K treatments there are K(K-1)/2 differences. A single number `deltaMin` then refers to the following situation: one treatment differs by `deltaMin` from all the others, and the others are equal to each other. It does not matter which treatment stands apart.
+
+The design function turns `deltaMin` into the parameter g of the prior on the differences. The e-value grows fastest if g equals the mean of the squared standardised differences over all pairs of treatments. If one treatment stands apart, then K-1 pairs differ by `deltaMin` and the other pairs do not differ, hence, g is `2*deltaMin^2/K`:
+
+```{r}
+gValues <- sapply(c(2, 3, 5, 10), function(K) {
+  computeGAnova(deltaMin=0.5, K=K)$parameter
+})
+
+knitr::kable(data.frame(
+  "K" = c(2, 3, 5, 10),
+  "g" = gValues,
+  "sdOfEachDifference" = sqrt(gValues)
+), digits=3)
+```
+
+The last column is the standard deviation that the prior gives to the standardised difference of each pair of treatments. For K=2 it is `deltaMin` itself, as for the t-test and the z-test. For three treatments the following calls yield the same g, as each describes one treatment that stands apart:
+
+```{r}
+c(computeGAnova(deltaMin=0.5, K=3)$parameter,
+  computeGAnova(deltaMin=c(0.5, 0))$parameter,
+  computeGAnova(deltaMin=c(0, 0.5))$parameter,
+  computeGAnova(deltaMin=c(0.5, 0.5))$parameter)
+```
+
+The following figure shows this for three treatments A, B and C, in the plane of the standardised differences of A with B and of A with C. The origin is the null hypothesis. The solid ellipse consists of the alternatives for which the mean squared difference equals g, that is, the alternatives that the design is tuned to. It passes through `deltaMin` on both axes (B or C stands apart), and through the point where both differences are `deltaMin` (A stands apart).
+
+```{r, fig.width=5, fig.height=5, fig.align="center"}
+deltaMin <- 0.5
+x <- y <- seq(-2.2*deltaMin, 2.2*deltaMin, length.out=201)
+
+# Mean of the three squared differences: A-B, A-C and B-C
+meanSquare <- outer(x, y, function(x, y) (x^2 + y^2 + (x-y)^2)/3)
+
+gNew <- computeGAnova(deltaMin=deltaMin, K=3)$parameter
+
+oldPar <- par(pty="s", mar=c(4.2, 4.2, 1, 1))
+contour(x, y, meanSquare, levels=gNew, drawlabels=FALSE, lwd=2,
+        col="#D85A30", axes=FALSE, asp=1,
+        xlab=expression((mu[A]-mu[B])/sigma), 
+        ylab=expression((mu[A]-mu[C])/sigma))
+contour(x, y, meanSquare, levels=deltaMin^2, drawlabels=FALSE, lty=2,
+        col="grey50", add=TRUE)
+axis(1, at=c(-deltaMin, 0, deltaMin), 
+     labels=c("-deltaMin", "0", "deltaMin"))
+axis(2, at=c(-deltaMin, 0, deltaMin), 
+     labels=c("-deltaMin", "0", "deltaMin"))
+box()
+abline(h=0, v=0, col="grey60")
+abline(h=c(-deltaMin, deltaMin), v=c(-deltaMin, deltaMin), 
+       col="grey80", lty=3)
+points(deltaMin*c(1, 0, -1, 0, 1, -1), deltaMin*c(0, 1, 0, -1, 1, -1), 
+       pch=19, col="#D85A30")
+legend("topleft", bty="n", cex=0.8, lty=c(1, 2), lwd=c(2, 1),
+       col=c("#D85A30", "grey50"),
+       legend=c("g = 2*deltaMin^2/K", "g = deltaMin^2"))
+par(oldPar)
+```
+
+The dashed ellipse belongs to `g=deltaMin^2`, which is what a single number meant in earlier versions: the root mean square over all pairs. That ellipse crosses the axes at `deltaMin*sqrt(K/2)`, so that with many treatments a single treatment has to differ by much more than `deltaMin` before it reaches it.
+
+Three remarks are in order. Firstly, the e-value remains valid whatever the true differences are; g only affects how fast evidence accumulates. Secondly, a g that is too small costs some growth, whereas a g that is too large can make the e-value shrink if only one treatment differs, because the prior then pays for differences that are not there. For this reason the single number refers to one treatment. If all treatments are expected to differ from each other by about d, then `designSaviAnova(K=K, parameter=d^2, sigmaKnown=TRUE)` sets g directly, and a vector `deltaMin` with the differences of the first treatment with the others describes any other configuration. Lastly, if treatments can be added or stopped during the experiment, then g should be computed once, for the largest number of treatments that is planned, and kept fixed. A treatment without observations does not contribute to the e-value.
+
+# 6. <a name = "typeI">The network meta e-value will **not** over-inflate the type I error</a>
 The function `generateNmaData` simulates the arm-level summaries of a network. The following code generates a network of five studies on three treatments with true effects 0, 0.3 and 0.5:
 
 ```{r}
