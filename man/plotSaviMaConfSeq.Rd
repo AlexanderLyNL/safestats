@@ -26,7 +26,11 @@ plotSaviMaConfSeq(
 \arguments{
 \item{x}{an object of class "saviMa".}
 
-\item{main, xlab, ylab, xlim, ylim}{the usual plot arguments.}
+\item{main, xlab, ylab, xlim}{the usual plot arguments.}
+
+\item{ylim}{vector of length 2 specifying the range of the vertical axis.
+For the evidence it is in terms of the e-values, and with two panels it is
+used for both.}
 
 \item{lwd, cex, pch}{line width, text size, and point symbol of the studies.}
 
@@ -41,7 +45,7 @@ points.}
 \item{wantStudyLabels}{logical, if \code{TRUE} the studies are labelled
 at the top of the plot.}
 
-\item{legendCexFactor}{numeric, size of that text relative to cex.}
+\item{legendCexFactor}{numeric, size of the legend relative to cex.}
 
 \item{...}{further arguments passed to \code{plot}.}
 }

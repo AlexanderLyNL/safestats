@@ -16,12 +16,14 @@
   lwd = 2,
   cex = 1.3,
   pch = 15,
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
-  continueColour = "#8CA252E6",
-  continueColourBorder = "#637939E6",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
+  sitePaths = c("auto", "lines", "band", "none"),
   wantSitePaths = TRUE,
   wantSiteThresholds = TRUE,
   wantSiteLabels = NULL,
@@ -46,8 +48,7 @@ two panels.}
 
 \item{ylab}{character string for the y-axis}
 
-\item{xlim}{vector of length 2 specifying the
-range of the x-axis}
+\item{xlim}{vector of length 2 specifying the range of the x-axis}
 
 \item{ylim}{vector of length 2 specifying the range of the vertical axis,
 in terms of the e-values. With two panels it is used for both.}
@@ -61,36 +62,34 @@ neither is.}
 threshold, a positive number, defaulting to 2. The meta paths are twice as
 wide, the other site paths are thinner.}
 
-\item{cex}{size of the labels and the quantile text}
+\item{cex}{size of the labels}
 
-\item{pch}{An integer specifying a symbol.}
+\item{pch}{An integer specifying the symbol that marks where a path
+reaches its threshold, by default a square.}
 
-\item{overColour}{colour of the e-values of the sites that reach their
-threshold, and of the region in which the null is rejected}
+\item{overColour, overColourBorder, underColour, underColourBorder, continueColour, continueColourBorder}{colours, see \code{\link{saviMetaPlotStyle}()}. Default \code{NULL} takes
+them from the style.}
 
-\item{overColourBorder}{colour of a meta e-value that reaches its threshold}
+\item{style}{a list obtained from \code{\link{saviMetaPlotStyle}()}.
+Default \code{NULL} uses \code{getOption("safestats.metaPlotStyle")}, and
+if that is not set the default style.}
 
-\item{underColour}{colour of the e-relevance values of the sites that fall
-to their threshold, and of the region of no relevance}
+\item{sitePaths}{how the sites are shown: "lines" for a line per site,
+"band" for a band that summarises the sites that do not reach their
+threshold, with lines for the sites that do, "none" for the meta paths
+only, and "auto" (default) for "band" if there are many sites and "lines"
+otherwise.}
 
-\item{underColourBorder}{colour of a meta e-relevance value that falls to
-its threshold}
-
-\item{continueColour}{colour of the paths of the sites that do not reach
-their threshold}
-
-\item{continueColourBorder}{colour of a meta path that does not reach its
-threshold}
-
-\item{wantSitePaths}{logical, if \code{TRUE} (default) then also the paths
-of the sites are shown.}
+\item{wantSitePaths}{logical, if \code{FALSE} then the sites are not shown,
+as \code{sitePaths="none"}. Default \code{TRUE}.}
 
 \item{wantSiteThresholds}{logical, if \code{TRUE} (default) then the
 threshold of the sites is shown as a dotted line.}
 
 \item{wantSiteLabels}{logical, if \code{TRUE} then the names of the sites
-are shown at the end of their paths. Default \code{NULL} implies
-\code{TRUE} if there are at most 12 sites.}
+are shown at the end of their paths, if \code{FALSE} none are. Default
+\code{NULL} shows all names if there are at most 12 sites, and otherwise
+only those of the sites that reach their threshold.}
 
 \item{wantRegions}{logical, if \code{TRUE} (default) then the region in
 which the meta-analysis leads to a conclusion is shaded.}
@@ -101,8 +100,7 @@ are shown above each panel.}
 
 \item{legendAdj}{no longer used.}
 
-\item{legendCexFactor}{numeric, additional factor to control the text size of
-the additional information such as the percentages at the bottom of the plot}
+\item{legendCexFactor}{numeric, size of the legend relative to cex.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }
@@ -135,6 +133,14 @@ not emphasised: these paths stay green, and their panels have no threshold
 on that side. The shaded region is the region in which the meta-analysis
 leads to a conclusion.
 
+With many sites, by default more than 12, the sites that do not reach their
+threshold are summarised by a band, which runs from the smallest to the
+largest of their values. The sites that do reach their threshold are still
+shown as lines, with their names.
+
+The plot is drawn by the code that also draws \code{\link{plot.saviMa}()},
+and its look is set by \code{\link{saviMetaPlotStyle}()}.
+
 As \code{\link{plot.saviTest}()} the function sets the 'safestats' plot
 options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}. With
 two panels it sets \code{par(mfrow=c(2, 1))}, which is reset afterwards.
@@ -149,4 +155,10 @@ plot(res)
 plot(res, type="eValue")
 plot(res, type="eValue", log="xy")
 plot(res, wantSitePaths=FALSE)
+
+# Many sites: a band, and lines for the sites that reach their threshold
+set.seed(2)
+datMany <- generateIpdData(100, 0.3, nSites=20)
+resMany <- saviIpdMa(datMany, designObj, alphaMeta=0.001)
+plot(resMany, type="eValue")
 }
