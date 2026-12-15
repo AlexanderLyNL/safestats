@@ -398,13 +398,19 @@ saviTTestStatNEffNuGrow <- function(
   #   2. Switch to numerical integration. Boundary case
   #
 
-  deltaS <- parameter
-
   alternative <- match.arg(alternative)
+
+  # Note: The formulas below are in terms of the size of deltaS, the side is
+  # set by the alternative. Hence, for alternative "less" both deltaS = -0.5
+  # (as set by designSaviT()) and deltaS = 0.5 refer to the point alternative
+  # delta = -0.5. The version based on the t-density needs the signed value.
+  #
+  deltaS <- abs(parameter)
+  signedDeltaS <- if (alternative=="less") -deltaS else deltaS
 
   if (isTRUE(tDensity)) {
     eValue <- saviTTestStatTDensity(
-      "t"=t, "parameter"=parameter,
+      "t"=t, "parameter"=signedDeltaS,
       "nu"=nu, "nEff"=nEff, "alternative"=alternative)
     return(list("eValue"=eValue))
   }
@@ -458,15 +464,15 @@ saviTTestStatNEffNuGrow <- function(
 
     if (is.null(eValue) || is.na(eValue) || eValue <= 0) {
       eValue <- saviTTestStatTDensity(
-        "t"=t, "parameter"=parameter,
+        "t"=t, "parameter"=signedDeltaS,
         "nu"=nu, "nEff"=nEff, "alternative"=alternative)
     }
   } else if (is.infinite(t)) {
-    expTerm <- exp(-nEff*parameter^2/2)
-    aHypTerm <- hypergeo::genhypergeo(U=(nu+1)/2, L=1/2, z=nEff*parameter^2/2)
+    expTerm <- exp(-nEff*deltaS^2/2)
+    aHypTerm <- hypergeo::genhypergeo(U=(nu+1)/2, L=1/2, z=nEff*deltaS^2/2)
 
     if (expTerm==0 && is.infinite(aHypTerm)) {
-      x <- nEff*parameter^2/2
+      x <- nEff*deltaS^2/2
 
       expTerm <- exp(lgamma(1/2)-lgamma((nu+1)/2)+nu/2*log(x))
       seriesTerm <- 1 + nu^2/4*x^(-1)
@@ -490,8 +496,8 @@ saviTTestStatNEffNuGrow <- function(
       if (alternative=="twoSided") {
         eValue <- expTerm*aHypTerm
       } else {
-        bHypTerm <- sqrt(2*nEff)*exp(lgamma((nu+2)/2)-lgamma((nu+1)/2))*parameter*
-          hypergeo::genhypergeo(U=nu/2+1, L=3/2, z=nEff*parameter^2/2)
+        bHypTerm <- sqrt(2*nEff)*exp(lgamma((nu+2)/2)-lgamma((nu+1)/2))*deltaS*
+          hypergeo::genhypergeo(U=nu/2+1, L=3/2, z=nEff*deltaS^2/2)
 
         if (alternative=="greater") {
           eValue <- expTerm*(aHypTerm+sign(t)*bHypTerm)
@@ -1167,7 +1173,9 @@ computeConfidenceIntervalT <- function(
                            "greater"=c(0, Inf),
                            "less"=c(-Inf, 0))
 
-  g <- parameter
+  # Note: The grow parameter is negative for alternative "less", its size
+  # is used for the bounds of the root finding below
+  g <- if (is.numeric(parameter)) abs(parameter) else parameter
 
   if (nu <= 1) return(trivialConfInt)
 
@@ -2044,11 +2052,16 @@ computeNPlanBatchSaviT <- function(
   )
 
   parameter <- matchEParameterWith(
-    "parameter"=parameter, "analysisType"="z",
+    "parameter"=parameter, "analysisType"="t",
     "esMin"=deltaMin, "alternative"=alternative, "eType"=eType
   )
 
   deltaTrue <- abs(deltaTrue)
+
+  # Note: For alternative "less" the batch sample size is that of the mirror
+  # image "greater", for which the grow parameter has to be positive
+  #
+  parameterBatch <- if (eType=="grow") abs(parameter) else parameter
 
   # Sample size of greater sided Z-test as lower/upper bound for
   # the candidate set of nEff
@@ -2080,7 +2093,7 @@ computeNPlanBatchSaviT <- function(
   targetFunction <- function(nEff) {
     saviTTestStat(
       stats::qt("p"=1-power, "df"=nuFunc(nEff), "ncp"=sqrt(nEff)*deltaTrue),
-      "n1"=n1Func(nEff), "n2"=n2Func(nEff), "parameter"=parameter, "alternative"=tempAlternative,
+      "n1"=n1Func(nEff), "n2"=n2Func(nEff), "parameter"=parameterBatch, "alternative"=tempAlternative,
       "eType"=eType)$eValue-1/alpha
   }
 
@@ -2310,7 +2323,14 @@ sampleStoppingTimesSaviT <- function(
     "wantEValuesAtNMax"=wantEValuesAtNMax,
     "wantSamplePaths"=wantSamplePaths)
 
+  # Note: The data are sampled on the side of the alternative, thus, with a
+  # negative effect for alternative "less". The null (an effect of zero) is
+  # not affected.
+  #
   deltaTrue <- abs(deltaTrue)
+
+  if (alternative=="less")
+    deltaTrue <- -deltaTrue
 
   deltaMin <- if (is.null(deltaMin)) abs(deltaTrue) else abs(deltaMin)
 
@@ -2971,6 +2991,9 @@ generateNormalData <- function(nPlan, nSim=1000L,
 
   result <- list("dataGroup1"=NULL, "dataGroup2"=NULL)
 
+  # Note: set.seed(NULL) would re-initialise the random number generator,
+  # and thereby undo a set.seed() by the user
+  #
   if (!is.null(seed))
     set.seed(seed)
 

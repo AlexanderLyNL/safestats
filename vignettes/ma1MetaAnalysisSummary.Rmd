@@ -1,9 +1,9 @@
 ---
-title: "IV. Meta-analysis of summary statistics: Combining the evidence of finished studies"
+title: "VIII. Meta-analysis of summary statistics: Combining the evidence of finished studies"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{IV. Meta-analysis of summary statistics: Combining the evidence of finished studies}
+  %\VignetteIndexEntry{VIII. Meta-analysis of summary statistics: Combining the evidence of finished studies}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -60,11 +60,26 @@ res <- saviMa(yi, vi, data=dat, slab=study, designObj=designObj)
 res
 ```
 
+The columns of the data need not be called `yi` and `vi`. Each argument is given the column to use, either as a name or as a character string. Suppose the same data came with the columns `estimate` and `stdErr`, the standard error:
+
+```{r}
+dat2 <- data.frame(trial=dat$study, estimate=dat$yi, stdErr=sqrt(dat$vi))
+
+res2 <- saviMa(yi=estimate, sei=stdErr, slab=trial, data=dat2, 
+               designObj=designObj)
+res3 <- saviMa(yi="estimate", sei="stdErr", slab="trial", data=dat2, 
+               designObj=designObj)
+
+c(exp(res$logMetaE), exp(res2$logMetaE), exp(res3$logMetaE))
+```
+
+The version with character strings is the one to use from within a function or a loop.
+
 The output first shows the meta e-value, and whether it is at least `1/alphaMeta`, by default 20. It ends with the table of the studies. For each study it shows the z-statistic `zi = yi/sqrt(vi)`, its effective sample size `nEff`, and its e-value. Here none of the five studies has an e-value of 20 or larger by itself, but their product is `r round(exp(res$logMetaE), 1)`.
 
 > The effective sample size of a study is `sigma^2/vi`, where sigma is the standard deviation of the design object. This is the sample size at which a study with standard deviation sigma has sampling variance `vi`. For instance, `vi = 0.02` and `sigma = 1` give `nEff = 50`.
 
-The following plot shows how the meta e-value grows as the studies are added. Each jump is a study, and the horizontal stretch before a jump is as wide as the effective sample size of that study. The squares are the e-values of the single studies.
+The following plot shows how the meta e-value grows as the studies are added. Each jump is a study, and the horizontal stretch before a jump is as wide as the effective sample size of that study. The squares are the e-values of the single studies. The solid horizontal line is the threshold `1/alphaMeta` of the meta-analysis. As in the other plots of the package the colour shows the outcome: the line and the squares are green as long as they have not reached their threshold, and blue once they have.
 
 ```{r}
 plot(res)

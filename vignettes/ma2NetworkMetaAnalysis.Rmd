@@ -1,5 +1,5 @@
 ---
-title: "V. Network meta-analysis: Comparing treatments that were never compared directly"
+title: "II. Network meta-analysis: Comparing treatments that were never compared directly"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >

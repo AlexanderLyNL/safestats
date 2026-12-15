@@ -2,9 +2,16 @@
 % Please edit documentation in R/saviIpdMa.R
 \name{saviIpdMa}
 \alias{saviIpdMa}
+\alias{saviIpdMa.default}
+\alias{saviIpdMa.data.frame}
+\alias{saviIpdMa.formula}
 \title{Safe Anytime-Valid Dynamic IPD Meta-analysis}
 \usage{
-saviIpdMa(
+saviIpdMa(dat, ...)
+
+\method{saviIpdMa}{default}(dat, ...)
+
+\method{saviIpdMa}{data.frame}(
   dat,
   designObj,
   alphaMeta = 0.05^3,
@@ -20,8 +27,12 @@ saviIpdMa(
   outcome2Col = "outcome2",
   groupCol = "group",
   covariateCols = NULL,
-  sigma = NULL
+  sigma = NULL,
+  timeCol = NULL,
+  ...
 )
+
+\method{saviIpdMa}{formula}(formula, data, designObj, ..., siteCol = "site", timeCol = NULL)
 }
 \arguments{
 \item{dat}{a data frame with one row per participant, in order of arrival,
@@ -29,6 +40,9 @@ with a site column and an outcome column. Furthermore, a group column for
 "twoSample" tests, of which the first level is taken as "x" and the second
 as "y", see \code{\link{saviTTest}()}, and a second outcome column for
 "paired" tests and for correlations. See \code{\link{generateIpdData}()}.}
+
+\item{...}{for the formula: further arguments as for the data frame, such
+as alphaMeta, siteStop and analysisType. Otherwise not used.}
 
 \item{designObj}{an object obtained from \code{\link{designSaviT}()} or
 \code{\link{designSaviZ}()}, which is used at every site. A relevance test
@@ -76,6 +90,19 @@ gives the analysis of variance.}
 
 \item{sigma}{positive numeric, the known standard deviation for the
 analysisType "ancova". \code{NULL} (default) means unknown.}
+
+\item{timeCol}{character string, the name of a column by which the rows
+are put in order of arrival before the analysis, for instance a date.
+\code{NULL} (default) means that the rows are already in order of
+arrival. With timeCol the column index of the paths refers to the ordered
+rows.}
+
+\item{formula}{a formula that states the columns of data to use, of which
+the part after the bar is the site, for instance
+\code{outcome ~ group | site}. See the section on the two ways to call.}
+
+\item{data}{a data frame with one row per participant that contains the
+variables of the formula.}
 }
 \value{
 an object of class 'saviIpdMa', which is a list containing the
@@ -179,6 +206,38 @@ is an object of class 'saviIpdMa' with a print method,
 \code{\link{plot.saviIpdMa}()}. Use \code{\link{expandIpdMaPaths}()} for
 the matrix of sample paths.
 }
+\section{Two ways to call}{
+
+\describe{
+\item{With a data frame}{\code{saviIpdMa(dat, designObj)} expects the
+columns site, outcome, and depending on the analysis outcome2 and group.
+Columns with other names are given by \code{siteCol},
+\code{outcomeCol}, \code{outcome2Col}, \code{groupCol} and
+\code{covariateCols}.}
+\item{With a formula}{\code{saviIpdMa(formula, data, designObj)} takes
+the columns from the formula, of which the part after the bar is the
+site. All other arguments are as for the data frame.}
+}
+The two give the same result. The formula only states which columns play
+which role; the analysis is determined by the designObj. The formulas
+follow those of \code{t.test}, \code{cor.test} and
+\code{\link{saviAncovaOneB}()}:
+\tabular{ll}{
+\strong{Analysis} \tab \strong{Formula} \cr
+Two-sample t-test or z-test \tab \code{outcome ~ group | site} \cr
+One-sample t-test or z-test \tab \code{outcome ~ 1 | site} \cr
+Paired t-test or z-test \tab \code{Pair(outcome, outcome2) ~ 1 | site} \cr
+Correlation, one group \tab \code{~ outcome + outcome2 | site} \cr
+Correlation, two groups \tab \code{~ outcome + outcome2 + group | site} \cr
+Analysis of variance \tab \code{outcome ~ group | site} \cr
+Analysis of covariance \tab \code{outcome ~ group + covariate1 + covariate2 | site}
+}
+On the right-hand side the first term is the group and the further terms
+are the covariates. The terms may be expressions, such as
+\code{log(outcome) ~ group | site}. Interactions are not available. If the
+formula has no bar, the site is taken from the column \code{siteCol}.
+}
+
 \examples{
 # Null effect
 set.seed(1)
@@ -228,6 +287,23 @@ dat <- generateIpdData(20, 1, nSites=2, testType="oneSample", sigma=2)
 designObj <- designSaviZ(meanDiffMin=1.4, sigma=2, testType="oneSample")
 res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
 exp(res$logMetaE)
+
+# With a formula: the columns can have any name
+set.seed(5)
+trial <- generateIpdData(50, 1, nSites=2)
+names(trial)[names(trial)=="site"] <- "hospital"
+names(trial)[names(trial)=="outcome"] <- "sbp"
+names(trial)[names(trial)=="group"] <- "arm"
+
+designObj <- designSaviT(0.7, testType="twoSample")
+res <- saviIpdMa(sbp ~ arm | hospital, data=trial, designObj=designObj,
+                 alphaMeta=0.05)
+res
+
+# The same with the names of the columns
+res2 <- saviIpdMa(trial, designObj, alphaMeta=0.05, siteCol="hospital",
+                  outcomeCol="sbp", groupCol="arm")
+all.equal(res$logMetaE, res2$logMetaE)
 
 # Correlations: is the correlation between outcome and outcome2 zero?
 set.seed(4)

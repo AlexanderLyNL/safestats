@@ -95,6 +95,23 @@ designSavi1aHelper <- function(
   result[["relevanceTestSim"]] <- samplingResult[["relevanceTestSim"]]
   result[["simData"]] <- samplingResult[["simData"]]
 
+  # Note: The sampling stops at nPlanBatch, which is based on esMin. If the
+  # data are sampled with a smaller effect, then the targeted power need not
+  # be reached within this horizon.
+  #
+  breakVector <- samplingResult[["breakVector"]]
+
+  if (!is.null(breakVector) && !is.null(power)) {
+    rejectionRate <- 1-length(Matrix::which(breakVector!=0))/length(breakVector)
+
+    if (rejectionRate < power) {
+      note <- c(note,
+                paste0("The targeted power is not reached within the sampling horizon ",
+                       "nPlanBatch: ", round(100*rejectionRate, 1),
+                       " percent of the simulated experiments rejected the null."))
+    }
+  }
+
   result[["note"]] <- note
 
   return(result)
@@ -599,7 +616,6 @@ matchAlphaRelevanceWith <- function(alphaRelevance, alpha=NULL, power=NULL, beta
 #' sigma (for z-tests), alternative and eType
 #'
 #' @inheritParams designSaviZ
-#' @inheritParams saviLogrankTest
 #' @param esMin numeric: meanDiffMin for z-tests, or deltaMin for t-tests
 #' @param analysisType character. Either "z", "t", or "logRank", currently.
 #'
@@ -608,12 +624,11 @@ matchAlphaRelevanceWith <- function(alphaRelevance, alpha=NULL, power=NULL, beta
 #'
 #' @examples
 #' matchEParameterWith(0.4)
-matchEParameterWith <- function(
-    esMin, analysisType=c("z", "t", "logRank"),
-    sigma=1,
-    alternative=c("twoSided", "greater", "less"),
-    eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
-    parameter=NULL, exact=TRUE) {
+matchEParameterWith <- function(esMin, analysisType=c("z", "t", "logRank"),
+                                sigma=1,
+                                alternative=c("twoSided", "greater", "less"),
+                                eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
+                                parameter=NULL) {
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
   analysisType <- match.arg(analysisType)
@@ -645,16 +660,7 @@ matchEParameterWith <- function(
         parameter <- -parameter
     }
   } else if (analysisType=="logRank") {
-    if (exact) {
-      parameter <- if (esMin > 1) 1/esMin else esMin
-    } else {
-      parameter <- switch(eType,
-                          "mom"=1/2*esMin^2,
-                          "eGauss"=esMin^2,
-                          "imom"=abs(esMin),
-                          "eCauchy"=abs(esMin),
-                          "grow"=abs(esMin))
-    }
+    parameter <- if (esMin > 1) 1/esMin else esMin
   }
 
   return(parameter)

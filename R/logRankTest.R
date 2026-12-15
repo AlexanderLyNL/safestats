@@ -21,23 +21,36 @@
 #' @param ciValue numeric, represents the ciValue-level of the confidence sequence. Default ciValue=NULL, and
 #' ciValue = 1 - alpha, where alpha is taken from the design object.
 #' @param exact a logical indicating whether the exact savi logrank test needs to be performed based on
-#' the hypergeometric likelihood. Default is \code{TRUE}, if \code{FALSE} then the savi z-test (for Gaussian data)
-#' applied to the logrank z-statistic is used instead.
+#' the hypergeometric likelihood. If \code{FALSE} then the savi z-test (for Gaussian data)
+#' applied to the logrank z-statistic is used instead. Default \code{NULL} takes the type of the design object, thus,
+#' exact unless the design was made with \code{exact=FALSE}.
+#' @param sequential a logical indicating whether the e-value (and for the Gaussian test also the confidence
+#' sequence) should be stored after each time at which at least one event occurred. Default \code{TRUE}. This is
+#' needed for \code{plot()}.
 #' @param ... further arguments to be passed to or from methods.
 #'
-#' @return Returns an object of class 'saviTest'. An object of class 'saviTest' is a list containing at least the
-#' following components:
+#' @return Returns an object of class 'saviTest', as \code{\link{saviTTest}()}, which can be printed and plotted.
+#' An object of class 'saviTest' is a list containing at least the following components:
 #'
 #' \describe{
-#'   \item{statistic}{the value of the summary, i.e., z-statistic or the e-value.}
-#'   \item{nEvents}{The number of observed events.}
+#'   \item{statistic}{the logrank z-statistic.}
+#'   \item{n}{the number of observed events.}
 #'   \item{eValue}{the e-value of the savi test.}
-#'   \item{confSeq}{An anytime-valid confidence sequence.}
-#'   \item{estimate}{To be implemented: An estimate of the hazard ratio.}
-#'   \item{testType}{"logrank".}
+#'   \item{confSeq}{an anytime-valid confidence sequence for the hazard ratio. Only for the Gaussian test, that is,
+#'   \code{exact=FALSE}.}
+#'   \item{estimate}{an estimate of the hazard ratio. Only for the Gaussian test.}
+#'   \item{testType}{"eLogrank" for the exact test, "gLogrank" for the Gaussian test.}
 #'   \item{dataName}{a character string giving the name(s) of the data.}
 #'   \item{designObj}{an object of class "saviDesign" obtained from \code{\link{designSaviLogrank}}.}
-#'   \item{sumStats}{a list containing.the time of events, the progression of the risk sets and events.}
+#'   \item{sumStats}{a list containing the time of events, the progression of the risk sets and events.}
+#'   \item{eValueVec}{if sequential, the e-values after each time with at least one event.}
+#'   \item{n1Vec, nEventsVec}{if sequential, the cumulative number of events at those times. This is the
+#'   horizontal axis of \code{plot()}.}
+#'   \item{timeVec}{if sequential, the times with at least one event.}
+#'   \item{zVec}{if sequential, the logrank z-statistic at those times.}
+#'   \item{confSeqMatrix}{if sequential and Gaussian, the confidence sequence for the hazard ratio at those times.}
+#'   \item{fpt}{if sequential, the index of the first time at which the e-value is at least 1/alpha, and
+#'   \code{Inf} if this did not happen.}
 #'   \item{call}{the expression with which this function is called.}
 #' }
 #'
@@ -58,6 +71,20 @@
 #' saviLogrankTest(formula=survTime~ rx, data=ovData, designObj=designObj)
 #'
 #' saviLogrankTest(survTime=survTime, group=rx, data=ovData, designObj=designObj)
+#'
+#' # The e-value after each event, as for saviTTest()
+#' dat <- generateSurvData(nP=300, nT=300, lambdaP=0.0065, lambdaT=0.0065/2,
+#'                         seed=1)
+#' designObj <- designSaviLogrank(hrMin=1/2, alternative="less")
+#' result <- saviLogrankTest(survival::Surv(time, status) ~ group, data=dat,
+#'                           designObj=designObj)
+#' result
+#' plot(result)
+#'
+#' # The Gaussian test also yields a confidence sequence for the hazard ratio
+#' resultG <- saviLogrankTest(survival::Surv(time, status) ~ group, data=dat,
+#'                            designObj=designObj, exact=FALSE)
+#' plot(resultG, wantConfSeqPlot=TRUE)
 #'
 #' # Examples taken from coin::logrank_test
 #' ## Example data (Callaert, 2003, Tab. 1)
@@ -122,7 +149,10 @@
 #'   stop("one-sided wrong")
 #'
 saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, survTime=NULL,
-                            group=NULL, pilot=FALSE, exact=TRUE, computeZ=TRUE, ...) {
+                            group=NULL, pilot=FALSE, exact=NULL, computeZ=TRUE,
+                            sequential=TRUE, ...) {
+
+  result <- constructSaviTestObj("Logrank")
 
   # Check inputs  ----
   #
@@ -209,8 +239,6 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
   dataName <- paste0(dataName, yLabel, " by ", groupLabel, " (",
                      paste(groupLevels, collapse=", "), ")")
 
-  survType <- attr(survTime, "type")
-
   # Check designObj ----
   #
   if (isTRUE(pilot)) {
@@ -232,10 +260,21 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     }
   }
 
+  # Note: By default the test is of the same type as the design
+  #
+  if (is.null(exact))
+    exact <- if (is.null(designObj[["exact"]])) TRUE else isTRUE(designObj[["exact"]])
+
+  if (!exact)
+    computeZ <- TRUE
+
   alpha <- designObj[["alpha"]]
   alternative <- designObj[["alternative"]]
   ratio <- designObj[["ratio"]]
   h0 <- designObj[["h0"]]
+
+  if (is.null(ratio))
+    ratio <- 1
 
   thetaS <- designObj[["parameter"]]
 
@@ -255,82 +294,136 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
                               "theta0"=h0, "thetaS"=thetaS)
   nEvents <- sumStats[["nEvents"]]
 
+  result[["testType"]] <- if (exact) "eLogrank" else "gLogrank"
+  result[["exact"]] <- exact
+  result[["dataName"]] <- dataName
+  result[["designObj"]] <- designObj
+  result[["call"]] <- sys.call()
+
+  # Note: Without events there is no evidence, thus, e-value 1
+  #
+  if (is.null(nEvents) || nEvents == 0) {
+    result[["n"]] <- c("nEvents"=0)
+    result[["eValue"]] <- c("e"=1)
+    result[["sumStats"]] <- sumStats
+    result[["ciValue"]] <- NULL
+    result[["note"]] <- "No events observed."
+    return(result)
+  }
+
+  # Vars for the sequential analysis: one entry per time with at least one event
+  #
+  eValueVec <- confSeqMatrix <- zVec <- NULL
+  nEventsVec <- cumsum(sumStats[["obs0Vector"]] + sumStats[["obs1Vector"]])
+  timeVec <- sumStats[["stopTimeVector"]]
+  nEffVec <- ratio/(1+ratio)^2*nEventsVec
+  mIter <- length(nEventsVec)
+
+  if (computeZ) {
+    cumVar <- cumsum(sumStats[["varVector"]])
+    zVec <- cumsum(sumStats[["oMinEVector"]])/sqrt(cumVar)
+    zVec[cumVar <= 0] <- 0
+  }
+
   # Compute e-value ------
   #
   if (exact) {
-    if (designObj[["alternative"]]=="twoSided" || designObj[["alternative"]]=="less")
-      eValueLess <- exp(sum(sumStats[["logEValueLess"]]))
+    cumLogLess <- cumsum(sumStats[["logEValueLess"]])
+    cumLogGreater <- cumsum(sumStats[["logEValueGreater"]])
 
-    if (designObj[["alternative"]]=="twoSided" || designObj[["alternative"]]=="greater")
-      eValueGreater <- exp(sum(sumStats[["logEValueGreater"]]))
+    eValueVec <- switch(alternative,
+                        "greater"=exp(cumLogGreater),
+                        "less"=exp(cumLogLess),
+                        "twoSided"=1/2*exp(cumLogGreater)+1/2*exp(cumLogLess))
 
-    eValue <- switch(designObj[["alternative"]],
-                     "greater"=eValueGreater,
-                     "less"=eValueLess,
-                     "twoSided"=1/2*eValueGreater+1/2*eValueLess)
+    eValue <- eValueVec[mIter]
 
-    names(eValue) <- "e"
+    if (computeZ)
+      result[["statistic"]] <- sumStats[["z"]]
 
-    result <- list("n"=nEvents, "estimate"=NULL, "eValue"=eValue,
-                   "confSeq"=NULL, "estimate"=NULL, "testType"="eLogrank",
-                   "dataName"=dataName, "exact"=TRUE)
-    class(result) <- "saviTest"
-    result[["designObj"]] <- designObj
+    result[["ciValue"]] <- NULL
   } else {
     nEff <- ratio/(1+ratio)^2*nEvents
 
     zStat <- sumStats[["z"]]
     meanObs <- zStat/sqrt(nEff)
 
-    result <- list("statistic"=zStat, "n"=nEvents, "estimate"=exp(meanObs), "eValue"=NULL,
-                   "confSeq"=NULL, "testType"="gLogrank", "dataName"=dataName)
-    class(result) <- "saviTest"
-
-    names(result[["estimate"]]) <-"hazard ratio"
-
-    # Note(Alexander): This is the same as
-    #     zStat <- sqrt(nEff)*(meanObs - meanSlog(h0))
-    #
-    # but to avoid rounding erros zStat is used instead
-    zStat <- zStat - sqrt(nEff)*(log(h0))
-
-    tempParameter <- matchEParameterWith(
-      "parameter"=NULL,
-      "analysisType"="z",
-      "esMin"=phiS, "sigma"=1,
-      "alternative"=alternative,
-      "eType"=designObj[["eType"]], exact=FALSE
-    )
-
-    eValue <- saviZTestStat("z"=unname(zStat),
-                            "parameter"=tempParameter, "n1"=nEff,
-                            "n2"=NULL, "alternative"=alternative,
-                            "paired"=FALSE, "sigma"=1,
-                            "eType"=designObj[["eType"]])
+    result[["statistic"]] <- zStat
+    result[["estimate"]] <- c("hazard ratio"=exp(meanObs))
 
     if (is.null(ciValue))
-      ciValue <- 1 - designObj[["alpha"]]
+      ciValue <- 1 - alpha
 
-    tempConfSeq <- computeConfidenceIntervalZ(
-      "nEff"=nEff, "meanObs"=meanObs,
-      "parameter"=1/2*phiS^2, "sigma"=1,
-      "ciValue"=ciValue, "alternative"="twoSided",
-      "eType"="mom")
+    # Note(Alexander): This is the same as
+    #     zStat <- sqrt(nEff)*(meanObs - log(h0))
+    #
+    # but to avoid rounding errors zStat is used instead
+    #
+    computeGaussianEValue <- function(z, nEff) {
+      tempResult <- saviZTestStat(
+        "z"=unname(z - sqrt(nEff)*log(h0)), "parameter"=1/2*phiS^2,
+        "n1"=nEff, "n2"=NULL, "alternative"=alternative,
+        "paired"=FALSE, "sigma"=1, "eType"="mom")
+      return(tempResult)
+    }
+
+    computeGaussianConfSeq <- function(z, nEff) {
+      tempConfSeq <- computeConfidenceIntervalZ(
+        "nEff"=nEff, "meanObs"=z/sqrt(nEff),
+        "parameter"=1/2*phiS^2, "sigma"=1,
+        "ciValue"=ciValue, "alternative"="twoSided",
+        "eType"="mom")
+      return(exp(tempConfSeq))
+    }
+
+    tempResult <- computeGaussianEValue(zStat, nEff)
+    eValue <- tempResult[["eValue"]]
+    result[["eValueApproxError"]] <- tempResult[["eValueApproxError"]]
 
     result[["ciValue"]] <- ciValue
+    result[["confSeq"]] <- computeGaussianConfSeq(zStat, nEff)
 
-    result[["confSeq"]] <- exp(tempConfSeq)
+    if (isTRUE(sequential)) {
+      eValueVec <- numeric(mIter)
+      confSeqMatrix <- matrix(nrow=mIter, ncol=2)
 
-    result[["eValue"]] <- eValue
-
-    names(result[["statistic"]]) <- "z"
+      for (i in seq_len(mIter)) {
+        eValueVec[i] <- computeGaussianEValue(zVec[i], nEffVec[i])[["eValue"]]
+        confSeqMatrix[i, ] <- computeGaussianConfSeq(zVec[i], nEffVec[i])
+      }
+    }
   }
 
-  sumStats[["ratio"]] <- designObj[["ratio"]]
+  names(eValue) <- "e"
+  names(nEvents) <- "nEvents"
 
-  names(result[["n"]]) <- "nEvents"
-  result[["designObj"]] <- designObj
+  if (!is.null(result[["statistic"]]))
+    names(result[["statistic"]]) <- "z"
+
+  result[["n"]] <- nEvents
+  result[["eValue"]] <- eValue
+
+  sumStats[["ratio"]] <- ratio
   result[["sumStats"]] <- sumStats
+
+  # Fill sequential ----
+  #
+  if (isTRUE(sequential)) {
+    result[["eValueVec"]] <- unname(eValueVec)
+    result[["confSeqMatrix"]] <- confSeqMatrix
+
+    # Note: n1Vec is the horizontal axis of plot.saviTest(), here the
+    # number of events
+    #
+    result[["n1Vec"]] <- nEventsVec
+    result[["nEventsVec"]] <- nEventsVec
+    result[["timeVec"]] <- timeVec
+    result[["zVec"]] <- zVec
+
+    result[["fpt"]] <- suppressWarnings(
+      min(which(eValueVec >= 1/alpha))
+    )
+  }
 
   return(result)
 }
@@ -382,19 +475,13 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 
   phiS <- log(designObj[["parameter"]])
 
-  tempParameter <- matchEParameterWith(
-    "parameter"=NULL,
-    "analysisType"="z",
-    "esMin"=phiS, "sigma"=1,
-    "alternative"=designObj[["alternative"]],
-    "eType"=designObj[["eType"]], exact=FALSE
-  )
+  tempResult <- saviZTestStat("z"=unname(zStat), "parameter"=phiS^2/2,
+                              "n1"=nEff, "n2"=NULL,
+                              "alternative"=designObj[["alternative"]], "paired"=FALSE, "sigma"=1,
+                              "eType"="mom")
 
-  eValue <- saviZTestStat("z"=unname(zStat), "parameter"=tempParameter,
-                          "n1"=nEff, "n2"=NULL,
-                          "alternative"=designObj[["alternative"]],
-                          "paired"=FALSE, "sigma"=1,
-                          "eType"=designObj[["eType"]])
+  eValue <- tempResult[["eValue"]]
+  names(eValue) <- "e"
 
   tempConfSeq <- computeConfidenceIntervalZ(
     "nEff"=nEff, "meanObs"=meanObs, "parameter"=1/2*phiS^2,
@@ -404,6 +491,9 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
   result[["confSeq"]] <- exp(tempConfSeq)
 
   result[["eValue"]] <- eValue
+  result[["eValueApproxError"]] <- tempResult[["eValueApproxError"]]
+  result[["ciValue"]] <- ciValue
+  result[["testName"]] <- "Logrank"
   result[["designObj"]] <- designObj
 
   names(result[["statistic"]]) <- "z"
@@ -464,19 +554,39 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 #' @param wantEValuesAtNMax logical. If \code{TRUE} then compute eValues at nMax. Default \code{FALSE}.
 #' @param wantSimData logical. If \code{TRUE}, then output the simulated data.
 #'
-#' @return Returns a saviDesign object that includes:
+#' @param hrTrue numeric > 0, the hazard ratio with which the data are simulated. Default \code{NULL} sets it to
+#' hrMin.
+#' @param nPlan numeric > 0, an alias of nEvents, the name used by the other savi design functions such as
+#' \code{\link{designSaviT}()}. Only used if nEvents is \code{NULL}.
+#' @param wantSampling logical, if \code{FALSE} then no simulations are run, and only the parameter of the test is
+#' set. Default \code{TRUE}.
+#'
+#' @return Returns an object of class 'saviDesign', as \code{\link{designSaviT}()}, which can be printed and, if
+#' simulations were run, plotted. It includes:
 #'
 #' \describe{
-#'   \item{nEvents}{the anticipated number of events, either (1) specified by the user, or
-#'   (2) computed based on beta and thetaMin.}
-#'   \item{parameter}{the parameter that defines the savi test. Here log(thetaS).}
+#'   \item{nPlan}{the planned number of events (with name "nEvents"), either (1) specified by the user, or
+#'   (2) simulated based on the power and hrMin. As for the other savi designs it is stored as nPlan.}
+#'   \item{nPlanTwoSe}{twice the bootstrap standard error of the simulated nPlan.}
+#'   \item{nMean}{the mean number of events when the experiment is stopped as soon as the e-value
+#'   is at least 1/alpha, or nPlan is reached.}
+#'   \item{nPlanBatch}{the number of events at which the simulations were stopped. For hazard ratios between 0.3 and
+#'   3.33 this is the number of events needed if the data can only be analysed once, based on the Gaussian
+#'   approximation.}
+#'   \item{parameter}{the parameter that defines the savi test, thetaS.}
 #'   \item{esMin}{the minimally clinically relevant hazard ratio specified by the user.}
+#'   \item{esTrue}{the hazard ratio with which the data were simulated.}
 #'   \item{alpha}{the tolerable type I error provided by the user.}
-#'   \item{beta}{the tolerable type II error provided by the user.}
+#'   \item{power}{the power, either (1) specified by the user, or (2) simulated based on nEvents and hrMin.}
 #'   \item{alternative}{any of "twoSided", "greater", "less" provided by the user.}
-#'   \item{testType}{"logrank".}
+#'   \item{testType}{"eLogrank" for the exact test, "gLogrank" for the Gaussian test.}
+#'   \item{testName}{"Logrank".}
 #'   \item{ratio}{default is 1. It defines the ratio between the planned randomisation of
 #'   condition 2 over condition 1.}
+#'   \item{samplePaths}{the simulated e-values after each event, a sparse matrix with a row per simulated trial.
+#'   After the first time the e-value is at least 1/alpha it is kept constant.}
+#'   \item{breakVector}{a sparse vector with a 1 for each simulated trial that did not reach 1/alpha.}
+#'   \item{designScenario}{"1a" if nPlan was simulated, "1b" without simulations, "2" if the power was simulated.}
 #'   \item{pilot}{\code{FALSE} to indicate that the design is not a pilot study.}
 #'   \item{call}{the expression with which this function is called.}
 #' }
@@ -493,6 +603,12 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 #' designSaviLogrank(hrMin=0.7, exact=FALSE)
 #' designSaviLogrank(hrMin=0.7, beta=0.3, nSim=10)
 #' designSaviLogrank(hrMin=0.7, nEvents=190, nSim=10)
+#'
+#' # As for designSaviT(), designs with simulations can be plotted
+#' designObj <- designSaviLogrank(hrMin=0.5, power=0.8, alternative="less",
+#'                                nSim=100, pb=FALSE, seed=1)
+#' designObj
+#' plot(designObj)
 designSaviLogrank <- function(
     hrMin=NULL, power=NULL, nEvents=NULL,
     alpha=0.05, h0=1, alternative=c("twoSided", "greater", "less"),
@@ -504,10 +620,9 @@ designSaviLogrank <- function(
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     beta=NULL, relevanceTest=FALSE, relevanceSize=NULL,
-    wantEValuesAtNMax=NULL, wantSimData=FALSE, ...) {
+    wantEValuesAtNMax=NULL, wantSimData=FALSE,
+    hrTrue=NULL, nPlan=NULL, wantSampling=TRUE, ...) {
   stopifnot(0 < alpha, alpha < 1)
-
-  result <- list()
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -521,24 +636,40 @@ designSaviLogrank <- function(
   testType <- match.arg(testType)
   eType <- match.arg(eType)
 
+  if (testType=="gaussianLogrank")
+    exact <- FALSE
+
+  # Note: As in designSaviT() the planned sample size is called nPlan. For the
+  # logrank test this is the planned number of events.
+  #
+  if (is.null(nEvents) && !is.null(nPlan))
+    nEvents <- nPlan
+
+  if (isTRUE(relevanceTest)) {
+    warning("The relevance test is not yet implemented for the logrank test. ",
+            "relevanceTest is set to FALSE.")
+    relevanceTest <- FALSE
+  }
+
   if (!is.null(hrMin))
     hrMin <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrMin, "alternative"=alternative, "esMinName"="hrMin")
 
   if (!is.null(parameter))
     parameter <- checkAndReturnsEsMinParameterSide("paramToCheck"=parameter, "alternative"=alternative, "esMinName"="thetaS")
 
+  if (!is.null(hrTrue))
+    hrTrue <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrTrue, "alternative"=alternative, "esMinName"="hrMin")
+
+  if (is.null(hrTrue))
+    hrTrue <- hrMin
+
   thetaS <- if (is.null(parameter)) hrMin else parameter
-  note <- NULL
 
-  nEventsBatch <- nEventsTwoSe <- NULL
-  nMean <- nMeanTwoSe <- NULL
-
-  logImpliedTarget <- logImpliedTargetTwoSe <- NULL
-  betaTwoSe <- NULL
-
-  bootObjNEvents <- bootObjN1Mean <- bootObjBeta <- bootObjLogImpliedTarget <- NULL
+  power <- matchPowerWith("power"=power, "beta"=beta)
 
   if (!exact) {
+    # Gaussian approximation ----
+    #
     if (!is.null(hrMin)) {
       logHazardRatio <- if (alternative=="twoSided") abs(log(hrMin)) else log(hrMin)
       meanDiffMin <- logHazardRatio*sqrt(ratio)/(1+ratio)
@@ -550,170 +681,197 @@ designSaviLogrank <- function(
     # Note(Alexander): I scaled meanDiffMin so I can get nPlan correct.
     # I'll scale back below
     #
-    saviZObj <- designSaviZ("meanDiffMin"=meanDiffMin , "beta"=beta,
-                            "alpha"=alpha, "nPlan"=nEvents,
-                            "alternative"=alternative, "eType"=eType,
-                            "sigma"=1, "testType"="oneSample")
-
-    nEvents <- saviZObj[["nPlan"]]
-    saviZObj[["nPlan"]] <- NULL
-    saviZObj[["nEvents"]] <- nEvents
-
-    nEventsBatch <- saviZObj[["nPlanBatch"]]
-    saviZObj[["nPlanBatch"]] <- NULL
-    saviZObj[["nEventsBatch"]] <- nEventsBatch
-
-    nEventsTwoSe <- saviZObj[["nPlanTwoSe"]]
-    saviZObj[["nPlanTwoSe"]] <- NULL
-    saviZObj[["nEventsTwoSe"]] <- nEventsTwoSe
-
-    saviZObj[["testName"]] <- "Logrank"
-
-    if (!is.null(nEventsBatch)) {
-      note <- paste0("If it is only possible to look at the data once, ",
-                     "then nEvents = ", nEventsBatch, ".")
+    if (!is.null(hrTrue)) {
+      logHazardRatioTrue <- if (alternative=="twoSided") abs(log(hrTrue)) else log(hrTrue)
+      meanDiffTrue <- logHazardRatioTrue*sqrt(ratio)/(1+ratio)
+    } else {
+      meanDiffTrue <- NULL
     }
 
-    saviZObj[["note"]] <- note
+    result <- designSaviZ("meanDiffMin"=meanDiffMin , "power"=power,
+                          "alpha"=alpha, "nPlan"=nEvents,
+                          "alternative"=alternative,
+                          "meanDiffTrue"=meanDiffTrue,
+                          "sigma"=1, "testType"="oneSample",
+                          "pb"=pb, "seed"=seed, "nSim"=nSim, "nBoot"=nBoot,
+                          "wantSamplePaths"=wantSamplePaths)
 
-    if (!is.null(nEvents))
-      names(saviZObj[["nEvents"]]) <- "nEvents"
+    # Note: As for the other savi designs the planned sample size is nPlan,
+    # which for the logrank test is the planned number of events
+    #
+    nEventsBatch <- result[["nPlanBatch"]]
 
-    saviZObj[["parameter"]] <- if (!is.null(parameter)) {
+    for (item in c("nPlan", "nPlanBatch")) {
+      if (!is.null(result[[item]]))
+        names(result[[item]]) <- sub("^n1?Plan", "nEvents", item)
+    }
+
+    if (!is.null(result[["nMean"]]))
+      names(result[["nMean"]]) <- "nEventsMean"
+
+    # Note: Further notes, such as on the power, are kept
+    if (!is.null(nEventsBatch)) {
+      result[["note"]] <- c(paste0("If it is only possible to look at the data once, ",
+                                   "then nEvents = ", nEventsBatch[1], "."),
+                            result[["note"]][-1])
+    }
+
+    result[["parameter"]] <- if (!is.null(parameter)) {
       parameter
     } else if (!is.null(hrMin)) {
       thetaS
     } else {
-      exp(saviZObj[["parameter"]])
+      exp(result[["parameter"]])
     }
 
-    names(saviZObj[["parameter"]]) <- "thetaS"
+    names(result[["parameter"]]) <- "thetaS"
 
     if (!is.null(hrMin))
       names(hrMin) <- "hazard ratio"
 
-    saviZObj[["esMin"]] <- hrMin
+    result[["esMin"]] <- hrMin
+    result[["esTrue"]] <- hrTrue
 
-    saviZObj[["testType"]] <- "gLogrank"
-    saviZObj[["paired"]] <- NULL
-    saviZObj[["call"]] <- sys.call()
+    result[["testType"]] <- "gLogrank"
+    result[["testName"]] <- "Logrank"
+    result[["paired"]] <- NULL
+    result[["call"]] <- sys.call()
 
     if (!is.null(h0))
       names(h0) <- "theta"
 
-    saviZObj[["h0"]] <- h0
-    result <- saviZObj
+    result[["h0"]] <- h0
     result[["ratio"]] <- ratio
     result[["exact"]] <- exact
 
-    return(result)
-  } else {
-    designScenario <- NULL
-
-    ratio <- m1/m0
-
-    if (!is.null(hrMin) && !is.null(beta) && is.null(nEvents)) {
-      designScenario <- "1a"
-
-      tempResult <- computeLogrankNEvents("hrMin"=hrMin, "beta"=beta, "m0"=m0, "m1"=m1, "alpha"=alpha,
-                                          "alternative"=alternative, "nSim"=nSim, "nBoot"=nBoot,
-                                          "groupSizePerTimeFunction"=groupSizePerTimeFunction,
-                                          "parameter"=parameter, "pb"=pb)
-      nEvents <- tempResult[["nEvents"]]
-
-      bootObjNEvents <- tempResult[["bootObjNEvents"]]
-      nEventsTwoSe <- 2*bootObjNEvents[["bootSe"]]
-
-      nMean <- tempResult[["n1Mean"]]
-      names(nMean) <- "nMean"
-      bootObjN1Mean <- tempResult[["bootObjN1Mean"]]
-      nMeanTwoSe <- 2*bootObjN1Mean[["bootSe"]]
-
-      nEventsBatch <- bootObjNEvents[["nEventsBatch"]]
-
-      if (!is.null(nEventsBatch) && is.finite(nEventsBatch)) {
-        note <- paste0("If it is only possible to look at the data once, ",
-                       "then nEvents = ", nEventsBatch, ".")
-      }
-
-    } else if (!is.null(hrMin) && is.null(beta) && is.null(nEvents)) {
-      designScenario <- "1b"
-    } else if (is.null(hrMin) && is.null(beta) && !is.null(nEvents)) {
-      designScenario <- "1c"
-
-      # TODO(Alexander):
-      # - For the case with only nEvents,
-      # - How to do GROW? Or forget about it.
-      #
-      #       Do we have a PILOT version for this?
-
-      warning("Designs without minimal clinically relevant hazard ratios not yet implemented")
-    } else if (!is.null(hrMin) && is.null(beta) && !is.null(nEvents)) {
-      designScenario <- "2"
-
-      tempResult <- computeLogrankBetaFrom(
-        "hrMin"=hrMin, "nEvents"=nEvents, "m0"=m0, "m1"=m1, "alpha"=alpha,
-        "alternative"=alternative, "nSim"=nSim, "nBoot"=nBoot,
-        "groupSizePerTimeFunction"=groupSizePerTimeFunction,
-        "parameter"=thetaS, "pb"=pb)
-
-      beta <- tempResult[["beta"]]
-      bootObjBeta <- tempResult[["bootObjBeta"]]
-      betaTwoSe <- 2*bootObjBeta[["bootSe"]]
-
-      logImpliedTarget <- tempResult[["logImpliedTarget"]]
-      bootObjLogImpliedTarget <- tempResult[["bootObjLogImpliedTarget"]]
-      logImpliedTargetTwoSe <- 2*bootObjLogImpliedTarget[["bootSe"]]
-    } else if (is.null(hrMin) && !is.null(beta) && !is.null(nEvents)) {
-      designScenario <- "3"
-      designScenario <- NULL
-
-      # TODO(Alexander): Normal approximation. Flag normal approximation
-      warning("Designs without minimal clinically relevant hazard ratios not yet implemented")
-    }
-
-    if (is.null(designScenario)) {
-      stop("Can't design: Please provide this function with either: \n",
-           "(1.a) non-null hrMin, non-null power and NULL nEvents, or \n",
-           "(1.b) non-null hrMin, NULL power, and NULL nEvents, or \n",
-           # "(1.c) NULL hrMin, NULL power, non-null nEvents, or \n",
-           "(2) non-null hrMin, NULL power and non-null nEvents.")
-      # "(3) NULL hrMin, non-null power, and non-null nEvents.")
-    }
-
-    if (is.na(hrMin))
-      hrMin <- NULL
-
-    if (!is.null(nEvents))
-      names(nEvents) <- "nEvents"
-
-    if (!is.null(nEventsBatch))
-      names(nEventsBatch) <- "nEventsBatch"
-
-    if (!is.null(hrMin))
-      names(hrMin) <- "hazard ratio"
-
-    if (!is.null(thetaS))
-      names(thetaS) <- "thetaS"
-
-    if (!is.null(h0))
-      names(h0) <- "theta"
-
-    result <- list("parameter"=thetaS, "esMin"=hrMin, "alpha"=alpha, "alternative"=alternative,
-                   "h0"=h0, "testType"="eLogrank", "exact"=exact, "testName"="Logrank",
-                   "ratio"=m1/m0, "pilot"=FALSE,
-                   "nPlan"=nEvents, "nPlanTwoSe"=nEventsTwoSe, "nPlanBatch"=nEventsBatch,
-                   "nMean"=nMean, "nMeanTwoSe"=nMeanTwoSe,
-                   "beta"=beta, "betaTwoSe"=betaTwoSe,
-                   "logImpliedTarget"=logImpliedTarget, "logImpliedTargetTwoSe"=logImpliedTargetTwoSe,
-                   "bootObjNPlan"=bootObjNEvents, "bootObjBeta"=bootObjBeta,
-                   "bootObjLogImpliedTarget"=bootObjLogImpliedTarget, "bootObjN1Mean"=bootObjN1Mean,
-                   "call"=sys.call(), "timeStamp"=Sys.time(), "note"=note)
-
     class(result) <- "saviDesign"
-
     return(result)
   }
+
+  # Exact ----
+  #
+  result <- constructSaviDesignObj("Logrank")
+
+  if (missing(m1) && !missing(ratio))
+    m1 <- ceil(ratio*m0)
+
+  ratio <- m1/m0
+
+  designScenario <- NULL
+  tempResult <- list()
+
+  if (!is.null(hrMin) && !is.null(power) && is.null(nEvents) && wantSampling) {
+    designScenario <- "1a"
+
+    samplingResult <- computeLogrankNEvents(
+      "hrMin"=hrMin, "power"=power, "hrTrue"=hrTrue, "m0"=m0, "m1"=m1,
+      "alpha"=alpha, "alternative"=alternative, "nSim"=nSim, "nBoot"=nBoot,
+      "groupSizePerTimeFunction"=groupSizePerTimeFunction,
+      "parameter"=parameter, "pb"=pb, "seed"=seed,
+      "wantSamplePaths"=wantSamplePaths, "wantSimData"=wantSimData)
+
+    tempResult <- designSavi1aHelper(
+      "samplingResult"=samplingResult, "esMin"=hrMin, "power"=power,
+      "beta"=NULL, "ratio"=1, "testType"="oneSample")
+
+    names(tempResult[["nPlan"]]) <- "nEvents"
+    names(tempResult[["nMean"]]) <- "nEventsMean"
+
+    nEventsBatch <- tempResult[["nPlanBatch"]]
+
+    if (!is.null(nEventsBatch))
+      names(tempResult[["nPlanBatch"]]) <- "nEventsBatch"
+
+    # Note: The batch number of events is based on the Gaussian
+    # approximation of Schoenfeld (1981)
+    #
+    # Further notes, such as on the power, are kept
+    furtherNotes <- tempResult[["note"]][-1]
+
+    batchNote <- if (isTRUE(samplingResult[["batchApprox"]])) {
+      paste0("If it is only possible to look at the data once, ",
+             "then nEvents = ", nEventsBatch, " (Gaussian approximation).")
+    } else {
+      NULL
+    }
+
+    tempResult[["note"]] <- c(batchNote, furtherNotes)
+
+    if (length(tempResult[["note"]])==0)
+      tempResult["note"] <- list(NULL)
+  } else if (!is.null(hrMin) && is.null(nEvents)) {
+    designScenario <- "1b"
+
+    tempResult <- list("parameter"=thetaS, "esMin"=hrMin)
+  } else if (is.null(hrMin) && is.null(power) && !is.null(nEvents)) {
+    # TODO(Alexander):
+    # - For the case with only nEvents,
+    # - How to do GROW? Or forget about it.
+    #
+    #       Do we have a PILOT version for this?
+
+    warning("Designs without minimal clinically relevant hazard ratios not yet implemented")
+  } else if (!is.null(hrMin) && is.null(power) && !is.null(nEvents)) {
+    designScenario <- "2"
+
+    samplingResult <- computeLogrankBetaFrom(
+      "hrMin"=hrMin, "nEvents"=nEvents, "hrTrue"=hrTrue, "m0"=m0, "m1"=m1,
+      "alpha"=alpha, "alternative"=alternative, "nSim"=nSim, "nBoot"=nBoot,
+      "groupSizePerTimeFunction"=groupSizePerTimeFunction,
+      "parameter"=parameter, "pb"=pb, "seed"=seed,
+      "wantSamplePaths"=wantSamplePaths, "wantSimData"=wantSimData)
+
+    tempResult <- designSavi2Helper(
+      "samplingResult"=samplingResult, "esMin"=hrMin, "nPlan"=nEvents,
+      "ratio"=ratio, "testType"="oneSample")
+
+    names(tempResult[["nPlan"]]) <- "nEvents"
+
+    # Note: As for the other savi designs the power is reported
+    tempResult[["beta"]] <- tempResult[["betaTwoSe"]] <- tempResult[["bootObjBeta"]] <- NULL
+  } else if (is.null(hrMin) && !is.null(power) && !is.null(nEvents)) {
+    # TODO(Alexander): Normal approximation. Flag normal approximation
+    warning("Designs without minimal clinically relevant hazard ratios not yet implemented")
+  }
+
+  if (is.null(designScenario)) {
+    stop("Can't design: Please provide this function with either: \n",
+         "(1.a) non-null hrMin, non-null power and NULL nEvents, or \n",
+         "(1.b) non-null hrMin, NULL power, and NULL nEvents, or \n",
+         "(2) non-null hrMin, NULL power and non-null nEvents.")
+  }
+
+  # Fill and name ----
+  #
+  result <- utils::modifyList(result, tempResult)
+
+  if (!is.null(thetaS))
+    names(thetaS) <- "thetaS"
+
+  names(hrMin) <- "hazard ratio"
+
+  if (!is.null(h0))
+    names(h0) <- "theta"
+
+  result[["parameter"]] <- thetaS
+  result[["esMin"]] <- hrMin
+  result[["esTrue"]] <- unname(hrTrue)
+  result[["alpha"]] <- alpha
+  result[["alternative"]] <- alternative
+  result[["h0"]] <- h0
+  result[["testType"]] <- "eLogrank"
+  result[["testName"]] <- "Logrank"
+  result[["exact"]] <- exact
+  result[["ratio"]] <- ratio
+  result[["pilot"]] <- FALSE
+  result[["designScenario"]] <- designScenario
+  result[["relevanceTest"]] <- relevanceTest
+  result[["call"]] <- sys.call()
+
+  result <- Filter(Negate(is.null), result)
+  class(result) <- "saviDesign"
+
+  return(result)
 }
 
 
@@ -1260,15 +1418,23 @@ generateSurvData <- function(nP, nT, alpha=1, lambdaP, lambdaT, seed=NULL, nDigi
 #' @inheritParams designSaviLogrank
 #'
 #' @param hrTrue numeric that defines the data generating hazard ratio with which data are sampled.
+#' @param seed integer, seed number. Default \code{NULL} does not set a seed.
+#' @param wantSimData logical. If \code{TRUE}, and nMax is finite, then output the simulated data. Each simulated
+#' trial is then continued until nMax.
 #' @param nMax An integer. Once nEvents hits nMax the experiment terminates, if it didn't stop due to threshold
 #' crossing crossing already. Default set to Inf.
 #'
 #' @author Muriel Felipe Perez-Ortiz and Alexander Ly
 #'
 #'
-#' @return a list with stoppingTimes and breakVector. Entries of breakVector are 0, 1. A 1 represents stopping
-#' due to exceeding nMax, and 0 due to 1/alpha threshold crossing, or running out of participants, which implies
-#' that the corresponding stopping time is Inf.
+#' @return a list, as that of \code{\link{sampleStoppingTimesSaviT}()}, with amongst other items stoppingTimes,
+#' breakVector, eValuesStopped, and, if nMax is finite and they are asked for, samplePaths, eValuesAtNMax and
+#' simData. Entries of breakVector are 0, 1. A 0 represents stopping due to 1/alpha threshold crossing, and a 1
+#' that the threshold was not crossed, either because nMax was reached, or because one of the groups ran out
+#' of participants. In the latter two cases the stopping time is nMax (Inf if nMax is infinite). The columns of
+#' samplePaths are the number of events, and after threshold crossing a path is kept constant. simData is a list
+#' with matrices obs1 and obsTotal, the number of events in the treatment group and in total at each event time
+#' of each simulated trial.
 #'
 #' @references
 #'   `r addCite(grunwald2024safe)`
@@ -1284,23 +1450,14 @@ sampleLogrankStoppingTimes <- function(
     seed=NULL, power=NULL, beta=NULL,
     relevanceTest=FALSE, relevanceSize=NULL,
     wantEValuesAtNMax=FALSE,
-    wantSamplePaths=TRUE, wantSimData=TRUE,
+    wantSamplePaths=TRUE, wantSimData=FALSE,
     parameter=NULL, nMax=Inf, pb=TRUE, hrMin=NULL, ...) {
 
-  stopifnot(is.null(parameter) || parameter > 0, alpha > 0, alpha <= 1)
+  stopifnot(is.null(parameter) || parameter > 0, alpha > 0, alpha <= 1,
+            hrTrue > 0)
 
-  if (relevanceTest) {
-    relevanceSize <- matchRelevanceParameterWith(
-      "relevanceSize"=relevanceSize, "esMin"=parameter,
-      "esTrue"=hrTrue
-    )
-
-    alphaRelevance <- matchAlphaRelevanceWith(
-      "alphaRelevance"=alphaRelevance, "alpha"=alpha, "beta"=1-power
-    )
-
-    stopifnot(alphaRelevance > 0, alphaRelevance < 1)
-  }
+  if (isTRUE(relevanceTest))
+    warning("The relevance test is not yet implemented for the logrank test.")
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1312,76 +1469,150 @@ sampleLogrankStoppingTimes <- function(
 
   alternative <- match.arg(alternative)
 
+  if (is.null(wantEValuesAtNMax))
+    wantEValuesAtNMax <- FALSE
+
+  # Note: Sample paths and simulated data can only be stored if there is a
+  # maximum number of events
+  #
+  finiteNMax <- is.finite(nMax)
+
+  if (!finiteNMax) {
+    wantSamplePaths <- FALSE
+    wantSimData <- FALSE
+    wantEValuesAtNMax <- FALSE
+  } else {
+    nMax <- as.integer(ceil(nMax))
+  }
+
   result <- constructSampleStoppingTimesList(
-    "nSim"=nSim, "nMax"=nMax,
+    "nSim"=nSim, "nMax"=if (finiteNMax) nMax else 1L,
     "wantEValuesAtNMax"=wantEValuesAtNMax,
     "wantSamplePaths"=wantSamplePaths)
 
-  relevanceTestSim <- NULL
-
-  if (relevanceTest) {
-    relevanceParameter <- matchRelevanceParameterWith(
-      "relevanceSize"=relevanceSize,
-      "esMin"=hrMin, "esTrue"=hrTrue)
-
-    relevanceTestSim <-
-      list("eValuesStopped"=Matrix::sparseVector(x=0, i=1, length=nSim),
-           "samplePaths"=result[["samplePaths"]],
-           "stoppingTimes"=Matrix::sparseVector(x=0, i=1, length=nSim),
-           "parameter"=relevanceParameter, "alpha"=alphaRelevance)
-  }
-
+  # Note: The parameter of the exact test is at most one, the direction is
+  # set by the alternative
+  #
   parameter <- matchEParameterWith(
     "parameter"=parameter, "analysisType"="logRank",
-    "esMin"=hrTrue, "alternative"=alternative
+    "esMin"=if (is.null(hrMin)) hrTrue else hrMin,
+    "alternative"=alternative
   )
 
-  ## Object that will be returned. A sample of stopping times
-  stoppingTimes <- breakVector <- integer(nSim)
+  if (parameter > 1)
+    parameter <- 1/parameter
+
+  parameter <- unname(parameter)
+
+  stoppingTimes <- numeric(nSim)
+  breakVector <- integer(nSim)
   eValuesStopped <- numeric(nSim)
+  eValuesAtNMax <- if (wantEValuesAtNMax) numeric(nSim) else NULL
+  samplePaths <- result[["samplePaths"]]
+
+  # Note: The simulated data consist of the number of events in the treatment
+  # group (obs1) and the total number of events (obsTotal) at each event time
+  #
+  simData <- NULL
+
+  if (wantSimData)
+    simData <- list("obs1"=matrix(NA_integer_, nrow=nSim, ncol=nMax),
+                    "obsTotal"=matrix(NA_integer_, nrow=nSim, ncol=nMax),
+                    "m0"=m0, "m1"=m1)
+
+  # Note: After the threshold is crossed the simulation of a trial only
+  # continues if the full path is needed
+  #
+  needFullPath <- wantEValuesAtNMax || wantSimData
+
+  if (!is.null(seed))
+    set.seed(seed)
 
   if (pb)
-    pbSavi <- utils::txtProgressBar(style=3, title="Safe test threshold crossing")
+    pbSavi <- utils::txtProgressBar(style=3, title="Savi test threshold crossing")
 
   ## Cycle through simulations
   #
-  for (sim in seq_along(stoppingTimes)) {
+  for (sim in seq_len(nSim)) {
     ## Reset number of individuals in each group
     y0 <- m0
     y1 <- m1
 
-    nEvents <- 0
+    nEvents <- 0L
+    step <- 0L
 
     logEValueGreater <- 0
     logEValueLess <- 0
+    evidenceNow <- 1
+
+    stopped <- FALSE
 
     ## Make events happen in each simulation
-    for (group in 1:(y0 + y1)) { ## End point
-      groupSize <- min(groupSizePerTimeFunction(),
-                       y1 + y0) ## cannot sample more subjects than there are
+    repeat {
+      ## cannot sample more subjects than there are
+      groupSize <- min(groupSizePerTimeFunction(), y1 + y0)
 
-      # TODO(Alexander): Here compare hrTrue to hrMin
-      #     Check sampleStoppingTimesSaviZ first argument is true data generating
-      obs1 <- rLogrank(n=1, y0=y0, y1=y1, obsTotal=groupSize,
-                       theta=hrTrue)
+      if (finiteNMax)
+        groupSize <- min(groupSize, nMax - nEvents)
+
+      if (groupSize == 1) {
+        # Note: With one event the noncentral hypergeometric is a Bernoulli
+        pTrue <- hrTrue*y1/(hrTrue*y1 + y0)
+        obs1 <- as.integer(stats::runif(1) < pTrue)
+      } else {
+        obs1 <- rLogrank(n=1, y0=y0, y1=y1, obsTotal=groupSize,
+                         theta=hrTrue)
+      }
 
       obs0 <- groupSize - obs1
 
       ## If we run out of subjects, we never stopped
       if (y1 - obs1 <= 0 || y0 - obs0 <= 0) {
-        stoppingTimes[sim] <- Inf
+        if (!stopped) {
+          stoppingTimes[sim] <- if (finiteNMax) nMax else Inf
+          eValuesStopped[sim] <- evidenceNow
+          breakVector[sim] <- 1L
+        }
+
+        if (wantSamplePaths && !stopped && nEvents < nMax)
+          samplePaths[sim, (nEvents+1L):nMax] <- evidenceNow
+
+        if (wantEValuesAtNMax)
+          eValuesAtNMax[sim] <- evidenceNow
+
         break()
       }
 
-      tempResults <- logrankSingleEExact(obs0, obs1, y0, y1, parameter)
+      if (groupSize == 1) {
+        pNull <- y1/(y1 + y0)
+        pLess <- parameter*y1/(parameter*y1 + y0)
+        pGreater <- y1/(y1 + parameter*y0)
 
-      logEValueGreater <- logEValueGreater + tempResults[["logEValueGreater"]]
-      logEValueLess <- logEValueLess + tempResults[["logEValueLess"]]
+        if (obs1 == 1L) {
+          logEValueLess <- logEValueLess + log(pLess) - log(pNull)
+          logEValueGreater <- logEValueGreater + log(pGreater) - log(pNull)
+        } else {
+          logEValueLess <- logEValueLess + log1p(-pLess) - log1p(-pNull)
+          logEValueGreater <- logEValueGreater + log1p(-pGreater) - log1p(-pNull)
+        }
+      } else {
+        tempResults <- logrankSingleEExact(obs0, obs1, y0, y1, parameter)
+
+        logEValueGreater <- logEValueGreater + tempResults[["logEValueGreater"]]
+        logEValueLess <- logEValueLess + tempResults[["logEValueLess"]]
+      }
 
       y0 <- y0 - obs0
       y1 <- y1 - obs1
-      nEvents <- nEvents + groupSize
 
+      nEventsBefore <- nEvents
+      nEvents <- nEvents + groupSize
+      step <- step + 1L
+
+      if (wantSimData) {
+        simData[["obs1"]][sim, step] <- obs1
+        simData[["obsTotal"]][sim, step] <- groupSize
+      }
 
       evidenceNow <- switch(alternative,
                             "less" = exp(logEValueLess),
@@ -1389,23 +1620,38 @@ sampleLogrankStoppingTimes <- function(
                             "twoSided" = 1/2*exp(logEValueGreater) +
                               1/2*exp(logEValueLess))
 
-      # Note(Alexander): If exceeds 1/alpha threshold then reject normally
-      #
-      # TODO(Alexander): Continue(?) e-values at end?
-      #
-      if (evidenceNow >= 1/alpha) {
-        eValuesStopped[sim] <- evidenceNow
-        stoppingTimes[sim] <- nEvents
-        break()
+      if (!stopped) {
+        # Note: The columns of the sample paths are the number of events
+        if (wantSamplePaths)
+          samplePaths[sim, (nEventsBefore+1L):nEvents] <- evidenceNow
+
+        # Note(Alexander): If exceeds 1/alpha threshold then reject normally
+        #
+        if (evidenceNow >= 1/alpha) {
+          eValuesStopped[sim] <- evidenceNow
+          stoppingTimes[sim] <- nEvents
+          stopped <- TRUE
+
+          if (wantSamplePaths && nEvents < nMax)
+            samplePaths[sim, nEvents:nMax] <- evidenceNow
+
+          if (!needFullPath)
+            break()
+        }
       }
 
       # Note(Alexander): If passed maximum number of events stop.
-      #   For power calculations if beyond nEvents, then set to Inf, doesn't matter for the quantile
       #
       if (nEvents >= nMax) {
-        eValuesStopped[sim] <- evidenceNow
-        stoppingTimes[sim] <- nEvents
-        breakVector[sim] <- 1
+        if (!stopped) {
+          eValuesStopped[sim] <- evidenceNow
+          stoppingTimes[sim] <- nEvents
+          breakVector[sim] <- 1L
+        }
+
+        if (wantEValuesAtNMax)
+          eValuesAtNMax[sim] <- evidenceNow
+
         break()
       }
     }
@@ -1414,10 +1660,31 @@ sampleLogrankStoppingTimes <- function(
       utils::setTxtProgressBar(pbSavi, value=sim/nSim, title="Trials")
   }
 
-  result <- list("stoppingTimes"=stoppingTimes, "breakVector"=breakVector,
-                 "eValuesStopped"=eValuesStopped)
+  if (pb)
+    close(pbSavi)
+
+  result[["stoppingTimes"]] <- stoppingTimes
+  breakIndex <- which(breakVector == 1L)
+  result[["breakVector"]] <- Matrix::sparseVector(
+    "x"=rep(1, length(breakIndex)), "i"=breakIndex, "length"=nSim)
+  result[["eValuesStopped"]] <- eValuesStopped
+  result[["eValuesAtNMax"]] <- eValuesAtNMax
+  result[["parameter"]] <- parameter
+  result[["ratio"]] <- m1/m0
+
+  if (finiteNMax)
+    result[["n1Vector"]] <- seq_len(nMax)
+
+  if (wantSamplePaths) {
+    samplePaths[is.na(samplePaths)] <- 0
+    result[["samplePaths"]] <- Matrix::Matrix(samplePaths, sparse=TRUE)
+  }
+
+  result[["simData"]] <- simData
+
   return(result)
 }
+
 
 #' Helper function: Computes the type II error under optional stopping based on the minimal clinically relevant hazard
 #' ratio and the maximum number of nEvents.
@@ -1446,7 +1713,7 @@ computeLogrankBetaFrom <- function(
     wantSamplePaths=TRUE,
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
-    relevanceTest=FALSE, ...) {
+    relevanceTest=FALSE, hrTrue=NULL, wantSimData=FALSE, ...) {
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1460,41 +1727,33 @@ computeLogrankBetaFrom <- function(
   testType <- match.arg(testType)
   eType <- match.arg(eType)
 
+  if (is.null(hrTrue))
+    hrTrue <- hrMin
+
   samplingResult <- sampleLogrankStoppingTimes(
-    "hrTrue"=hrMin, "alternative"=alternative, "alpha"=alpha,
+    "hrTrue"=hrTrue, "hrMin"=hrMin, "alternative"=alternative, "alpha"=alpha,
     "m0"=m0, "m1"=m1, "nSim"=nSim,
     "groupSizePerTimeFunction"=groupSizePerTimeFunction,
-    "nMax"=nEvents, "parameter"=parameter)
+    "nMax"=nEvents, "parameter"=parameter,
+    "wantEValuesAtNMax"=TRUE, "wantSamplePaths"=wantSamplePaths,
+    "wantSimData"=wantSimData, "pb"=pb, "seed"=seed)
 
-  # result <- computePowerBootstrapper("samplingResult"=samplingResult,
-  #                                    "parameter"=parameter, "nPlan"=nEvents,
-  #                                    "nBoot"=nBoot)
+  result <- computePowerBootstrapper(
+    "samplingResult"=samplingResult,
+    "parameter"=samplingResult[["parameter"]],
+    "nPlan"=nEvents, "nBoot"=nBoot)
+
+  # Note: Power is reported as for the other savi designs, beta is kept for
+  # backwards compatibility
   #
-  # return(result)
-
-
   times <- samplingResult[["stoppingTimes"]]
+  times[Matrix::which(samplingResult[["breakVector"]]!=0)] <- Inf
 
-  # Note(Alexander): Break vector is 1 whenever the sample path did not stop
-  breakVector <- samplingResult[["breakVector"]]
+  bootObjBeta <- computeBootObj("values"=times, "objType"="beta",
+                                "nPlan"=nEvents, "nBoot"=nBoot)
 
-  # Note(Alexander): Setting the stopping time to Inf for these paths doesn't matter for the quantile
-  times[as.logical(breakVector)] <- Inf
-
-  bootObjBeta <- computeBootObj("values"=times, "objType"="beta", "nPlan"=nEvents, "nBoot"=nBoot)
-
-  result <- list("beta" = bootObjBeta[["t0"]],
-                 "bootObjBeta" = bootObjBeta)
-
-  # TODO(Alexander): Batch version here
-  #
-  eValuesStopped <- samplingResult[["eValuesStopped"]]
-
-  bootObjLogImpliedTarget <- computeBootObj("values"=eValuesStopped, "objType"="logImpliedTarget",
-                                            "nBoot"=nBoot)
-
-  result[["logImpliedTarget"]] <- bootObjLogImpliedTarget[["t0"]]
-  result[["bootObjLogImpliedTarget"]] <- bootObjLogImpliedTarget
+  result[["beta"]] <- bootObjBeta[["t0"]]
+  result[["bootObjBeta"]] <- bootObjBeta
 
   return(result)
 }
@@ -1507,8 +1766,13 @@ computeLogrankBetaFrom <- function(
 #' @inheritParams designSaviLogrank
 #' @inheritParams sampleLogrankStoppingTimes
 #' @param digits number of significant digits to be used.
+#' @param nMax integer, the number of events at which a simulated trial is stopped if the threshold is not crossed.
+#' Default \code{NULL} takes the number of events needed if the data can only be analysed once, based on the
+#' Gaussian approximation (twice that number plus ten for hazard ratios below 0.3 or above 3.33, for which the
+#' approximation is poor).
 #'
-#' @return a list which contains at least nEvents and an adapted bootObject of class  \code{\link[boot]{boot}}.
+#' @return a list which contains at least nEvents (also as n1Plan), the mean number of events n1Mean, and adapted
+#' bootObjects of class \code{\link[boot]{boot}}, as \code{\link{computeNPlanSaviT}()}.
 #' @author Muriel Felipe Perez-Ortiz and Alexander Ly
 #'
 #' @references
@@ -1519,11 +1783,12 @@ computeLogrankBetaFrom <- function(
 #'
 #' @examples
 #' computeLogrankNEvents(0.7, 0.2, nSim=10)
-computeLogrankNEvents <- function(hrMin, beta, m0=50000, m1=50000, alpha=0.05,
+computeLogrankNEvents <- function(hrMin, beta=NULL, m0=50000, m1=50000, alpha=0.05,
                                   alternative = c("twoSided", "greater","less"),
                                   nSim=1e3L, nBoot=nSim, groupSizePerTimeFunction = returnOne,
-                                  nMax=1e3L, parameter=NULL, digits = getOption("digits"), pb=TRUE,
-                                  ...) {
+                                  nMax=NULL, parameter=NULL, digits = getOption("digits"), pb=TRUE,
+                                  power=NULL, hrTrue=NULL, seed=NULL,
+                                  wantSamplePaths=TRUE, wantSimData=FALSE) {
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1535,46 +1800,61 @@ computeLogrankNEvents <- function(hrMin, beta, m0=50000, m1=50000, alpha=0.05,
 
   alternative <- match.arg(alternative)
 
-  if (is.infinite(nMax)) {
-    if (hrMin >= 0.5 && hrMin <= 2) {
-      ratio <- m1/m0
+  power <- matchPowerWith("power"=power, "beta"=beta)
 
-      logHazardRatio <- if (alternative=="twoSided") abs(log(hrMin)) else log(hrMin)
-      meanDiffTrue <- logHazardRatio*sqrt(ratio)/(1+ratio)
+  if (is.null(power) || power <= 0 || power >= 1)
+    stop("Please provide a targeted power (or beta) in (0, 1)")
 
-      logThetaS <- if (!is.null(parameter)) log(parameter) else NULL
+  if (is.null(hrTrue))
+    hrTrue <- hrMin
 
-      tempResult <- computeNPlanBatchSaviZ("meanDiffTrue"=meanDiffTrue, "beta"=beta,
-                                           "alpha"=alpha, "alternative"=alternative,
-                                           "testType"="oneSample",
-                                           "ratio"=ratio, "parameter"=logThetaS)
-      nBatch <- tempResult[["nPlan"]]
-    } else {
-      nBatch <- nMax
-    }
+  batchApprox <- FALSE
+
+  # Note: As for the other savi designs the simulations run until the number
+  # of events needed if the data can only be analysed once. This number is
+  # computed with the Gaussian approximation of Schoenfeld (1981). For hazard
+  # ratios far from one the approximation is poor, and the simulations run
+  # longer.
+  #
+  if (is.null(nMax) || is.infinite(nMax)) {
+    ratio <- m1/m0
+
+    logHazardRatio <- if (alternative=="twoSided") abs(log(hrTrue)) else log(hrTrue)
+    meanDiffTrue <- logHazardRatio*sqrt(ratio)/(1+ratio)
+
+    tempResult <- computeNPlanBatchSaviZ(
+      "meanDiffTrue"=meanDiffTrue, "power"=power, "alpha"=alpha,
+      "alternative"=alternative, "testType"="oneSample")
+
+    nBatch <- unname(tempResult[["nPlan"]][1])
+
+    if (hrTrue >= 0.3 && hrTrue <= 1/0.3)
+      batchApprox <- TRUE
+    else
+      nBatch <- 2*nBatch + 10
   } else {
     nBatch <- nMax
   }
 
-  tempResult <- sampleLogrankStoppingTimes(
-    "hrTrue"=hrMin, "alternative"=alternative, "alpha"=alpha,
+  samplingResult <- sampleLogrankStoppingTimes(
+    "hrTrue"=hrTrue, "hrMin"=hrMin, "alternative"=alternative, "alpha"=alpha,
     "m0"=m0, "m1"=m1, "nSim"=nSim,
     "groupSizePerTimeFunction"=groupSizePerTimeFunction,
-    "nMax"=nBatch)
+    "nMax"=nBatch, "parameter"=parameter,
+    "wantSamplePaths"=wantSamplePaths, "wantSimData"=wantSimData,
+    "pb"=pb, "seed"=seed)
 
-  times <- tempResult[["stoppingTimes"]]
+  result <- computeNPlanBootstrapper(
+    "samplingResult"=samplingResult,
+    "parameter"=samplingResult[["parameter"]],
+    "power"=power, "nPlanBatch"=nBatch, "nBoot"=nBoot)
 
-  bootObjNEvents  <- computeBootObj("values"=times, "beta"=beta, "objType"="nPlan", "nBoot"=nBoot)
-
-  nEvents <- ceil(bootObjNEvents[["t0"]])
-
-  bootObjN1Mean <- computeBootObj("values"=times, "objType"="nMean", "nPlan"=nEvents, "nBoot"=nBoot)
-
-  n1Mean <- ceil(bootObjN1Mean[["t0"]])
-
-  result <- list("nEvents" = nEvents, "bootObjNEvents" = bootObjNEvents,
-                 "n1Mean"=n1Mean, "bootObjN1Mean"=bootObjN1Mean,
-                 "nEventsBatch"=nBatch)
+  # Note: Names specific to the logrank test, kept for backwards compatibility
+  #
+  result[["nEvents"]] <- result[["n1Plan"]]
+  result[["bootObjNEvents"]] <- result[["bootObjN1Plan"]]
+  result[["nEventsBatch"]] <- nBatch
+  result[["batchApprox"]] <- batchApprox
 
   return(result)
 }

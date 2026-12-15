@@ -175,7 +175,12 @@
 #' studies.
 #' @param ai,bi,ci,di vectors with the cells of the two-by-two tables.
 #' @param xi vector of counts of events out of \code{ni}.
-#' @param data optional data frame that contains the variables above.
+#' @param data optional data frame that contains the variables above. The
+#' columns can have any name: give each argument the column to use, either
+#' as a name, \code{yi=estimate}, or as a character string,
+#' \code{yi="estimate"}. The string form also works from within a function
+#' or a loop. An argument that is not given is taken from the column of
+#' data with the name of the argument, if there is one.
 #' @param slab optional vector of study labels.
 #' @param subset optional logical or numeric vector that selects studies.
 #' @param measure character, one of "GEN", "ZCOR", "PR", "MD", "MN", "OR".
@@ -219,6 +224,19 @@
 #' @export
 #'
 #' @examples
+#' # The columns of the data can have any name
+#' studies <- data.frame(trial=c("a", "b", "c"),
+#'                       estimate=c(0.31, 0.12, 0.45),
+#'                       stdErr=c(0.15, 0.11, 0.21))
+#' designObjNames <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+#'
+#' saviMa(yi=estimate, sei=stdErr, slab=trial, data=studies,
+#'        designObj=designObjNames)
+#'
+#' # The same with character strings, which also works within a function
+#' saviMa(yi="estimate", sei="stdErr", slab="trial", data=studies,
+#'        designObj=designObjNames)
+#'
 #' data <- data.frame(
 #'   study = c("Study 1", "Study 2", "Study 3", "Study 4", "Study 5"),
 #'   yi = c(0.25, 0.42, 0.02, 0.24, 0.33),
@@ -336,7 +354,16 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
     if (is.null(mf[[name]]))
       return(if (is.data.frame(data)) data[[name]])
 
-    eval(mf[[name]], data, callerEnv)
+    value <- eval(mf[[name]], data, callerEnv)
+
+    # Note: A single character string that is the name of a column of data
+    # refers to that column. This allows for calls from within functions
+    #
+    if (is.character(value) && length(value)==1 && is.data.frame(data) &&
+        value %in% names(data) && !(name=="slab" && nrow(data)==1))
+      value <- data[[value]]
+
+    value
   }
 
   varNames <- c("yi", "vi", "sei", "ri", "n1i", "n2i", "ni", "m1i", "m2i",
@@ -1552,20 +1579,36 @@ NULL
 
 #' Plot Method for Savi Meta-Analyses Based on Summary Statistics
 #'
-#' Plots the meta e-value, and if a relevance test was run the meta
-#' e-relevance value, against the cumulative sample size, in the style of
-#' \code{plot.saviTest}, for the method with which \code{saviMa} was run.
-#' The meta values are step functions: they start at
-#' one, stay constant while a study collects its data, and jump when the
-#' study reports. The width of each plateau is thus the sample size of the
-#' study that reports at its end. The e-values of the single studies are
-#' shown as points at the place where they report.
+#' Plots the meta e-value against the cumulative sample size, for the method
+#' with which \code{saviMa} was run, in the style of
+#' \code{\link{plot.saviIpdMa}()}. If a relevance test was run, then by
+#' default the meta e-relevance value is shown in a second panel below the
+#' first. The meta values are step functions: they start at one, stay
+#' constant while a study collects its data, and jump when the study reports.
+#' The width of each plateau is thus the sample size of the study that
+#' reports at its end. The e-values of the single studies are shown as
+#' squares at the place where they report. This function also plots the
+#' result of \code{\link{saviNma}()}.
 #'
-#' The horizontal lines in the colours of the paths are the thresholds
-#' 1/alphaMeta and alphaRelevanceMeta. If one of the two meta paths reaches
-#' its threshold and the other never does, the one that does not is drawn
-#' dashed and thinner. If neither or both reach their threshold, both are
-#' drawn in full.
+#' The solid horizontal line is the threshold of the meta-analysis,
+#' 1/alphaMeta for the e-value and alphaRelevanceMeta for the e-relevance
+#' value. The dotted line is the threshold of a single study, 1/alpha and
+#' alphaRelevance, which is only shown if it differs from that of the
+#' meta-analysis.
+#'
+#' The colour shows the outcome, not which quantity it is. A meta path, or
+#' the square of a study, that does not reach its threshold is green. An
+#' e-value that reaches its threshold is blue, and an e-relevance value that
+#' falls to its threshold is yellow. The first time the meta path reaches its
+#' threshold is marked with a larger square. Only an e-value that is large,
+#' and an e-relevance value that is small lead to a conclusion. Hence, a
+#' large e-relevance value, and a small e-value are not emphasised, and their
+#' panels have no threshold on that side. The shaded region is the region in
+#' which the meta-analysis leads to a conclusion.
+#'
+#' The plot is drawn by the code that also draws
+#' \code{\link{plot.saviIpdMa}()}, and its look is set by
+#' \code{\link{saviMetaPlotStyle}()}.
 #'
 #' The studies are plotted in the order in which they were given. The order
 #' affects the path, but not where it ends.
@@ -1574,14 +1617,33 @@ NULL
 #' effective sample sizes \code{sigma^2/vi} are used as widths instead.
 #'
 #' @param x an object of class "saviMa".
-#' @param type "both" (default), "eValue" or "eRelevance".
-#' @param main,xlab,ylab,xlim,ylim the usual plot arguments.
+#' @param type "both" (default), "eValue" or "eRelevance". With a relevance
+#' test "both" yields two panels.
+#' @param main,xlab,ylab,xlim the usual plot arguments.
+#' @param ylim vector of length 2 specifying the range of the vertical axis.
+#' For the evidence it is in terms of the e-values, and with two panels it is
+#' used for both.
+#' @param log a character string as in \code{\link[graphics]{plot.default}()}:
+#' "y" (default) if the vertical axis is to be logarithmic, "x" if the
+#' horizontal axis is to be logarithmic, "xy" or "yx" if both are, and "" if
+#' neither is. Not used for the confidence sequence.
 #' @param lwd,cex,pch line width, text size, and point symbol of the studies.
-#' @param overColour,overColourBorder,underColour,underColourBorder colours
-#' of the study and meta e-values, and of the study and meta e-relevance
-#' values.
+#' @param overColour,overColourBorder,underColour,underColourBorder,continueColour,continueColourBorder
+#' colours, see \code{\link{saviMetaPlotStyle}()}. Default \code{NULL} takes
+#' them from the style.
+#' @param style a list obtained from \code{\link{saviMetaPlotStyle}()}.
+#' Default \code{NULL} uses \code{getOption("safestats.metaPlotStyle")}, and
+#' if that is not set the default style.
 #' @param wantStudies logical, if \code{TRUE} the study values are shown as
 #' points.
+#' @param wantStudyThresholds logical, if \code{TRUE} (default) then the
+#' threshold of a single study is shown as a dotted line, if it differs from
+#' that of the meta-analysis.
+#' @param wantRegions logical, if \code{TRUE} (default) then the region in
+#' which the meta-analysis leads to a conclusion is shaded.
+#' @param wantLegend logical, if \code{TRUE} (default) then the meta e-value
+#' (meta e-relevance value) and whether its threshold was reached at any time
+#' are shown above each panel.
 #' @param wantConfSeqPlot logical, if \code{TRUE} the confidence sequence is
 #' plotted instead of the evidence, as in \code{plot.saviTest}: after each
 #' study the interval of effects that the meta e-value of the studies so far
@@ -1591,9 +1653,8 @@ NULL
 #' sequence plot.
 #' @param wantStudyLabels logical, if \code{TRUE} the studies are labelled
 #' at the top of the plot.
-#' @param legendAdj numeric of length two, the horizontal positions of the
-#' meta e-value and the meta e-relevance value below the plot.
-#' @param legendCexFactor numeric, size of that text relative to cex.
+#' @param legendAdj no longer used.
+#' @param legendCexFactor numeric, size of the legend relative to cex.
 #' @param ... further arguments passed to \code{plot}.
 #'
 #' @return No returned value, called for side effects.
@@ -1612,12 +1673,17 @@ NULL
 #' # The confidence sequence
 #' plot(res, wantConfSeqPlot=TRUE)
 plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
-                        main="", xlab=NULL, ylab="Evidence",
-                        xlim=NULL, ylim=NULL, lwd=2, cex=1.3, pch=15,
-                        overColour="#8FC6E3", overColourBorder="#1F78B4E6",
-                        underColour="#E7A72199", underColourBorder="#BD8E17FF",
+                        main="", xlab=NULL, ylab=NULL,
+                        xlim=NULL, ylim=NULL, log="y",
+                        lwd=2, cex=1.3, pch=15,
+                        overColour=NULL, overColourBorder=NULL,
+                        underColour=NULL, underColourBorder=NULL,
+                        continueColour=NULL, continueColourBorder=NULL,
+                        style=NULL,
                         wantStudies=TRUE, wantStudyLabels=TRUE,
-                        legendAdj=c(0.1, 0.9), legendCexFactor=0.85,
+                        wantStudyThresholds=TRUE, wantRegions=TRUE,
+                        wantLegend=TRUE,
+                        legendAdj=NULL, legendCexFactor=0.85,
                         wantConfSeqPlot=FALSE, h0Colour="darkgrey", ...) {
   type <- match.arg(type)
 
@@ -1625,11 +1691,17 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
   studies <- x[["studies"]]
   relevanceTest <- isTRUE(settings[["relevanceTest"]])
 
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
+
   if (isTRUE(wantConfSeqPlot)) {
-    plotSaviMaConfSeq(x, "main"=main, "xlab"=xlab,
-                      "ylab"=if (missing(ylab)) NULL else ylab,
+    plotSaviMaConfSeq(x, "main"=main, "xlab"=xlab, "ylab"=ylab,
                       "xlim"=xlim, "ylim"=ylim, "lwd"=lwd, "cex"=cex, "pch"=pch,
-                      "col"=overColour, "border"=overColourBorder,
+                      "col"=style[["overColour"]],
+                      "border"=style[["overColourBorder"]],
                       "h0Colour"=h0Colour, "wantStudies"=wantStudies,
                       "wantStudyLabels"=wantStudyLabels,
                       "legendCexFactor"=legendCexFactor, ...)
@@ -1641,136 +1713,83 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
     return(invisible(NULL))
   }
 
+  checkSaviMetaPlotLog(log)
+
   wantE <- type %in% c("both", "eValue")
-  wantRelevance <- relevanceTest && type %in% c("both", "eRelevance")
+  wantRelevance <- relevanceTest && type %in% c("both", "eRelevance") &&
+    !is.null(studies[["logMetaERelevance"]])
 
   k <- nrow(studies)
-  alphaMeta <- settings[["alphaMeta"]]
-  alphaRelevanceMeta <- settings[["alphaRelevanceMeta"]]
 
   ## Horizontal axis: cumulative sample size ----
   #
   widths <- studies[["nSamples"]]
 
-  if (anyNA(widths)) {
+  if (is.null(widths) || anyNA(widths)) {
     widths <- studies[["nEff"]]
 
     if (is.null(xlab))
       xlab <- "Effective sample size"
   }
 
-  if (is.null(xlab))
-    xlab <- "Number of participants"
-
   cumN <- cumsum(widths)
 
-  if (is.null(xlim))
-    xlim <- c(0, cumN[k])
-
-  ## Vertical axis: evidence on the log scale ----
-  #
-  logE <- log(studies[["eValue"]])
-  logERelevance <- log(studies[["eRelevance"]])
-
-  criticalValues <- c(if (wantRelevance) alphaRelevanceMeta, 1,
-                      if (wantE) 1/alphaMeta)
-
-  if (is.null(ylim)) {
-    allValues <- c(log(criticalValues),
-                   if (wantE) studies[["logMetaE"]],
-                   if (wantRelevance) studies[["logMetaERelevance"]],
-                   if (wantE && wantStudies) logE,
-                   if (wantRelevance && wantStudies) logERelevance)
-    allValues <- allValues[is.finite(allValues)]
-    ylim <- range(allValues)
-    ylim <- ylim + c(-1, 1)*0.06*diff(ylim)
-  }
-
-  oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
-  on.exit(graphics::par(oldPar))
-
   labels <- rownames(studies)
-  rotateLabels <- k > 6 || max(nchar(labels)) > 9
 
-  if (wantStudyLabels && rotateLabels) {
-    labelWidth <- max(graphics::strwidth(labels, units="inches", cex=0.75*cex))
-    someMai <- graphics::par("mai")
-    someMai[3] <- max(someMai[3], labelWidth+0.5)
-    graphics::par(mai=someMai)
+  topLabels <- if (isTRUE(wantStudyLabels)) {
+    list("at"=cumN, "labels"=labels,
+         "rotate"=k > 6 || max(nchar(labels)) > 9)
+  } else {
+    NULL
   }
 
-  graphics::plot(NULL, xlim=xlim, ylim=ylim, xlab="", ylab="", main="",
-                 yaxt="n", cex.axis=cex, ...)
-  graphics::axis(2, at=log(criticalValues),
-                 labels=format(criticalValues, digits=3, drop0trailing=TRUE),
-                 las=1, cex.axis=cex)
-  graphics::mtext(ylab, side=2, line=4, las=0, cex=cex, font=2)
-  graphics::mtext(xlab, side=1, line=2.5, cex=cex, font=2)
+  ## Panels ----
+  #
+  # A meta path stays where it is while a study collects its data, and jumps
+  # at the cumulative sample size at which the study reports. A study is a
+  # point at that place.
+  #
+  makePanel <- function(studyValues, logMetaValues, ...) {
+    units <- lapply(seq_len(k), function(i) {
+      list("name"=labels[i], "x"=cumN[i],
+           "y"=if (is.null(studyValues)) NA_real_ else
+             logEToPlotValue(log(studyValues[i])))
+    })
 
-  # Note: Light vertical lines mark where the studies report
-  graphics::abline(v=cumN, col="grey90")
-  graphics::abline(h=0, col="grey60", lty=3)
-
-  if (wantStudyLabels) {
-    graphics::axis(3, at=cumN, labels=labels, las=if (rotateLabels) 2 else 1,
-                   cex.axis=0.75*cex, tick=FALSE, line=-0.8)
+    list("metaX"=cumN, "metaY"=logEToPlotValue(logMetaValues),
+         "units"=units, "unitType"="points", "unitWord"="study", ...)
   }
 
-  if (nzchar(main))
-    graphics::title(main=main, cex.main=cex,
-                    line=if (wantStudyLabels) graphics::par("mar")[3]-1.5 else 1)
-
-  ## Paths ----
-  #
-  # A path stays where it is while a study collects its data, and jumps at
-  # the cumulative sample size at which the study reports.
-  #
-  drawPath <- function(someLogE, somePath, pathColour, pointColour, threshold,
-                       subdue) {
-    graphics::abline(h=threshold, col=pathColour, lty=1, lwd=1)
-
-    if (wantStudies)
-      graphics::points(cumN, someLogE, pch=pch, col=pointColour, cex=cex)
-
-    graphics::lines(c(0, cumN), c(0, somePath), type="s", col=pathColour,
-                    lwd=if (subdue) lwd else lwd+1, lty=if (subdue) 2 else 1)
-    graphics::points(cumN[k], somePath[k], pch=19, col=pathColour, cex=cex)
-  }
-
-  # Note: A meta path that never reaches its threshold is drawn dashed and
-  # thinner if the other one does reach its threshold. If neither does, or
-  # both do, both are drawn in full.
-  #
-  crossedE <- wantE &&
-    any(studies[["logMetaE"]] >= log(1/alphaMeta), na.rm=TRUE)
-  crossedRelevance <- wantRelevance &&
-    any(studies[["logMetaERelevance"]] <= log(alphaRelevanceMeta), na.rm=TRUE)
-
-  if (wantRelevance)
-    drawPath(logERelevance, studies[["logMetaERelevance"]], underColourBorder,
-             underColour, log(alphaRelevanceMeta),
-             subdue=crossedE && !crossedRelevance)
+  panels <- list()
 
   if (wantE)
-    drawPath(logE, studies[["logMetaE"]], overColourBorder, overColour,
-             log(1/alphaMeta), subdue=crossedRelevance && !crossedE)
-
-  ## Meta values below the plot ----
-  #
-  someFormat <- function(value) format(value, digits=4)
-
-  if (wantE)
-    graphics::mtext(paste0("Meta e-value: ", someFormat(exp(x[["logMetaE"]]))),
-                    col=overColourBorder, side=1, line=4,
-                    cex=cex*legendCexFactor,
-                    adj=if (wantRelevance) legendAdj[1] else 0.5)
+    panels[["eValue"]] <- makePanel(
+      studies[["eValue"]], studies[["logMetaE"]],
+      "metaThreshold"=1/settings[["alphaMeta"]],
+      "unitThreshold"=if (is.null(settings[["alpha"]])) NULL else
+        1/settings[["alpha"]],
+      "upper"=TRUE, "metaValue"=exp(x[["logMetaE"]]),
+      "ylab"="e-value", "metaName"="Meta e-value",
+      "thresholdName"="1/alphaMeta", "conclusionLabel"="reject the null")
 
   if (wantRelevance)
-    graphics::mtext(paste0("Meta e-relevance: ",
-                           someFormat(exp(x[["logMetaERelevance"]]))),
-                    col=underColourBorder, side=1, line=4,
-                    cex=cex*legendCexFactor,
-                    adj=if (wantE) legendAdj[2] else 0.5)
+    panels[["eRelevance"]] <- makePanel(
+      studies[["eRelevance"]], studies[["logMetaERelevance"]],
+      "metaThreshold"=settings[["alphaRelevanceMeta"]],
+      "unitThreshold"=settings[["alphaRelevance"]],
+      "upper"=FALSE, "metaValue"=exp(x[["logMetaERelevance"]]),
+      "ylab"="e-relevance", "metaName"="Meta e-relevance",
+      "thresholdName"="alphaRelevanceMeta", "conclusionLabel"="not relevant")
+
+  plotSaviMetaPanels(
+    panels, "xEnd"=cumN[k], "log"=log, "main"=main, "xlab"=xlab,
+    "ylab"=ylab, "xlim"=xlim, "ylim"=ylim, "lwd"=lwd, "cex"=cex, "pch"=pch,
+    "style"=style,
+    "unitDisplay"=if (isTRUE(wantStudies)) "lines" else "none",
+    "wantUnitThresholds"=wantStudyThresholds, "wantUnitLabels"=FALSE,
+    "wantRegions"=wantRegions, "wantLegend"=wantLegend,
+    "legendCexFactor"=legendCexFactor,
+    "verticalLines"=cumN, "topLabels"=topLabels, ...)
 
   invisible(NULL)
 }

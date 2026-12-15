@@ -145,7 +145,12 @@
 #' contrast-based format, where each row is a study.
 #' @param ni optional vector of sample sizes of the arms (or of the
 #' comparisons), only reported and used as widths in the plot.
-#' @param data optional data frame that contains the variables above.
+#' @param data optional data frame that contains the variables above. The
+#' columns can have any name: give each argument the column to use, either
+#' as a name, \code{yi=estimate}, or as a character string,
+#' \code{yi="estimate"}. The string form also works from within a function
+#' or a loop. An argument that is not given is taken from the column of
+#' data with the name of the argument, if there is one.
 #' @param designObj a design object made with \code{\link{designSaviAnova}}
 #' with \code{sigmaKnown=TRUE}.
 #' @param method "CE" (default) or "product". "FE" (fixed-effect) and "EE"
@@ -182,6 +187,19 @@
 #' @export
 #'
 #' @examples
+#' # The columns of the data can have any name, given as names or as
+#' # character strings
+#' arms <- data.frame(trial=c("s1", "s1", "s2", "s2", "s3", "s3"),
+#'                    drug=c("A", "B", "A", "C", "B", "C"),
+#'                    meanChange=c(0.1, 0.6, 0.0, 0.9, 0.5, 1.0),
+#'                    variance=rep(0.04, 6))
+#' designObjNames <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE)
+#'
+#' saviNma(yi=meanChange, vi=variance, treat=drug, study=trial, data=arms,
+#'         designObj=designObjNames)
+#' saviNma(yi="meanChange", vi="variance", treat="drug", study="trial",
+#'         data=arms, designObj=designObjNames)
+#'
 #' # Arm-based: four studies on three treatments, one with three arms
 #' dat <- data.frame(
 #'   study = c("S1", "S1", "S2", "S2", "S3", "S3", "S4", "S4", "S4"),
@@ -245,7 +263,16 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     if (is.null(mf[[name]]))
       return(if (is.data.frame(data)) data[[name]])
 
-    eval(mf[[name]], data, callerEnv)
+    value <- eval(mf[[name]], data, callerEnv)
+
+    # Note: A single character string that is the name of a column of data
+    # refers to that column. This allows for calls from within functions
+    #
+    if (is.character(value) && length(value)==1 && is.data.frame(data) &&
+        value %in% names(data) && nrow(data) > 1)
+      value <- data[[value]]
+
+    value
   }
 
   y <- getVar("yi")

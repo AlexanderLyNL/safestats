@@ -15,8 +15,9 @@ saviLogrankTest(
   survTime = NULL,
   group = NULL,
   pilot = FALSE,
-  exact = TRUE,
+  exact = NULL,
   computeZ = TRUE,
+  sequential = TRUE,
   ...
 )
 
@@ -52,8 +53,9 @@ samples is exactly as planned. The default null h0=1 is used, alpha=0.05, and al
 To change these default values, please use \code{\link{designSaviLogrank}}.}
 
 \item{exact}{a logical indicating whether the exact savi logrank test needs to be performed based on
-the hypergeometric likelihood. Default is \code{TRUE}, if \code{FALSE} then the savi z-test (for Gaussian data)
-applied to the logrank z-statistic is used instead.}
+the hypergeometric likelihood. If \code{FALSE} then the savi z-test (for Gaussian data)
+applied to the logrank z-statistic is used instead. Default \code{NULL} takes the type of the design object, thus,
+exact unless the design was made with \code{exact=FALSE}.}
 
 \item{computeZ}{logical. If \code{TRUE} computes the logrank z-statistic.
 Default is \code{TRUE}.}
@@ -68,21 +70,34 @@ Default is \code{TRUE}.}
 By default dataNull = 1 representing equality of the hazard ratio.}
 
 \item{sigma}{numeric > 0, scaling in the data.}
+
+\item{sequential}{a logical indicating whether the e-value (and for the Gaussian test also the confidence
+sequence) should be stored after each time at which at least one event occurred. Default \code{TRUE}. This is
+needed for \code{plot()}.}
 }
 \value{
-Returns an object of class 'saviTest'. An object of class 'saviTest' is a list containing at least the
-following components:
+Returns an object of class 'saviTest', as \code{\link{saviTTest}()}, which can be printed and plotted.
+An object of class 'saviTest' is a list containing at least the following components:
 
 \describe{
-\item{statistic}{the value of the summary, i.e., z-statistic or the e-value.}
-\item{nEvents}{The number of observed events.}
+\item{statistic}{the logrank z-statistic.}
+\item{n}{the number of observed events.}
 \item{eValue}{the e-value of the savi test.}
-\item{confSeq}{An anytime-valid confidence sequence.}
-\item{estimate}{To be implemented: An estimate of the hazard ratio.}
-\item{testType}{"logrank".}
+\item{confSeq}{an anytime-valid confidence sequence for the hazard ratio. Only for the Gaussian test, that is,
+\code{exact=FALSE}.}
+\item{estimate}{an estimate of the hazard ratio. Only for the Gaussian test.}
+\item{testType}{"eLogrank" for the exact test, "gLogrank" for the Gaussian test.}
 \item{dataName}{a character string giving the name(s) of the data.}
 \item{designObj}{an object of class "saviDesign" obtained from \code{\link{designSaviLogrank}}.}
-\item{sumStats}{a list containing.the time of events, the progression of the risk sets and events.}
+\item{sumStats}{a list containing the time of events, the progression of the risk sets and events.}
+\item{eValueVec}{if sequential, the e-values after each time with at least one event.}
+\item{n1Vec, nEventsVec}{if sequential, the cumulative number of events at those times. This is the
+horizontal axis of \code{plot()}.}
+\item{timeVec}{if sequential, the times with at least one event.}
+\item{zVec}{if sequential, the logrank z-statistic at those times.}
+\item{confSeqMatrix}{if sequential and Gaussian, the confidence sequence for the hazard ratio at those times.}
+\item{fpt}{if sequential, the index of the first time at which the e-value is at least 1/alpha, and
+\code{Inf} if this did not happen.}
 \item{call}{the expression with which this function is called.}
 }
 }
@@ -109,6 +124,20 @@ ovData$survTime <- survival::Surv(ovData$futime, ovData$fustat)
 saviLogrankTest(formula=survTime~ rx, data=ovData, designObj=designObj)
 
 saviLogrankTest(survTime=survTime, group=rx, data=ovData, designObj=designObj)
+
+# The e-value after each event, as for saviTTest()
+dat <- generateSurvData(nP=300, nT=300, lambdaP=0.0065, lambdaT=0.0065/2,
+                        seed=1)
+designObj <- designSaviLogrank(hrMin=1/2, alternative="less")
+result <- saviLogrankTest(survival::Surv(time, status) ~ group, data=dat,
+                          designObj=designObj)
+result
+plot(result)
+
+# The Gaussian test also yields a confidence sequence for the hazard ratio
+resultG <- saviLogrankTest(survival::Surv(time, status) ~ group, data=dat,
+                           designObj=designObj, exact=FALSE)
+plot(resultG, wantConfSeqPlot=TRUE)
 
 # Examples taken from coin::logrank_test
 ## Example data (Callaert, 2003, Tab. 1)

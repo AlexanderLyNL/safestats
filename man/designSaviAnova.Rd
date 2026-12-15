@@ -16,9 +16,10 @@ designSaviAnova(
 )
 }
 \arguments{
-\item{deltaMin}{either (1) a single number > 0, the root mean square of the
-standardised pairwise mean differences \eqn{(\mu_k - \mu_l)/\sigma} that we
-would like to detect, which requires K, or (2) a numeric vector of length
+\item{deltaMin}{either (1) a single number > 0, the minimal relevant
+standardised mean difference of one group with the other groups, see the
+section on a single number below, which requires K, or (2) a numeric
+vector of length
 K-1 with the standardised mean differences
 \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with the groups k=2, ..., K.}
 
@@ -49,7 +50,8 @@ the following components:
 \describe{
 \item{parameter}{the savi test defining parameter g.}
 \item{esMin}{the root mean square of the standardised pairwise mean
-differences implied by deltaMin.}
+differences implied by deltaMin. For a single number deltaMin this is
+\code{deltaMin*sqrt(2/K)}.}
 \item{deltaMinVec}{deltaMin if provided as a vector of length K-1.}
 \item{K}{the number of groups.}
 \item{alpha}{the tolerable type I error provided by the user.}

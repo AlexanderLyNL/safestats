@@ -509,3 +509,44 @@ test_that("GEN: smallest example of product versus common-effect", {
   expect_equal(metaE(c(2, 2), "CE"), exp(8/3)/sqrt(3))
   expect_equal(metaE(c(2, -2), "CE"), 1/sqrt(3))
 })
+
+test_that("plot.saviMa follows the style of plot.saviIpdMa", {
+  designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
+                           relevanceTest=TRUE)
+  res <- saviMa(yi=c(0.25, 0.42, 0.02, 0.24, 0.33),
+                vi=c(0.020, 0.030, 0.025, 0.015, 0.020),
+                n1i=c(100, 70, 80, 130, 100), n2i=c(100, 65, 80, 135, 100),
+                designObj=designObj, alphaMeta=0.01)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+
+  expect_null(plot(res))
+  expect_equal(graphics::par("mfrow"), c(1, 1))
+
+  for (someLog in c("", "x", "y", "xy"))
+    expect_null(plot(res, type="eValue", log=someLog))
+
+  expect_error(plot(res, log="z"), "log should be one of")
+
+  expect_null(plot(res, main="Some title", wantStudyLabels=FALSE))
+  expect_null(plot(res, wantStudyThresholds=FALSE, wantRegions=FALSE,
+                   wantLegend=FALSE, wantStudies=FALSE))
+  expect_null(plot(res, style=saviMetaPlotStyle(continueColour="grey70")))
+  expect_null(plot(res, type="eValue", ylim=c(0.01, 1000), xlim=c(0, 1200)))
+
+  # Many studies with long names, without sample sizes
+  k <- 9
+  resMany <- saviMa(yi=seq(0.1, 0.5, length.out=k), vi=rep(0.02, k),
+                    designObj=designSaviZ(meanDiffMin=0.3, testType="twoSample"),
+                    alphaMeta=0.001, slab=paste("Author", 2010+1:k))
+
+  expect_null(plot(resMany))
+  expect_null(plot(resMany, main="Some title"))
+
+  # The plot can be placed in a layout
+  graphics::par(mfrow=c(1, 2))
+  expect_null(plot(res, type="eValue"))
+  expect_null(plot(res, type="eRelevance"))
+  expect_equal(graphics::par("mfrow"), c(1, 2))
+})

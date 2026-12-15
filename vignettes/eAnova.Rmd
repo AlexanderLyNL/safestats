@@ -1,0 +1,265 @@
+---
+title: "IV. More than two groups: The safe anytime-valid one-way analysis of variance"
+author: "Alexander Ly"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{VII. More than two groups: The safe anytime-valid one-way analysis of variance}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.height = 4,
+  fig.width = 8
+)
+```
+
+The t-test compares two groups. In this document we consider experiments with three or more groups, for instance, a control and several treatments. The null hypothesis is that all groups have the same mean, and the test is the safe anytime-valid (savi) version of the one-way analysis of variance, or anova for short. As the other savi tests it yields an e-value that can be monitored after each observation, and it allows for adaptive allocation: the group of the next participant may be chosen on the basis of the data collected so far.
+
+We illustrate the following:
+
+1. [How to design and run a savi anova](#firstAnova)
+2. [Monitoring the e-value, and stopping as soon as the evidence is compelling](#monitor)
+3. [Adaptive allocation: choosing the next group on the basis of the data](#adaptive)
+4. [The reference group does not matter](#labelling)
+5. [What the minimal relevant effect `deltaMin` means for more than two groups](#deltaMin)
+6. [Known standard deviation, and summary statistics](#known)
+7. [The savi anova will **not** over-inflate the type I error](#typeI)
+
+For this demonstration we use functions from the safestats package.
+
+```{r setup}
+library("safestats")
+```
+
+# 1. <a name = "firstAnova">Designing and running a savi anova</a>
+Suppose that a trial compares a control to a low and a high dose of a drug, with as outcome the reduction of the systolic blood pressure after eight weeks. As for the t-test, we first create a design object. The minimal clinically relevant effect `deltaMin` is expressed in standard deviations. With more than two groups a single number refers to one group that differs by `deltaMin` from the others, see [Section 5](#deltaMin). Here we consider half a standard deviation relevant, and `K=3` groups:
+
+```{r}
+designObj <- designSaviAnova(deltaMin=0.5, K=3)
+designObj
+```
+
+The parameter `g` defines the test. It only depends on `deltaMin` and `K`, and it should be fixed before the data are seen.
+
+For the demonstration we simulate the data: 40 participants per group, who arrive in random order, with true mean reductions of 5, 9 and 13 mmHg, and a standard deviation of 8 mmHg.
+
+```{r}
+set.seed(1)
+doseLevels <- c("control", "lowDose", "highDose")
+trueMeans <- c("control"=5, "lowDose"=9, "highDose"=13)
+
+dat <- data.frame(
+  dose=factor(sample(rep(doseLevels, each=40)), levels=doseLevels)
+)
+dat$reduction <- round(rnorm(120, mean=trueMeans[as.character(dat$dose)], 
+                             sd=8), 1)
+head(dat)
+```
+
+The savi anova is run with a formula, as `aov`:
+
+```{r}
+res <- saviAnovaOneB(reduction ~ dose, data=dat, designObj=designObj, 
+                     sequential=FALSE)
+res
+```
+
+The e-value is `r round(res$eValue)`, which exceeds `1/alpha=20`, hence, the null hypothesis that the three groups have the same mean is rejected at level `alpha=0.05`. The interpretation is the same as for the other savi tests: an e-value of 20 or more occurs with probability at most 5% if the null hypothesis holds, however long and however often the data are inspected.
+
+# 2. <a name = "monitor">Monitoring the e-value</a>
+The analysis above was done once, after all 120 participants. The e-value can also be computed after each participant, in the order of the rows of the data. For data sets of at most 200 rows this is the default, and for larger data sets it is switched on with `sequential=TRUE`:
+
+```{r}
+resSeq <- saviAnovaOneB(reduction ~ dose, data=dat, designObj=designObj)
+plot(resSeq)
+```
+
+The first time that the e-value is at least 20 is after
+
+```{r}
+nStop <- which(resSeq$eValueVec >= 1/designObj$alpha)[1]
+nStop
+```
+
+participants. At that moment the experiment can be stopped and the null hypothesis rejected, without loss of type I error control. The remaining `r nrow(dat) - nStop` participants need not be recruited. The e-values of the full path are stored in `eValueVec`, and the last one is the e-value of the previous section:
+
+```{r}
+c("monitored"=tail(resSeq$eValueVec, 1), "atTheEnd"=res$eValue)
+```
+
+Stopping is optional. If at the planned end of the experiment the evidence is promising, but not yet compelling, then the experiment can also be extended, and the e-value of the extended data set is again valid.
+
+# 3. <a name = "adaptive">Adaptive allocation</a>
+In the example the participants were allocated to the groups in a random order that was fixed in advance. The savi anova does not need this. The group of the next participant may be chosen on the basis of the outcomes so far, for instance, to give fewer participants the dose that seems to work least. More precisely, the choice may depend on external randomisation and on the differences between the earlier outcomes relative to their spread, since the standard deviation is unknown.
+
+The following function simulates such a trial. After two participants per group, each next participant is allocated with a probability that increases with the current mean reduction of the group, relative to the best group and in units of the standard deviation of the outcomes so far.
+
+```{r}
+simulateAdaptiveTrial <- function(nTotal, trueMeans, sd=8) {
+  K <- length(trueMeans)
+  dose <- outcome <- rep(NA, nTotal)
+  
+  for (i in 1:nTotal) {
+    if (i <= 2*K) {
+      k <- (i-1) %% K + 1
+    } else {
+      currentMeans <- tapply(outcome[1:(i-1)], dose[1:(i-1)], mean)
+      
+      # Only differences between outcomes relative to their spread are used
+      currentSd <- sd(outcome[1:(i-1)])
+      weights <- exp(2*(currentMeans - max(currentMeans))/currentSd)
+      k <- sample(K, size=1, prob=weights)
+    }
+    
+    dose[i] <- k
+    outcome[i] <- rnorm(1, mean=trueMeans[k], sd=sd)
+  }
+  
+  data.frame(dose=factor(names(trueMeans)[dose], levels=names(trueMeans)),
+             reduction=outcome)
+}
+
+set.seed(2)
+datAdaptive <- simulateAdaptiveTrial(nTotal=120, trueMeans=trueMeans)
+table(datAdaptive$dose)
+```
+
+Most participants received the high dose. The analysis is the same as before:
+
+```{r}
+resAdaptive <- saviAnovaOneB(reduction ~ dose, data=datAdaptive, 
+                             designObj=designObj)
+resAdaptive
+```
+
+With only `r sum(datAdaptive$dose == "control")` participants in the control group the e-value is `r round(resAdaptive$eValue, 1)`, which is below 20, whereas the balanced trial of the same size rejected. This is the price of the allocation rule: it favours the participants in the trial, but the comparison with a small control group is less precise. The e-value remains valid, and the trial can simply continue.
+
+[Section 7](#typeI) shows by simulation that the type I error remains controlled under this allocation rule. Note that the rule may use differences between outcomes, but not their level. A rule such as "allocate to the control whenever the last outcome was above 10" is not covered.
+
+# 4. <a name = "labelling">The reference group does not matter</a>
+In many analyses of several groups one group is the reference, and the results depend on which one. The savi anova is labelling invariant: the e-value is the same whichever group is listed first. To see this, we make the high dose the first level:
+
+```{r}
+datRelabelled <- dat
+datRelabelled$dose <- factor(dat$dose, 
+                             levels=c("highDose", "control", "lowDose"))
+
+resRelabelled <- saviAnovaOneB(reduction ~ dose, data=datRelabelled, 
+                               designObj=designObj, sequential=FALSE)
+
+c("controlFirst"=res$eValue, "highDoseFirst"=resRelabelled$eValue)
+```
+
+# 5. <a name = "deltaMin">What `deltaMin` means for more than two groups</a>
+With two groups `deltaMin` is the minimal clinically relevant difference between them, in standard deviations. With K groups there are K(K-1)/2 differences, and the design can be specified in three ways.
+
+**A single number.** `deltaMin=0.5` refers to the situation in which one group differs by 0.5 standard deviations from all the other groups, which are equal to each other. It does not matter which group stands apart. The parameter g is the mean of the squared standardised differences over all pairs of groups, which in this situation is `2*deltaMin^2/K`:
+
+```{r}
+gValues <- sapply(c(2, 3, 5, 10), function(K) {
+  designSaviAnova(deltaMin=0.5, K=K)$parameter
+})
+
+knitr::kable(data.frame("K"=c(2, 3, 5, 10), "g"=gValues), digits=3)
+```
+
+**A vector.** If specific differences are expected, then `deltaMin` can be given as a vector with the standardised differences of the first group with each of the other groups. For the example, differences of 4 and 8 mmHg with the control at a standard deviation of 8 mmHg are 0.5 and 1 standard deviations:
+
+```{r}
+designObjVector <- designSaviAnova(deltaMin=c(0.5, 1))
+designObjVector$parameter
+```
+
+**The parameter g itself.** If every group is expected to have its own effect, such that a typical pair of groups differs by about d standard deviations, then g can be set to `d^2` directly:
+
+```{r}
+designObjG <- designSaviAnova(K=3, parameter=0.5^2)
+designObjG$parameter
+```
+
+The three designs lead to different e-values on the same data:
+
+```{r}
+eValueFor <- function(someDesign) {
+  saviAnovaOneB(reduction ~ dose, data=dat, designObj=someDesign, 
+                sequential=FALSE)$eValue
+}
+
+knitr::kable(data.frame(
+  "design" = c("deltaMin=0.5", "deltaMin=c(0.5, 1)", "parameter=0.25"),
+  "g" = c(designObj$parameter, designObjVector$parameter, 
+          designObjG$parameter),
+  "eValue" = c(eValueFor(designObj), eValueFor(designObjVector), 
+               eValueFor(designObjG))
+), digits=c(0, 3, 0))
+```
+
+All three are valid e-values. The choice of g does not affect the type I error. It only affects how fast evidence accumulates: the e-value grows fastest when g is close to the mean squared standardised difference of the true means, which for the true means of this simulation is 0.5, the value of the design with the vector. The document on network meta-analysis has a figure that shows which differences are covered by a single number.
+
+If no design object is given, then a pilot test with `deltaMin=0.5` is run, with a warning.
+
+# 6. <a name = "known">Known standard deviation, and summary statistics</a>
+If the standard deviation of the outcome is known, for instance, from a large registry, then it can be provided with the argument `sigma`, in which case the design should be made with `sigmaKnown=TRUE`:
+
+```{r}
+designObjKnown <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE)
+
+resKnown <- saviAnovaOneB(reduction ~ dose, data=dat, 
+                          designObj=designObjKnown, sigma=8, 
+                          sequential=FALSE)
+resKnown$eValue
+```
+
+The e-value only depends on the data through the sample size, the sum, and the sum of squares of each group. If only these summaries are available, then the function `saviAnovaStat` can be used:
+
+```{r}
+nPerGroup <- as.vector(table(dat$dose))
+sumPerGroup <- as.vector(tapply(dat$reduction, dat$dose, sum))
+sumSquaresPerGroup <- as.vector(tapply(dat$reduction^2, dat$dose, sum))
+
+resStat <- saviAnovaStat(sumX=sumPerGroup, n=nPerGroup, 
+                         sumSquares=sumSquaresPerGroup, 
+                         parameter=designObj$parameter)
+
+c("fromSummaries"=resStat$eValue, "fromData"=res$eValue)
+```
+
+# 7. <a name = "typeI">The savi anova will **not** over-inflate the type I error</a>
+To show that the type I error is controlled under optional stopping and under adaptive allocation, we simulate trials in which the three doses have the same mean, with the adaptive allocation rule of [Section 3](#adaptive). In each trial the e-value is monitored after each of the 90 participants, and the trial counts as a false rejection if the e-value is at least 20 at any moment. For comparison we also compute the classical p-value of the anova after every tenth participant, and reject as soon as it is below 0.05.
+
+```{r}
+mIter <- 200
+nullMeans <- c("control"=5, "lowDose"=5, "highDose"=5)
+
+eReject <- pReject <- logical(mIter)
+
+set.seed(3)
+for (i in 1:mIter) {
+  datNull <- simulateAdaptiveTrial(nTotal=90, trueMeans=nullMeans)
+  
+  resNull <- saviAnovaOneB(reduction ~ dose, data=datNull, 
+                           designObj=designObj, sequential=TRUE)
+  eReject[i] <- any(resNull$eValueVec >= 20)
+  
+  pValues <- sapply(seq(20, 90, by=10), function(n) {
+    oneway.test(reduction ~ dose, data=datNull[1:n, ], var.equal=TRUE)$p.value
+  })
+  pReject[i] <- any(pValues < 0.05)
+}
+
+knitr::kable(data.frame(
+  "method" = c("savi anova, after each participant", 
+               "classical anova, after every tenth participant"),
+  "falseRejections" = c(sum(eReject), sum(pReject)),
+  "proportion" = c(mean(eReject), mean(pReject))
+))
+```
+
+The savi anova rejected the true null hypothesis in `r sum(eReject)` of the `r mIter` trials, which is below the tolerated 5%, although the e-value was inspected 90 times per trial. The classical anova with only eight looks rejected in `r sum(pReject)` trials, that is, `r round(100*mean(pReject))`%.
+
+# Concluding remarks
+The savi one-way anova tests whether three or more groups have the same mean. Its e-value can be monitored after each observation, the experiment can be stopped or extended at any time, and the group of the next participant may be chosen on the basis of the differences between the earlier outcomes. The result does not depend on which group is taken as the reference. If covariates are available, such as a baseline measurement, then these can be adjusted for with the savi analysis of covariance, which is the topic of the next document. For several sites that each run such a trial, see the document on live meta-analysis.

@@ -736,7 +736,9 @@ computeConfidenceIntervalZ <- function(
                            "greater"=c(0, Inf),
                            "less"=c(-Inf, 0))
 
-  g <- parameter
+  # Note: The grow parameter is negative for alternative "less", its size
+  # is used for the bounds of the root finding below
+  g <- if (is.numeric(parameter)) abs(parameter) else parameter
 
   W <- (1+nEff*g)/(nEff*g)*(log(1+nEff*g)-2*log(alpha))
 
@@ -769,7 +771,8 @@ computeConfidenceIntervalZ <- function(
       if (is.infinite(acoshTerm))
         acoshTerm <- log(2)+nEff*phiS^2/(2*sigma^2)-log(alpha)
 
-      width <- sigma^2/(nEff*phiS)*acoshTerm
+      # Note: phiS is negative for alternative "less", the width is positive
+      width <- sigma^2/(nEff*abs(phiS))*acoshTerm
       # acosh(exp(nEff*phiS^2/(2*sigma^2))/(alpha))
     } else if (alternative %in% c("greater", "less")) {
       width <- sigma^2/(nEff*abs(phiS))*
@@ -1634,6 +1637,11 @@ computeNPlanBatchSaviZ <- function(
 
   meanDiffTrue <- abs(meanDiffTrue)
 
+  # Note: For alternative "less" the batch sample size is that of the mirror
+  # image "greater", for which the grow parameter has to be positive
+  #
+  parameterBatch <- if (eType=="grow") abs(parameter) else parameter
+
   # Note(Alexander): Computes one-sided grow sample size used
   # to bound the candidate set of nEff
   qB <- stats::qnorm(1-power)
@@ -1647,7 +1655,7 @@ computeNPlanBatchSaviZ <- function(
                             "greater"="greater",
                             "less"="greater")
 
-  if (eType=="grow" && alternative %in% c("greater", "less") && parameter==abs(meanDiffTrue)) {
+  if (eType=="grow" && alternative %in% c("greater", "less") && parameterBatch==abs(meanDiffTrue)) {
     nEff <- nTemp
   } else {
     if (testType=="twoSample") {
@@ -1661,7 +1669,7 @@ computeNPlanBatchSaviZ <- function(
     targetFunction <- function(nEff) {
       saviZTestStat(stats::qnorm("p"=1-power, "mean"=sqrt(nEff)*meanDiffTrue/sigma, "sd"=kappa/sigma),
                     "n1"=n1Func(nEff), "n2"=n2Func(nEff),
-                    "parameter"=parameter, "sigma"=sigma,
+                    "parameter"=parameterBatch, "sigma"=sigma,
                     "alternative"=tempAlternative, "eType"=eType)$eValue-1/alpha
     }
 
@@ -2002,7 +2010,14 @@ sampleStoppingTimesSaviZ <- function(
     "wantEValuesAtNMax"=wantEValuesAtNMax,
     "wantSamplePaths"=wantSamplePaths)
 
+  # Note: The data are sampled on the side of the alternative, thus, with a
+  # negative effect for alternative "less". The null (an effect of zero) is
+  # not affected.
+  #
   meanDiffTrue <- abs(meanDiffTrue)
+
+  if (alternative=="less")
+    meanDiffTrue <- -meanDiffTrue
 
   meanDiffMin <- if (is.null(meanDiffMin)) abs(meanDiffTrue) else abs(meanDiffMin)
 
