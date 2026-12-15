@@ -1,9 +1,9 @@
 ---
-title: "Meta II. Network meta-analysis: Comparing treatments that were never compared directly"
+title: "Meta II. Sequential network meta-analysis: Borrowing strength of common conditions"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{V. Network meta-analysis: Comparing treatments that were never compared directly}
+  %\VignetteIndexEntry{Meta II. Sequential network meta-analysis: Borrowing strength of common conditions}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

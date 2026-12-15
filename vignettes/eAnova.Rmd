@@ -3,7 +3,7 @@ title: "IV. More than two groups: The safe anytime-valid one-way analysis of var
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{VII. More than two groups: The safe anytime-valid one-way analysis of variance}
+  %\VignetteIndexEntry{IV. More than two groups: The safe anytime-valid one-way analysis of variance}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

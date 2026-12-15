@@ -3,7 +3,7 @@ title: "Meta I. Sequential Meta-analysis based on summary statistics: Updating t
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{VIII. Meta-analysis of summary statistics: Combining the evidence of finished studies}
+  %\VignetteIndexEntry{Meta I. Sequential Meta-analysis based on summary statistics: Updating the evidence as each study finishes}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

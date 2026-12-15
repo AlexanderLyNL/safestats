@@ -3,7 +3,7 @@ title: "V. Adjusting for covariates: The safe anytime-valid one-way analysis of 
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{VIII. Adjusting for covariates: The safe anytime-valid one-way analysis of covariance}
+  %\VignetteIndexEntry{V. Adjusting for covariates: The safe anytime-valid one-way analysis of covariance}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
