@@ -1,5 +1,5 @@
 ---
-title: "VIII. Meta-analysis of summary statistics: Combining the evidence of finished studies"
+title: "Meta I. Sequential Meta-analysis based on summary statistics: Updating the evidence as each study finishes"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >

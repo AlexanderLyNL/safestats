@@ -828,7 +828,7 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     graphics::mtext(ylab, side = 2, line = 2.5, las = 0, cex = cex, adj=0.25, padj=yLabPAdj)
 
     if (is.null(xlab))
-      xlab <- "Sample size"
+      xlab <- if (identical(x[["testName"]], "Logrank")) "Number of events" else "Sample size"
 
     graphics::mtext(xlab, side = 1, line = 2.5, las = 1, cex = cex)
 
@@ -1133,7 +1133,7 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   relevanceTest <- FALSE
 
-  if ((is.null(wantRelevance) || isTRUE(wantRelevance)) && designObj[["relevanceTest"]] && !is.null(eRelevanceVec)) {
+  if ((is.null(wantRelevance) || isTRUE(wantRelevance)) && isTRUE(designObj[["relevanceTest"]]) && !is.null(eRelevanceVec)) {
     relevanceTest <- TRUE
     alphaRelevance <- designObj[["relevanceTestSim"]][["alpha"]]
   }
@@ -1150,15 +1150,32 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                    "Anova"="n",
                    "Ancova"="n",
                    "logrank"="Number of events",
+                   "Logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }
 
   if (isTRUE(wantConfSeqPlot)) {
     confSeqMatrix <- x[["confSeqMatrix"]]
+
+    if (is.null(confSeqMatrix)) {
+      warning("Can't plot. No confidence sequence available for this test.")
+      return(invisible(NULL))
+    }
     h0 <- designObj[["h0"]]
 
     upperLine <- confSeqMatrix[, 2]
     lowerLine <- confSeqMatrix[, 1]
+
+    # Note: The confidence sequence of the logrank test is for the hazard
+    # ratio, which is positive and shown on the log scale
+    isLogrank <- identical(x[["testName"]], "Logrank")
+
+    if (isLogrank) {
+      positiveLower <- lowerLine[is.finite(lowerLine) & lowerLine > 0]
+
+      if (length(positiveLower) > 0)
+        lowerLine[!is.na(lowerLine) & lowerLine <= 0] <- min(positiveLower)/2
+    }
 
     upperLineFinite <- upperLine[is.finite(upperLine)]
     lowerLineFinite <- lowerLine[is.finite(lowerLine)]
@@ -1199,6 +1216,10 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
         logPlot <- ""
       }
 
+      # Note: A hazard ratio is shown on the log scale
+      if (isLogrank)
+        logPlot <- paste0(logPlot, "y")
+
       if (is.null(ylim))
         ylim <- c(minBound, maxBound)
 
@@ -1214,6 +1235,7 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                        "Z-Test"="mu",
                        "T-Test"="mu",
                        "logrank"="log(hazard ratio)",
+                       "Logrank"="hazard ratio",
                        "Two Proportions"=if (x[["designObj"]][["eType"]] == "eBeta") "propDiff" else "logOdds")
 
       graphics::mtext(ylab, side = 2, line = 4,
@@ -1448,6 +1470,7 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                    "Anova"="n",
                    "Ancova"="n",
                    "logrank"="Number of events",
+                   "Logrank"="Number of events",
                    "Two Proportions"="Number of blocks")
   }
 
@@ -1481,10 +1504,26 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   if (isTRUE(wantConfSeqPlot)) {
     confSeqMatrix <- x[["confSeqMatrix"]]
+
+    if (is.null(confSeqMatrix)) {
+      warning("Can't plot. No confidence sequence available for this test.")
+      return(invisible(NULL))
+    }
     h0 <- designObj[["h0"]]
 
     upperLine <- confSeqMatrix[, 2]
     lowerLine <- confSeqMatrix[, 1]
+
+    # Note: The confidence sequence of the logrank test is for the hazard
+    # ratio, which is positive and shown on the log scale
+    isLogrank <- identical(x[["testName"]], "Logrank")
+
+    if (isLogrank) {
+      positiveLower <- lowerLine[is.finite(lowerLine) & lowerLine > 0]
+
+      if (length(positiveLower) > 0)
+        lowerLine[!is.na(lowerLine) & lowerLine <= 0] <- min(positiveLower)/2
+    }
 
     upperLineFinite <- upperLine[is.finite(upperLine)]
     lowerLineFinite <- lowerLine[is.finite(lowerLine)]
@@ -1542,20 +1581,25 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
       xAxis <- makeAxisLimitsAndBreaks(xlim, defaultLim=c(NA, maxX),
                                        logScale=logScale, start=xStart)
-      yAxis <- makeAxisLimitsAndBreaks(ylim, defaultLim=c(minBound, maxBound))
+      yAxis <- makeAxisLimitsAndBreaks(ylim, defaultLim=c(minBound, maxBound),
+                                       logScale=isLogrank)
 
       if (isTRUE(logScale))
         p <- p + ggplot2::scale_x_log10(breaks=xAxis[["breaks"]])
       else
         p <- p + ggplot2::scale_x_continuous(breaks=xAxis[["breaks"]])
 
-      p <- p + ggplot2::scale_y_continuous(breaks=yAxis[["breaks"]])
+      if (isLogrank)
+        p <- p + ggplot2::scale_y_log10(breaks=yAxis[["breaks"]])
+      else
+        p <- p + ggplot2::scale_y_continuous(breaks=yAxis[["breaks"]])
 
       if (is.null(ylab))
         ylab <- switch(x[["testName"]],
                        "Z-Test"="mu",
                        "T-Test"="mu",
                        "logrank"="log(hazard ratio)",
+                       "Logrank"="hazard ratio",
                        "Two Proportions"=if (x[["designObj"]][["eType"]] == "eBeta") "propDiff" else "logOdds")
 
       # coord_cartesian zooms instead of dropping data outside the limits,
@@ -2211,7 +2255,7 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
   # Axes and labels -----
   #
   if (is.null(xlab))
-    xlab <- "Sample size"
+    xlab <- if (identical(x[["testName"]], "Logrank")) "Number of events" else "Sample size"
 
   if (is.null(ylab))
     ylab <- "Evidence"

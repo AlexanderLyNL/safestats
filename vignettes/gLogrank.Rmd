@@ -1,0 +1,578 @@
+---
+title: "VII. Time-to-event data: The safe anytime-valid logrank test"
+author: "Judith ter Schure, Alexander Ly and Peter Grünwald"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{VII. Time-to-event data: The safe anytime-valid logrank test}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.height = 4,
+  fig.width = 8
+)
+```
+
+In the previous documents the outcome was a measurement. Here the outcome is the time until an event, such as an infection, a hospitalisation, or death, and some participants are censored: they leave the study, or the study ends, before they had the event. The classical test for a difference between two groups is the logrank test. The safe anytime-valid (savi) logrank test is its counterpart that yields an e-value. As for the other savi tests, the e-value can be monitored as the events come in, and e-values of different strata or trials are combined by multiplication.
+
+We illustrate the following:
+
+1. [How to design and run a savi logrank test](#firstLogrank)
+2. [Monitoring the e-value after each event](#monitor)
+3. [Power, type I error, and the role of the minimal relevant hazard ratio](#power)
+4. [Participants who enter at different dates: left-truncation](#leftTruncation)
+5. [From a data set with dates to an e-value for each calendar day](#calendar)
+6. [Several hospitals: stratification by multiplication](#strata)
+7. [Several trials: a first look at meta-analysis](#meta)
+
+For this demonstration we use functions from the safestats package, and from the survival package to describe time-to-event data.
+
+```{r setup}
+library("safestats")
+library("survival")
+```
+
+# 1. <a name = "firstLogrank">Designing and running a savi logrank test</a>
+Suppose that a trial randomises 1,500 participants to a treatment or a placebo, 750 each, and follows them for 180 days. In the placebo group about 10% of the participants are expected to have the event within 180 days. The treatment is considered clinically relevant if it halves the hazard, that is, if the hazard ratio of treatment over placebo is at most 0.5.
+
+The design object only needs this minimal clinically relevant hazard ratio, the tolerable type I error, and the direction of the test. Here we test one-sided for benefit, thus, a hazard ratio less than one:
+
+```{r}
+alpha <- 0.025
+
+designObj <- designSaviLogrank(hrMin=0.5, alpha=alpha, alternative="less")
+designObj
+```
+
+For the demonstration we simulate the data with a constant hazard, and a true hazard ratio equal to the one of the design.
+
+```{r}
+nPerGroup <- 750
+followUp <- 180
+
+# Daily hazard such that 10% of the placebo group has the event in 180 days
+lambdaP <- 1 - (1 - 0.1)^(1/followUp)
+
+dat <- generateSurvData(nP=nPerGroup, nT=nPerGroup, 
+                        lambdaP=lambdaP, lambdaT=0.5*lambdaP, 
+                        endTime=followUp, seed=52020)
+head(dat)
+```
+
+Each row is a participant, with the day of the event or of censoring, and the group `P` (placebo) or `T` (treatment). An event has `status = 2`, and a censored participant has `status = 1`:
+
+```{r}
+table(dat$group, dat$status)
+```
+
+The test is run with a formula, as `survdiff` and `coxph` of the survival package. The left-hand side is a survival object, the right-hand side the group. The hazard ratio is that of the second level of the group over the first, here `T` over `P`.
+
+```{r}
+res <- saviLogrankTest(Surv(time, status) ~ group, data=dat, 
+                       designObj=designObj)
+res
+```
+
+The e-value exceeds `1/alpha = 40`, hence, the null hypothesis of equal hazards is rejected. As for the other savi tests, an e-value of 40 or more occurs with probability at most 2.5% if the null hypothesis holds, however often the data are inspected.
+
+By default the test is exact: each event time contributes the probability of the observed events given the participants at risk. With `exact=FALSE` an approximation based on the logrank z-statistic is used, which only needs the z-statistic and the number of events, see `saviLogrankTestStat`. In this document we use the exact test.
+
+# 2. <a name = "monitor">Monitoring the e-value after each event</a>
+The analysis above used all 180 days. An interim analysis at day 75 uses the data as they were known at that day: participants with a later event or censoring time are censored at day 75.
+
+```{r}
+dataAtDay <- function(dat, day) {
+  datSoFar <- dat
+  datSoFar$status[datSoFar$time > day] <- 1
+  datSoFar$time <- pmin(datSoFar$time, day)
+  datSoFar
+}
+
+resDay75 <- saviLogrankTest(Surv(time, status) ~ group, 
+                            data=dataAtDay(dat, 75), designObj=designObj)
+resDay75$eValue
+```
+
+At day 75 the e-value is `r round(resDay75$eValue, 1)`, which is not yet 40, so the trial continues.
+
+It is not necessary to redo the analysis for each day. As for the other savi tests, the output contains the e-value after each time at which at least one event occurred, in `eValueVec`. The corresponding times are in `timeVec`, and the number of events so far in `nEventsVec`. The plot method shows the e-value as a function of the number of events:
+
+```{r}
+plot(res)
+```
+
+```{r}
+head(data.frame("day"=res$timeVec, "nEvents"=res$nEventsVec, 
+                "eValue"=res$eValueVec))
+```
+
+To show the e-value as a function of time, the following function turns the output into the e-value at each day. On days without an event the e-value does not change.
+
+```{r}
+eValuePerDay <- function(res, days) {
+  # A step function that starts at 1 and jumps at the event times
+  eValueAt <- stepfun(res$timeVec, c(1, res$eValueVec))
+  eValueAt(days)
+}
+
+eValues <- eValuePerDay(res, days=1:followUp)
+
+c("day75"=eValues[75], "day180"=eValues[180])
+```
+
+These are the e-values of the two analyses above. The whole path over time, on a logarithmic scale:
+
+```{r}
+plotEValues <- function(days, eValues, alpha, col="darkgreen", main="", 
+                        add=FALSE, ylim=c(1/100, 1e5), xlab="Day", ...) {
+  if (!add) {
+    # A wider left margin for the labels of the logarithmic axis
+    par(mar=c(5, 6, 4, 1))
+    plot(days, eValues, type="n", log="y", ylim=ylim, las=1, bty="n",
+         xlab=xlab, ylab="", main=main, ...)
+    title(ylab="e-value", line=4)
+    abline(h=1, col="darkgrey")
+    abline(h=1/alpha, lty=2)
+  }
+  lines(days, eValues, type="s", lwd=2, col=col)
+}
+
+plotEValues(1:followUp, eValues, alpha=alpha, 
+            main="Trial 1: true hazard ratio 0.5")
+
+dayStop <- which(eValues >= 1/alpha)[1]
+abline(v=dayStop, lty=3, col="darkgreen")
+dayStop
+```
+
+The e-value crosses 40 for the first time at day `r dayStop`. At that moment the trial can be stopped for efficacy, with `r sum(dat$status == 2 & dat$time <= dayStop)` of the eventual `r sum(dat$status == 2)` events observed.
+
+# 3. <a name = "power">Power, type I error, and the minimal relevant hazard ratio</a>
+How many days or events are needed depends on how early the events occur and on the true hazard ratio. The following function simulates trials as above, and returns for each trial whether the e-value ever reached `1/alpha` within the follow-up, and the number of events at that moment.
+
+```{r}
+simulateTrials <- function(nSim, hrTrue, designObj, seedOffset=0) {
+  result <- data.frame(reject=logical(nSim), nEvents=NA)
+  
+  for (i in 1:nSim) {
+    simDat <- generateSurvData(nP=nPerGroup, nT=nPerGroup, 
+                               lambdaP=lambdaP, lambdaT=hrTrue*lambdaP, 
+                               endTime=followUp, seed=seedOffset+i)
+    simRes <- saviLogrankTest(Surv(time, status) ~ group, data=simDat, 
+                              designObj=designObj)
+    simEValues <- eValuePerDay(simRes, days=1:followUp)
+    
+    result$reject[i] <- any(simEValues >= 1/designObj$alpha)
+    
+    if (result$reject[i]) {
+      dayStop <- which(simEValues >= 1/designObj$alpha)[1]
+      result$nEvents[i] <- sum(simDat$status == 2 & simDat$time <= dayStop)
+    }
+  }
+  result
+}
+
+nSim <- 100
+
+simAlt <- simulateTrials(nSim, hrTrue=0.5, designObj=designObj)
+simNull <- simulateTrials(nSim, hrTrue=1, designObj=designObj, 
+                          seedOffset=2021)
+
+c("power"=mean(simAlt$reject), "typeIError"=mean(simNull$reject))
+```
+
+With a true hazard ratio of 0.5 the null hypothesis was rejected within 180 days in `r round(100*mean(simAlt$reject))`% of the `r nSim` simulated trials. With a true hazard ratio of 1 this happened in `r sum(simNull$reject)` of the `r nSim` trials, although the e-value was inspected at every event. No spending function or schedule of interim analyses had to be specified for this: the e-value is simply compared to `1/alpha` whenever it is computed.
+
+The type I error is controlled whichever hazard ratio is used in the design. The power and the number of events needed do depend on it. To illustrate, we analyse the same simulated trials with a design that is too optimistic, namely, a minimal relevant hazard ratio of 0.3, whereas the true hazard ratio is 0.5.
+
+```{r}
+designObjOptimistic <- designSaviLogrank(hrMin=0.3, alpha=alpha, 
+                                         alternative="less")
+
+simAltOptimistic <- simulateTrials(nSim, hrTrue=0.5, 
+                                   designObj=designObjOptimistic)
+
+knitr::kable(data.frame(
+  "designHazardRatio" = c(0.5, 0.3),
+  "trueHazardRatio" = c(0.5, 0.5),
+  "power" = c(mean(simAlt$reject), mean(simAltOptimistic$reject)),
+  "medianEventsAtStopping" = c(median(simAlt$nEvents, na.rm=TRUE), 
+                               median(simAltOptimistic$nEvents, na.rm=TRUE))
+))
+```
+
+The hazard ratio of the design should therefore be fixed before the data are seen, at the same stage as a power analysis. Changing it after seeing the data invalidates the analysis.
+
+The number of events to plan for can be obtained from the design function by providing the targeted power, as for the t-test. This is based on simulations under continuous monitoring:
+
+```{r}
+designObjPlanned <- designSaviLogrank(hrMin=0.5, alpha=alpha, power=0.8, 
+                                      alternative="less", nSim=200, 
+                                      pb=FALSE, seed=1)
+designObjPlanned
+```
+
+To reach 80% power the trial should be able to continue until `r designObjPlanned$nPlan` events are observed. Due to optional stopping, on average only `r designObjPlanned$nMean` events are needed. Both numbers are based on 200 simulations here, and are therefore rough, as is indicated by the two standard errors. The simulated e-value paths and the number of events at which they reached the threshold can be plotted:
+
+```{r, fig.height=6}
+plot(designObjPlanned)
+```
+
+The histogram shows when the simulated trials reached `1/alpha`. The vertical line is the planned number of events.
+
+# 4. <a name = "leftTruncation">Participants who enter at different dates</a>
+In the examples above all participants entered the study at day one. In practice they are enrolled over weeks or months. How to deal with this depends on the time scale that is most relevant for the events.
+
+* **Participant time.** The time since the participant's own randomisation, for instance, the time since surgery. Participants are compared at the same time since their own start. A participant who enters late can then still be in the risk set of an event that occurred at an earlier date. This is known as staggered entry. The analysis is as in the previous sections, with `time` the time since randomisation.
+* **Calendar time.** The time since the start of the study, for instance, for an infection that comes in waves. Participants are compared at the same calendar date. A participant who enters late can only be in the risk set of events that occur after entry. This is known as left-truncation.
+
+In this section and the next we consider calendar time. The point is that the analysis has to be told when each participant entered.
+
+## A toy data set
+Consider ten participants, five per group, who are enrolled over two weeks and followed for at most 40 days each.
+
+```{r}
+lambdaToy <- 1 - (1 - 0.8)^(1/40)
+
+toy <- generateSurvData(nP=5, nT=5, lambdaP=lambdaToy, lambdaT=0.5*lambdaToy, 
+                        endTime=40, seed=2006)
+
+dateStart <- as.Date("2020-05-04")
+
+set.seed(2005)
+toy$dateRand <- sample(seq.Date(from=dateStart, to=as.Date("2020-05-15"), 
+                                by="day"), size=10, replace=TRUE)
+toy$dateEnd <- toy$dateRand + toy$time
+
+toy <- toy[order(toy$dateRand), ]
+toy$id <- 1:10
+rownames(toy) <- NULL
+
+# Calendar time: days since the start of the study
+toy$entry <- as.numeric(toy$dateRand - dateStart)
+toy$exit <- as.numeric(toy$dateEnd - dateStart)
+
+toy[, c("id", "group", "dateRand", "dateEnd", "status", "entry", "exit")]
+```
+
+Here `dateEnd` is the date of the event (`status = 2`) or of the last follow-up (`status = 1`), and `entry` and `exit` are the same dates as days since the start of the study.
+
+```{r, echo=FALSE, fig.height=4.5}
+plotToy <- function(toy, calDate=NULL) {
+  groupCol <- c("P"="darkgrey", "T"="darkgreen")
+  
+  plot(NULL, xlim=range(c(toy$dateRand, toy$dateEnd)), ylim=c(0.5, 10.5), 
+       xlab="Calendar date", ylab="Participant", yaxt="n", xaxt="n", bty="n",
+       main="Study entry and events in calendar time")
+  axis.Date(side=1, at=seq.Date(from=dateStart, to=max(toy$dateEnd), 
+                                by="week"), format="%d %b")
+  axis(side=2, at=1:10, labels=10:1, las=1)
+  
+  for (i in 1:10) {
+    y <- 11 - toy$id[i]
+    lines(c(toy$dateRand[i], toy$dateEnd[i]), c(y, y), lwd=2, 
+          col=groupCol[toy$group[i]])
+    points(toy$dateEnd[i], y, pch=c(1, 4)[toy$status[i]], lwd=2,
+           col=groupCol[toy$group[i]])
+  }
+  
+  if (!is.null(calDate)) 
+    abline(v=calDate, lty=3)
+  
+  legend("topright", legend=c("treatment", "placebo", "event", "censored"), 
+         col=c("darkgreen", "darkgrey", "black", "black"), 
+         lty=c(1, 1, NA, NA), pch=c(NA, NA, 4, 1), lwd=2, bty="n")
+}
+
+firstEventDate <- min(toy$dateEnd[toy$status == 2])
+plotToy(toy, calDate=firstEventDate)
+```
+
+## The first event
+The first event occurs on `r format(firstEventDate, "%d %B")`, marked by the dotted line. A participant is at risk from the day after randomisation. On that date the risk set consists of
+
+```{r}
+atRisk <- toy$dateRand < firstEventDate & toy$dateEnd >= firstEventDate
+table(toy$group[atRisk])
+```
+
+participants, and the event is in the placebo group. The other participants were not yet enrolled. They cannot have had an event before entry, since being event-free is a condition for enrolment, and therefore they should not be counted as being at risk.
+
+The contribution of this event to the exact e-value can be computed by hand. Under the null hypothesis each participant at risk is equally likely to be the one with the event, so the probability that it is one of the placebo participants is 3/5. Under the alternative with hazard ratio 0.7 each treated participant counts for 0.7:
+
+```{r}
+nP <- 3
+nT <- 2
+hr <- 0.7
+
+c("null"=nP/(nP + nT), "alternative"=nP/(nP + hr*nT), 
+  "factor"=(nP/(nP + hr*nT))/(nP/(nP + nT)))
+```
+
+The event in the placebo group is more likely under the alternative, hence, it multiplies the e-value by a factor larger than one.
+
+## Telling the test when participants entered
+The entry times are provided with a survival object of type `"counting"`, which has a start time, a stop time, and the status. We compare this to an analysis that only provides the time of the event on the calendar scale.
+
+```{r}
+designObjToy <- designSaviLogrank(hrMin=0.7, alpha=alpha, alternative="less")
+
+resTruncated <- saviLogrankTest(
+  Surv(time=entry, time2=exit, event=status, type="counting") ~ group, 
+  data=toy, designObj=designObjToy)
+
+resIgnored <- saviLogrankTest(Surv(exit, status) ~ group, data=toy, 
+                              designObj=designObjToy)
+
+riskSets <- function(res) {
+  sumStats <- res$sumStats
+  data.frame("day"=sumStats$stopTimeVector, 
+             "atRiskP"=sumStats$y0Vector, "atRiskT"=sumStats$y1Vector,
+             "eventsP"=sumStats$obs0Vector, "eventsT"=sumStats$obs1Vector,
+             "eValue"=res$eValueVec)
+}
+
+knitr::kable(riskSets(resTruncated), digits=3, 
+             caption="With entry times: left-truncation")
+knitr::kable(riskSets(resIgnored), digits=3, 
+             caption="Without entry times: wrong on the calendar scale")
+```
+
+With the entry times the risk set of the first event has three placebo and two treated participants, as counted above, and the e-value after the first event is the factor computed by hand. Without the entry times all ten participants are taken to be at risk from the start. The risk sets of the early events are then too large, and the e-values differ. The difference disappears for the risk sets once everybody is enrolled, but the e-value remains different, as it is a product over all events.
+
+Events that occur on the same day are dealt with automatically: the exact e-value then uses the probability of the observed number of events per group, given the total number of events and the participants at risk on that day.
+
+# 5. <a name = "calendar">An e-value for each calendar day</a>
+Data of an ongoing study typically come as one row per participant with dates. This section shows how to go from such a data set to a sequence of e-values per calendar day, for a test of benefit and a test of harm. The example has two events, an infection and a hospitalisation, of which we analyse the first, and two hospitals, which we use in the next section.
+
+```{r}
+set.seed(4)
+nTrial <- 400
+studyStart <- as.Date("2020-03-25")
+
+trial <- data.frame(
+  intervention = sample(rep(c("control", "vaccine"), each=nTrial/2)),
+  hospital = sample(c("A", "B"), size=nTrial, replace=TRUE),
+  dateRand = studyStart + sample(0:60, size=nTrial, replace=TRUE)
+)
+
+# Hospital B has a higher baseline hazard. The true hazard ratio is 0.6
+dailyHazard <- c("A"=0.004, "B"=0.012)[trial$hospital] *
+  c("control"=1, "vaccine"=0.6)[trial$intervention]
+
+daysToInfection <- ceiling(rexp(nTrial, rate=dailyHazard))
+
+trial$dateLastFup <- as.Date("2020-08-31")
+trial$infection <- ifelse(trial$dateRand + daysToInfection <= trial$dateLastFup, 
+                          "yes", "no")
+trial$dateInfection <- trial$dateRand + daysToInfection
+trial$dateInfection[trial$infection == "no"] <- NA
+
+head(trial)
+```
+
+## Preprocessing
+Three things need care. Firstly, the date columns should be of class `Date`, such that they can be subtracted. If the dates are stored as text, then convert them with `as.Date` and the right `format`, for instance, `format="%d-%m-%Y"`. Secondly, the intervention should be a factor with the control group as the first level, such that the hazard ratio is that of the intervention over the control. A hazard ratio less than one is then a benefit, and one greater than one is harm. Thirdly, the event should be coded as `status = 2` and censoring as `status = 1`.
+
+```{r}
+trial$intervention <- factor(trial$intervention, 
+                             levels=c("control", "vaccine"))
+
+trial$status <- ifelse(trial$infection == "yes", 2, 1)
+
+trial$dateEnd <- trial$dateLastFup
+trial$dateEnd[trial$status == 2] <- trial$dateInfection[trial$status == 2]
+
+# Calendar time: days since the start of the study
+trial$entry <- as.numeric(trial$dateRand - studyStart)
+trial$exit <- as.numeric(trial$dateEnd - studyStart)
+```
+
+A word of warning: if a data set has no events at all, then all statuses are 1, and a survival object made from them takes the censoring times to be events. Without events the e-value is 1, and no analysis is needed. The function below takes care of this.
+
+## The designs
+We test for benefit and for harm with two one-sided tests. Each test has its own design object.
+
+```{r}
+designObjBenefit <- designSaviLogrank(hrMin=0.7, alpha=alpha, 
+                                      alternative="less")
+designObjHarm <- designSaviLogrank(hrMin=1/0.7, alpha=alpha, 
+                                   alternative="greater")
+```
+
+## The e-value sequence
+The following function returns the e-value on each calendar day of `days`, counted from the start of the study. On the calendar scale it uses the entry times. With `timeScale="participant"` it uses the time since randomisation instead, in which case the e-value on a calendar day is based on the data known at that day.
+
+```{r}
+eValueSequence <- function(dat, designObj, days, 
+                           timeScale=c("calendar", "participant")) {
+  timeScale <- match.arg(timeScale)
+  
+  # Without events the e-value is 1
+  if (sum(dat$status == 2) == 0) 
+    return(rep(1, length(days)))
+  
+  if (timeScale == "calendar") {
+    res <- saviLogrankTest(
+      Surv(time=entry, time2=exit, event=status, type="counting") ~ 
+        intervention, data=dat, designObj=designObj)
+    
+    return(eValuePerDay(res, days=days))
+  }
+  
+  # Participant time: redo the analysis on each day with a new event
+  eventDays <- sort(unique(dat$exit[dat$status == 2]))
+  logEValues <- numeric(length(eventDays))
+  
+  for (i in seq_along(eventDays)) {
+    datSoFar <- dat[dat$entry < eventDays[i], ]
+    datSoFar$status[datSoFar$exit > eventDays[i]] <- 1
+    datSoFar$time <- pmin(datSoFar$exit, eventDays[i]) - datSoFar$entry
+    
+    logEValues[i] <- log(saviLogrankTest(Surv(time, status) ~ intervention, 
+                                         data=datSoFar, 
+                                         designObj=designObj)$eValue)
+  }
+  
+  exp(stepfun(eventDays, c(0, logEValues))(days))
+}
+
+days <- 0:as.numeric(max(trial$dateLastFup) - studyStart)
+
+eBenefit <- eValueSequence(trial, designObjBenefit, days)
+eHarm <- eValueSequence(trial, designObjHarm, days)
+```
+
+On the calendar scale one analysis of the complete data set suffices. The reason is that the e-value at a calendar day only involves the events up to that day and the participants who were at risk at those events, none of which changes when later data are added.
+
+```{r}
+plotEValues(studyStart + days, eBenefit, alpha=alpha, ylim=c(1/1000, 1000),
+            xlab="Calendar date",
+            main="Infection: benefit (green) and harm (red)")
+plotEValues(studyStart + days, eHarm, alpha=alpha, col="darkred", add=TRUE)
+
+c("benefit"=tail(eBenefit, 1), "harm"=tail(eHarm, 1))
+```
+
+The e-value for benefit grows, and the e-value for harm becomes very small.
+
+For comparison, the same data on the participant time scale, where each participant is followed from the own date of randomisation:
+
+```{r}
+eBenefitParticipant <- eValueSequence(trial, designObjBenefit, days, 
+                                      timeScale="participant")
+
+c("calendar"=tail(eBenefit, 1), "participant"=tail(eBenefitParticipant, 1))
+```
+
+The two time scales lead to different risk sets, and thus to different e-values. The time scale is part of the design, and should be chosen before the data are seen.
+
+# 6. <a name = "strata">Several hospitals: stratification by multiplication</a>
+The logrank test assumes that all participants at risk at the same time have the same baseline hazard. If the trial runs in hospitals with different baseline hazards, as is the case in the example, then it is better to account for this. Ignoring the hospitals does not affect the type I error, but the differences between the hospitals can blur the difference between the groups.
+
+To account for strata we compute an e-value sequence per stratum, and multiply them. The product of e-values of different strata is again an e-value: the probability that it ever reaches `1/alpha` is at most `alpha` if the null hypothesis holds.
+
+```{r}
+hospitals <- c("A", "B")
+
+eBenefitPerHospital <- sapply(hospitals, function(hospital) {
+  eValueSequence(trial[trial$hospital == hospital, ], designObjBenefit, days)
+})
+
+eBenefitStratified <- apply(eBenefitPerHospital, 1, prod)
+
+tail(cbind(eBenefitPerHospital, "stratified"=eBenefitStratified, 
+           "pooled"=eBenefit), 3)
+```
+
+In this example the stratified e-value at the end is `r round(tail(eBenefitStratified, 1), 1)`, compared to `r round(tail(eBenefit, 1), 1)` without stratification.
+
+```{r}
+plotEValues(studyStart + days, eBenefitStratified, alpha=alpha, 
+            ylim=c(1/10, 1000), col="blue", xlab="Calendar date",
+            main="Infection, benefit: stratified (blue), hospitals A and B")
+plotEValues(studyStart + days, eBenefitPerHospital[, "A"], alpha=alpha, 
+            col="darkgreen", add=TRUE)
+plotEValues(studyStart + days, eBenefitPerHospital[, "B"], alpha=alpha, 
+            col="green3", add=TRUE)
+```
+
+Before a hospital has its first event its e-value is one, so that it does not change the product. Hospitals can therefore join at any time.
+
+# 7. <a name = "meta">Several trials: a first look at meta-analysis</a>
+Trials are combined in the same manner as strata. Suppose that a second trial studies the same treatment as the trial of [Section 1](#firstLogrank). It is larger, with 4,000 participants, it starts 40 days later, and its true hazard ratio is 0.7. Each trial has its own design.
+
+```{r}
+designObj2 <- designSaviLogrank(hrMin=0.7, alpha=alpha, alternative="less")
+
+startDay2 <- 40
+followUp2 <- 140
+
+# 7.5% of the placebo group of trial 2 has the event in 140 days
+lambdaP2 <- 1 - (1 - 0.075)^(1/followUp2)
+
+dat2 <- generateSurvData(nP=2000, nT=2000, lambdaP=lambdaP2, 
+                         lambdaT=0.7*lambdaP2, endTime=followUp2, seed=20)
+
+res2 <- saviLogrankTest(Surv(time, status) ~ group, data=dat2, 
+                        designObj=designObj2)
+
+# On the time line of trial 1, trial 2 starts at day 40
+eValues2 <- eValuePerDay(res2, days=(1:followUp) - startDay2)
+
+eValuesMeta <- eValues * eValues2
+```
+
+```{r}
+plotEValues(1:followUp, eValuesMeta, alpha=alpha, col="blue", 
+            ylim=c(1/100, 1e9),
+            main="Trial 1 (dark green), trial 2 (green) and their product (blue)")
+plotEValues(1:followUp, eValues, alpha=alpha, col="darkgreen", add=TRUE)
+plotEValues(1:followUp, eValues2, alpha=alpha, col="green3", add=TRUE)
+
+firstDay <- function(eValues) which(eValues >= 1/alpha)[1]
+
+c("trial1"=firstDay(eValues), "trial2"=firstDay(eValues2), 
+  "meta"=firstDay(eValuesMeta))
+```
+
+The product can reach the threshold before either of the trials does, since it uses the events of both. In the first 40 days the product equals the e-value of the first trial. A meta-analysis that at first consists of a single trial is thus allowed, and so is the addition of a trial that was not foreseen when the first one started.
+
+## Type I error of the product
+Under the null hypothesis each trial by itself reaches `1/alpha` with probability at most `alpha`. The probability that at least one of two trials does so is larger. The product, however, is a single e-value, and is itself controlled at `alpha`. We simulate both trials with a true hazard ratio of 1.
+
+```{r}
+nSimMeta <- 100
+rejectNull <- matrix(nrow=nSimMeta, ncol=3, 
+                     dimnames=list(NULL, c("trial1", "trial2", "meta")))
+
+for (i in 1:nSimMeta) {
+  null1 <- generateSurvData(nP=nPerGroup, nT=nPerGroup, lambdaP=lambdaP, 
+                            lambdaT=lambdaP, endTime=followUp, seed=3000+i)
+  null2 <- generateSurvData(nP=2000, nT=2000, lambdaP=lambdaP2, 
+                            lambdaT=lambdaP2, endTime=followUp2, seed=6000+i)
+  
+  eNull1 <- eValuePerDay(
+    saviLogrankTest(Surv(time, status) ~ group, data=null1, 
+                    designObj=designObj), days=1:followUp)
+  eNull2 <- eValuePerDay(
+    saviLogrankTest(Surv(time, status) ~ group, data=null2, 
+                    designObj=designObj2), days=(1:followUp) - startDay2)
+  
+  rejectNull[i, ] <- c(any(eNull1 >= 1/alpha), any(eNull2 >= 1/alpha), 
+                       any(eNull1*eNull2 >= 1/alpha))
+}
+
+colSums(rejectNull)
+```
+
+The product reached the threshold in `r sum(rejectNull[, "meta"])` of the `r nSimMeta` simulated pairs of trials.
+
+# Concluding remarks
+The savi logrank test yields an e-value for time-to-event data that can be monitored at every event, without a schedule of interim analyses. What has to be fixed in advance is the design: the tolerable type I error, the direction of the test, and the minimal clinically relevant hazard ratio. When participants enter at different dates and the calendar date is the relevant time scale, the entry times should be provided, such that each participant is only at risk after entry. Strata and trials are combined by multiplying their e-values, and the product is compared to the same threshold `1/alpha`. This multiplication is the basis of the meta-analyses in the next documents.
+
+The savi logrank test is described in ter Schure, Pérez-Ortiz, Ly and Grünwald (2024), "The anytime-valid logrank test: Error control under continuous monitoring with unlimited horizon", and the general theory in Grünwald, de Heide and Koolen (2024), "Safe testing".

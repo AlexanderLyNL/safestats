@@ -1,5 +1,5 @@
 ---
-title: "X. Live meta-analysis: Monitoring the evidence of several sites as the participants come in"
+title: "Meta III Dynamic individual participant data meta-analysis: monitoring accumulating evidence across multiple sites as participants are enrolled and each study remains ongoing"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >

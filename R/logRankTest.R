@@ -359,11 +359,26 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     #
     # but to avoid rounding errors zStat is used instead
     #
+    # Note: The Gaussian test uses the e-variable type of the design
+    #
+    gaussianEType <- designObj[["eType"]]
+
+    if (is.null(gaussianEType))
+      gaussianEType <- "mom"
+
+    tempParameter <- matchEParameterWith(
+      "parameter"=NULL,
+      "analysisType"="z",
+      "esMin"=phiS, "sigma"=1,
+      "alternative"=alternative,
+      "eType"=gaussianEType, exact=FALSE
+    )
+
     computeGaussianEValue <- function(z, nEff) {
       tempResult <- saviZTestStat(
-        "z"=unname(z - sqrt(nEff)*log(h0)), "parameter"=1/2*phiS^2,
+        "z"=unname(z - sqrt(nEff)*log(h0)), "parameter"=tempParameter,
         "n1"=nEff, "n2"=NULL, "alternative"=alternative,
-        "paired"=FALSE, "sigma"=1, "eType"="mom")
+        "paired"=FALSE, "sigma"=1, "eType"=gaussianEType)
       return(tempResult)
     }
 
@@ -475,10 +490,24 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 
   phiS <- log(designObj[["parameter"]])
 
-  tempResult <- saviZTestStat("z"=unname(zStat), "parameter"=phiS^2/2,
+  gaussianEType <- designObj[["eType"]]
+
+  if (is.null(gaussianEType))
+    gaussianEType <- "mom"
+
+  tempParameter <- matchEParameterWith(
+    "parameter"=NULL,
+    "analysisType"="z",
+    "esMin"=phiS, "sigma"=1,
+    "alternative"=designObj[["alternative"]],
+    "eType"=gaussianEType, exact=FALSE
+  )
+
+  tempResult <- saviZTestStat("z"=unname(zStat), "parameter"=tempParameter,
                               "n1"=nEff, "n2"=NULL,
-                              "alternative"=designObj[["alternative"]], "paired"=FALSE, "sigma"=1,
-                              "eType"="mom")
+                              "alternative"=designObj[["alternative"]],
+                              "paired"=FALSE, "sigma"=1,
+                              "eType"=gaussianEType)
 
   eValue <- tempResult[["eValue"]]
   names(eValue) <- "e"
@@ -690,7 +719,7 @@ designSaviLogrank <- function(
 
     result <- designSaviZ("meanDiffMin"=meanDiffMin , "power"=power,
                           "alpha"=alpha, "nPlan"=nEvents,
-                          "alternative"=alternative,
+                          "alternative"=alternative, "eType"=eType,
                           "meanDiffTrue"=meanDiffTrue,
                           "sigma"=1, "testType"="oneSample",
                           "pb"=pb, "seed"=seed, "nSim"=nSim, "nBoot"=nBoot,
@@ -1788,7 +1817,7 @@ computeLogrankNEvents <- function(hrMin, beta=NULL, m0=50000, m1=50000, alpha=0.
                                   nSim=1e3L, nBoot=nSim, groupSizePerTimeFunction = returnOne,
                                   nMax=NULL, parameter=NULL, digits = getOption("digits"), pb=TRUE,
                                   power=NULL, hrTrue=NULL, seed=NULL,
-                                  wantSamplePaths=TRUE, wantSimData=FALSE) {
+                                  wantSamplePaths=TRUE, wantSimData=FALSE, ...) {
 
   # TODO(Alexander): Remove in v0.9.3
   #
