@@ -23,7 +23,8 @@ computeLogrankNEvents(
   hrTrue = NULL,
   seed = NULL,
   wantSamplePaths = TRUE,
-  wantSimData = FALSE
+  wantSimData = FALSE,
+  ...
 )
 }
 \arguments{
@@ -82,6 +83,8 @@ hrMin.}
 \item{wantSamplePaths}{logical, if \code{TRUE} then also outputs the sample paths.}
 
 \item{wantSimData}{logical. If \code{TRUE}, then output the simulated data.}
+
+\item{...}{further arguments to be passed to or from methods.}
 }
 \value{
 a list which contains at least nEvents (also as n1Plan), the mean number of events n1Mean, and adapted

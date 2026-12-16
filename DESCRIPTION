@@ -4,20 +4,45 @@ Title: Safe Anytime-Valid Inference
 Version: 0.9.1
 Date: 2026-12-18
 Authors@R: c(
-  person("Alexander", "Ly", email = "alexander.ly.nl@gmail.com",
-  role = c("cre", "aut")),
-  person("Rosanne", "Turner", email = "rosanne.turner@cwi.nl",
-  role = "aut"),
-  person("Yongqi", "Wang", email = "yongqi.wang@cwi.nl",
-  role = "aut"),
-  person("Muriel Felipe", "Perez-Ortiz", email = "m.f.perez.ortiz@tue.nl",
-  role = c("ctb")),
-  person("Udo", "Boehm", email = "udo.boehm@cwi.nl",
-  role = c("ctb")),
-  person("Judith", "ter Schure", email = "Judith.ter.Schure@cwi.nl",
-  role = c("ctb")),
-  person("Peter", "Grunwald", email = "Peter.Grunwald@cwi.nl",
-  role = c("ctb"))
+  person("Alexander", "Ly", 
+    email = "alexander.ly.nl@gmail.com",
+    role = c("cre", "aut")),
+  person("Rosanne", "Turner", 
+    email = "rosanne.turner@cwi.nl",
+    role = "aut"),
+  person("Yongqi", "Wang", 
+    email = "yongqi.wang@cwi.nl",
+    role = "aut"),
+  person("Muriel Felipe", 
+    "Perez-Ortiz", email = "m.f.perez.ortiz@tue.nl",
+    role = c("aut")),
+  person("Udo", "Boehm", 
+    email = "udo.boehm@cwi.nl",
+    role = c("ctb")),
+  person("Judith", "ter Schure", 
+    email = "Judith.ter.Schure@cwi.nl",
+    role = c("ctb")),
+  person("Peter", "Grunwald", 
+    email = "Peter.Grunwald@cwi.nl",
+    role = c("ctb")),
+  person(
+    give="Dutch Research Council",
+    role = "fnd",
+    comment = "The contribution of Alexander Ly to this software package is part 
+    of the project 'Increasing Scientific Efficiency with Sequential Methods' 
+    with file number VI.Veni.211G.040 of the NWO Talent Programme Veni, which 
+    is (partly) finance by the Dutch Research Council (NWO) under the grant 
+    https://doi.org/10.61686/SBVXT25071."), 
+  person("European Union",
+    role = "fnd",
+    comment = "This package is also partially supported by the 
+    PROACT EU-Response consortium, which received funding from the 
+    European Union's Horizon Europe research and innovation programme 
+    under grant agreement No 101156304. Views and opinioins expressed 
+    are those of the author(s) only and do not necessarily reflect 
+    those of the European Union or the Health and Digital Exercutive Agency. 
+    Neither the European Union nor the granting authoriy can be held 
+    responsible for them.")
   )
 Maintainer: Alexander Ly <alexander.ly.nl@gmail.com>
 Description: Functions to design and apply tests that are anytime valid. The
