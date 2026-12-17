@@ -510,11 +510,11 @@ print.saviDesign <- function(x, digits = getOption("digits"), prefix = "\t", ...
 
       if (!is.null(itemValue)) {
         if (item=="parameter") {
-          displayList[[paste("parameter:")]] <- itemValueString
+          displayList[["relevance effect size"]] <- itemValueString
         } else if (item=="alpha") {
           displayList[["alphaR"]] <- itemValueString
         } else if (item=="Reject H_R") {
-          displayList[["Reject H_R: e-relevance <= 1/alphaR"]] <- itemValueString
+          displayList[["Reject H_R: e-relevance <= alphaR"]] <- itemValueString
         }
       }
     }

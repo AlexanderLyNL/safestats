@@ -1030,7 +1030,8 @@ designSaviZ <- function(
     "parameter"=parameter, "power"=power, "beta"=beta, "alpha"=alpha,
     "alternative"=alternative, "eType"=eType, "sigma"=sigma,
     "relevanceTest"=relevanceTest, "relevanceSize"=relevanceSize,
-    "alphaRelevance"=alphaRelevance, "betaDefault"=betaDefault)
+    "alphaRelevance"=alphaRelevance, "betaDefault"=betaDefault,
+    "esMinFollows"=is.null(meanDiffMin) && !is.null(nPlan))
 
   meanDiffMin <- checkedInput[["esMin"]]
   meanDiffTrue <- checkedInput[["esTrue"]]
@@ -1109,6 +1110,28 @@ designSaviZ <- function(
       "nPlan"=nPlan, "alpha"=alpha,
       "alternative"=alternative, "testType"=testType,
       "parameter"=parameter, "eType"=eType)
+  }
+
+  # Note: In scenario 3 the design finds the minimal effect size. The
+  # relevance test then refers to that effect size, unless a relevanceSize
+  # is given.
+  if (isTRUE(relevanceTest) && !is.null(designScenario) &&
+      designScenario %in% c("3", "3b") &&
+      is.null(tempResult[["relevanceTestSim"]])) {
+    relevanceParameter <- matchRelevanceParameterWith(
+      "relevanceSize"=relevanceSize, "esMin"=tempResult[["esMin"]],
+      "esTrue"=meanDiffTrue)
+
+    if (is.null(relevanceParameter) || !is.finite(relevanceParameter))
+      saviStop("Can't run a minimal efficacy analysis: the design has no ",
+               "minimal effect size, and no relevanceSize is given.")
+
+    tempResult[["relevanceTest"]] <- TRUE
+    tempResult[["relevanceTestSim"]] <- list(
+      "parameter"=unname(relevanceParameter),
+      "alpha"=matchAlphaRelevanceWith(
+        "alphaRelevance"=alphaRelevance, "alpha"=alpha, "power"=power,
+        "beta"=NULL, "betaDefault"=betaDefault))
   }
 
   if (is.null(designScenario)) {

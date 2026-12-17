@@ -84,6 +84,9 @@ computeZOrTStatPath <- function(analysisType, testType, x1, x2=NULL,
 #' meanDiffTrue for "z".
 #' @param sigma numeric > 0, the standard deviation, only used for "z".
 #'
+#' @param esMinFollows logical, \code{TRUE} if the design computes the
+#' minimal effect size from the planned sample size, so that a relevance
+#' test does not need one as input. Default \code{FALSE}.
 #' @return a list with the checked esMin, esTrue, parameter, power, beta,
 #' relevanceSize and alphaRelevance.
 #' @export
@@ -97,7 +100,7 @@ checkDesignSaviZOrTInput <- function(
     alternative=c("twoSided", "greater", "less"),
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow", "lai"), sigma=1,
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
-    betaDefault=0.2) {
+    betaDefault=0.2, esMinFollows=FALSE) {
   analysisType <- match.arg(analysisType)
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
@@ -148,7 +151,9 @@ checkDesignSaviZOrTInput <- function(
       "relevanceSize"=relevanceSize, "esMin"=esMin,
       "esTrue"=esTrue)
 
-    if (is.null(relevanceSize))
+    # Note: If the design itself finds the minimal effect size (given the
+    # planned sample size), then the relevance test refers to that one
+    if (is.null(relevanceSize) && !esMinFollows)
       saviStop("Can't run a minimal efficacy analysis without relevanceSize or ",
                esMinName)
 

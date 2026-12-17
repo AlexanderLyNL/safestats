@@ -653,3 +653,33 @@ test_that("the progress bar only appears for long computations", {
   atOnce <- createSaviProgressBar(TRUE, title="", delay=0)
   expect_output({atOnce$update(0.5); atOnce$close()})
 })
+
+test_that("designs that find the minimal effect size can have a relevance test", {
+  set.seed(16)
+  x <- rnorm(40, mean=0.5)
+
+  for (power in list(0.8, NULL)) {
+    designObj <- designSaviT(nPlan=40, power=power, testType="oneSample",
+                             relevanceTest=TRUE, alphaRelevance=0.05,
+                             nSim=100, seed=1, pb=FALSE)
+
+    expect_true(designObj$relevanceTest)
+    expect_equal(designObj$relevanceTestSim$parameter, unname(designObj$esMin))
+    expect_equal(designObj$relevanceTestSim$alpha, 0.05)
+    expect_true(is.finite(saviTTest(x, designObj=designObj)$eRelevance))
+
+    designZ <- designSaviZ(nPlan=40, power=power, testType="oneSample",
+                           relevanceTest=TRUE, alphaRelevance=0.05,
+                           nSim=100, seed=1, pb=FALSE)
+    expect_equal(designZ$relevanceTestSim$parameter, unname(designZ$esMin))
+    expect_true(is.finite(saviZTest(x, designObj=designZ)$eRelevance))
+  }
+
+  # A relevance size that is given is used
+  designObj <- designSaviT(nPlan=40, power=0.8, testType="oneSample",
+                           relevanceTest=TRUE, relevanceSize=0.3,
+                           nSim=100, seed=1, pb=FALSE)
+  expect_equal(designObj$relevanceTestSim$parameter, 0.3)
+
+  expect_output(print(designObj), "Reject H_R: e-relevance <= alphaR")
+})

@@ -129,8 +129,8 @@ test_that("Errors of the package have a class", {
   expect_error(designSaviT(deltaMin=0.5, alpha=2), class="saviError")
   expect_error(designSaviT(deltaMin=0.5, alpha=2), "alpha < 1 is not TRUE")
   expect_error(designSaviZ(meanDiffMin=0.5, sigma=-1), class="saviInputError")
-  expect_error(designSaviT(relevanceTest=TRUE, nPlan=10),
-               "without relevanceSize or deltaMin", class="saviInputError")
+  expect_error(safestats:::checkDesignSaviZOrTInput("t", relevanceTest=TRUE),
+               "without relevanceSize or", class="saviInputError")
   expect_error(saviTTest(rnorm(5), paired=TRUE, deltaMin=0.5),
                class="saviInputError")
 
