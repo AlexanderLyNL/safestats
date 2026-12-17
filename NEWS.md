@@ -2,6 +2,23 @@
 
 ## New
 
+- **`metaStop` in `saviIpdMa()` and `simulateIpdMaOrders()`.** With
+  `metaStop=FALSE` there is no stopping at the level of the meta-analysis:
+  all participants are processed and the meta e-values are the products of
+  the e-values of the sites at the end. With `siteStop=TRUE` each site is
+  then a sequential study that stops by itself. Default `TRUE`, as before.
+
+- **Strata for the one-sample z-test in `saviIpdMa()`.** The new argument
+  `strataCol` names a column with two strata. The mean of a site is then the
+  unweighted average of its two stratum means, (m1 + m2)/2, instead of the
+  mean of all its participants. Its variance is sigma^2/nEff with
+  nEff = 4 n1 n2/(n1 + n2), which is used as the sample size of the z-test.
+  The e-values of a site are 1 until both
+  strata have `nStratumMin` (default 3) participants. This is the analysis
+  of the choosing or rejecting study of Shafir (1993). Off by default, also
+  available in the formula interface and in `simulateIpdMaOrders()`, where it
+  is vectorised.
+
 - **imom for the t-test.** `designSaviT(eType="imom")` and the resulting
   `saviTTest()` now work (they failed with "Can't compute the batched planned
   sample size"). The e-value integrates the ratio of the noncentral to the
@@ -12,6 +29,20 @@
   deltaMin, as for the z-test. (Before, the never-working t-test code mapped
   deltaMin to tau = |deltaMin|.) A design with imom takes roughly a minute
   per 1,000 simulations, about twenty times longer than with mom.
+- **imom in the z-test aligned.** When `designSaviZ(nPlan=, power=,
+  eType="imom")` derives the detectable effect size, it now uses
+  tau = delta^2, as the rest of the z-test does (it used tau = |delta| in
+  this one place). The reported effect size and parameter of such designs
+  change accordingly.
+- **Bug fix, plots of meta-analyses with very large e-values.** `plot()` of
+  a 'saviMa', 'saviIpdMa' or 'saviNma' object stopped with "need finite
+  'ylim' values" when a meta e-value exceeded about 1e278 (found with the
+  Many Labs 2 data of Gray & Wegner, log meta e-value 849). The curves are
+  drawn up to 1e300 as before; the axis limits now stay finite.
+- **Order simulations of correlations are fast.** `simulateIpdMaOrders()`
+  now also uses the vectorised method for `analysisType="correlation"` (one
+  and two groups), with `computeIpdMaCorrelationPaths()`. Before, these fell
+  back to one `saviIpdMa()` call per order.
 - **Least favourable g for the anova.** `designSaviAnova()`,
   `designSaviAncova()` and `computeGAnova()` gain
   `deltaMinRule=c("oneGroup", "leastFavourable")`. The default is unchanged

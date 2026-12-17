@@ -20,8 +20,11 @@ saviIpdMa(dat, ...)
   wantPaths = TRUE,
   nPlanLimit = FALSE,
   siteStop = FALSE,
+  metaStop = TRUE,
   analysisType = c("auto", "t", "z", "correlation", "ancova"),
   nEffMin = 2,
+  strataCol = NULL,
+  nStratumMin = 3,
   siteCol = "site",
   outcomeCol = "outcome",
   outcome2Col = "outcome2",
@@ -72,6 +75,15 @@ own e-value is at least 1/alpha, or its own e-relevance value is at most
 alphaRelevance, and its later participants are ignored. Default
 \code{FALSE}: the sites continue until the meta-analysis stops.}
 
+\item{metaStop}{logical, if \code{TRUE} (default) the analysis stops as
+soon as the meta e-value is at least 1/alphaMeta, or the meta e-relevance
+value is at most alphaRelevanceMeta. If \code{FALSE} there is no stopping
+at the level of the meta-analysis, and alphaMeta and alphaRelevanceMeta
+are not used: all participants are processed, and the meta e-values are
+the products of the e-values of the sites at the end. Together with
+\code{siteStop=TRUE} each site is then a sequential study that stops by
+itself, independently of the other sites.}
+
 \item{analysisType}{either "auto" (default), "t", "z", "correlation", or
 "ancova".
 With "auto" the analysis is a t-test or a z-test depending on the function
@@ -80,6 +92,16 @@ that made the designObj, and "correlation" if its testName is set to
 
 \item{nEffMin}{numeric > 0, for correlations the e-values of a site are 1
 as long as its effective sample size is smaller than nEffMin. Default 2.}
+
+\item{strataCol}{character string, the name of a column of dat with two
+strata, for instance the two versions of a question. Only for a one-sample
+z-test. The mean of a site is then the unweighted average of the means of
+its two strata, instead of the mean of all its participants. See the
+section on strata. \code{NULL} (default) means no strata.}
+
+\item{nStratumMin}{integer > 0, with strataCol the e-values of a site are
+1 as long as one of its strata has fewer than nStratumMin participants.
+Default 3.}
 
 \item{siteCol, outcomeCol, outcome2Col, groupCol}{character strings, the names
 of the columns of dat with the site, the outcome, the second outcome, and
@@ -241,6 +263,25 @@ On the right-hand side the first term is the group and the further terms
 are the covariates. The terms may be expressions, such as
 \code{log(outcome) ~ group | site}. Interactions are not available. If the
 formula has no bar, the site is taken from the column \code{siteCol}.
+}
+
+\section{Strata (strataCol)}{
+
+This option is for a one-sample z-test in which each participant belongs
+to one of two strata, and the quantity of interest is the unweighted
+average of the two stratum means. An example is the choosing or rejecting
+study of Shafir (1993): one half of the participants is asked which parent
+to award custody, the other half which parent to deny it, and the
+hypothesis is on the average of the two shares that pick the same parent.
+
+With the stratum means m1 and m2 of a site, and n1 and n2 the number of
+its participants in the two strata, the average (m1 + m2)/2 has variance
+sigma^2 (1/n1 + 1/n2)/4 = sigma^2/nEff, with the effective sample size
+nEff = 4 n1 n2/(n1 + n2). The test statistic is
+z = sqrt(nEff) ((m1 + m2)/2 - h0)/sigma, and the e-values are those of the
+one-sample z-test with nEff observations. For equally large strata nEff is
+the number of participants of the site, and the analysis equals the one
+without strata. Otherwise nEff is smaller.
 }
 
 \examples{

@@ -102,3 +102,26 @@ test_that("The t-test can be designed and run with the imom e-variable", {
                              pb=FALSE)
   expect_equal(unname(designFromN$parameter), unname(designFromN$esMin)^2)
 })
+
+test_that("The z-test uses tau = delta^2 for imom throughout", {
+  # From a minimal effect size to tau
+  designFromEffect <- designSaviZ(meanDiffMin=0.6, sigma=1.5, eType="imom",
+                                  nPlan=30, nSim=10, pb=FALSE)
+  expect_equal(unname(designFromEffect$parameter), (0.6/1.5)^2)
+
+  # From a planned sample size to the effect size and its tau
+  designFromN <- designSaviZ(nPlan=30, power=0.8, eType="imom", nSim=10,
+                             pb=FALSE)
+  expect_equal(unname(designFromN$parameter), unname(designFromN$esMin)^2)
+})
+
+test_that("Meta-analyses with huge e-values can be plotted", {
+  designObj <- designSaviZ(meanDiffMin=0.5)
+  res <- saviMa(yi=rep(3, 12), vi=rep(0.01, 12), designObj=designObj)
+
+  expect_true(res$logMetaE > log(1e300))
+
+  pdf(NULL)
+  on.exit(dev.off())
+  expect_error(suppressWarnings(plot(res)), NA)
+})

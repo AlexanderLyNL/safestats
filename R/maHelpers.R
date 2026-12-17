@@ -62,6 +62,9 @@ checkOneSample <- function(x, nMin=1) {
 #' @param testType either "oneSample", "paired", or "twoSample".
 #' @param relevanceTest logical, if \code{TRUE} then also the e-relevance
 #' value is computed.
+#' @param strataAverage logical, if \code{TRUE} the two groups of siteStats
+#' are the two strata of a one-sample z-test, of which the unweighted
+#' average of the means is tested. Default \code{FALSE}.
 #'
 #' @returns a list with eValue and eRelevance, or \code{NULL} if there are
 #' not yet enough participants to compute the test statistic.
@@ -82,7 +85,8 @@ computeIpdMaSiteEValues <- function(
     siteStats, centreX=0, designObj,
     analysisType=c("t", "z", "correlation"),
     testType=c("oneSample", "paired", "twoSample"),
-    relevanceTest=FALSE, nuMin=3, nEffMin=2) {
+    relevanceTest=FALSE, nuMin=3, nEffMin=2,
+    strataAverage=FALSE, nStratumMin=3) {
 
   analysisType <- match.arg(analysisType)
   testType <- match.arg(testType)
@@ -149,6 +153,15 @@ computeIpdMaSiteEValues <- function(
     # Note: The centring cancels in the difference of the means
     #
     meanObs <- siteStats[2]/n1-siteStats[8]/n2
+  } else if (strataAverage) {
+    # Note: A one-sample z-test on the unweighted average of the two stratum
+    # means, which has variance sigma^2 (1/n1+1/n2)/4 = sigma^2/nEff
+    #
+    if (n1 < nStratumMin || n2 < nStratumMin)
+      return(list("eValue"=1, "eRelevance"=if (relevanceTest) 1 else NULL))
+
+    meanObs <- centreX+(siteStats[2]/n1+siteStats[8]/n2)/2
+    n1 <- nEff <- 4*n1*n2/(n1+n2)
   } else {
     if (n1 < 1 || (analysisType=="t" && n1 < 2))
       return(NULL)

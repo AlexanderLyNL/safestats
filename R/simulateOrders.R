@@ -22,6 +22,10 @@
 #' @param testType either "oneSample", "paired" or "twoSample".
 #' @param relevanceTest logical, whether e-relevance values are computed.
 #' @param nuMin numeric, as in \code{\link{saviIpdMa}}.
+#' @param strataAverage,nStratumMin as in \code{\link{saviIpdMa}} with
+#' strataCol: if strataAverage is \code{TRUE} the two groups are the two
+#' strata of a one-sample z-test, and the e-values are 1 (zero on the log
+#' scale) as long as a stratum has fewer than nStratumMin observations.
 #'
 #' @return \code{NULL} if the e-variable of the design is not available in
 #' vectorised form. Otherwise a list with the numeric vectors logE and
@@ -40,7 +44,7 @@ computeIpdMaSitePaths <- function(
     n1, sum1, sumSq1, n2=NULL, sum2=NULL, sumSq2=NULL, centreX=0,
     designObj, analysisType=c("t", "z"),
     testType=c("oneSample", "paired", "twoSample"),
-    relevanceTest=FALSE, nuMin=3) {
+    relevanceTest=FALSE, nuMin=3, strataAverage=FALSE, nStratumMin=3) {
 
   analysisType <- match.arg(analysisType)
   testType <- match.arg(testType)
@@ -58,6 +62,10 @@ computeIpdMaSitePaths <- function(
     isComputed <- n1 >= 1 & n2 >= 1
     nEff <- n1*n2/(n1+n2)
     meanObs <- sum1/n1-sum2/n2
+  } else if (strataAverage) {
+    isComputed <- n1 >= nStratumMin & n2 >= nStratumMin
+    nEff <- 4*n1*n2/(n1+n2)
+    meanObs <- centreX+(sum1/n1+sum2/n2)/2
   } else {
     isComputed <- n1 >= 1 & !(analysisType=="t" & n1 < 2)
     nEff <- n1
@@ -66,6 +74,15 @@ computeIpdMaSitePaths <- function(
 
   logE <- logERelevance <- rep(NA_real_, nTotal)
   index <- which(isComputed)
+
+  # Note: With strata the e-values are 1 until both strata are large enough
+  #
+  if (strataAverage) {
+    logE[!isComputed] <- 0
+
+    if (relevanceTest)
+      logERelevance[!isComputed] <- 0
+  }
 
   if (length(index)==0)
     return(list("logE"=logE, "logERelevance"=logERelevance))
@@ -152,6 +169,98 @@ computeIpdMaSitePaths <- function(
   return(list("logE"=logE, "logERelevance"=logERelevance))
 }
 
+#' Helper function: e-values of a site for correlations, at many moments
+#'
+#' The vectorised counterpart of the correlation part of
+#' \code{computeIpdMaSiteEValues}: the savi z-test on the Fisher
+#' z-transformed sample correlation (one group), or on the difference of two
+#' of these (two groups), computed from running sums at each of a number of
+#' moments in the life of a site.
+#'
+#' @inheritParams computeIpdMaSitePaths
+#' @param corSums list with the running sums of the second (centred) outcome,
+#' of its squares and of the cross-products with the first outcome: sumY1,
+#' sumSqY1 and sumXY1, and for two groups also sumY2, sumSqY2 and sumXY2.
+#' @param nEffMin numeric > 0, the e-values are 1 as long as the effective
+#' sample size is below nEffMin.
+#'
+#' @return a list with logE and logERelevance, \code{NA} where there are too
+#' few observations for a correlation (fewer than four per group), or
+#' \code{NULL} if the e-variable has no vectorised form.
+computeIpdMaCorrelationPaths <- function(
+    n1, sum1, sumSq1, n2=NULL, sum2=NULL, sumSq2=NULL, corSums,
+    designObj, testType=c("oneSample", "twoSample"),
+    relevanceTest=FALSE, nEffMin=2) {
+  testType <- match.arg(testType)
+  isTwoSample <- testType=="twoSample"
+  alternative <- designObj[["alternative"]]
+  nTotal <- length(n1)
+
+  computeCor <- function(n, sumX, sumSqX, sumY, sumSqY, sumXY) {
+    ssX <- sumSqX-sumX^2/n
+    ssY <- sumSqY-sumY^2/n
+    ssXY <- sumXY-sumX*sumY/n
+
+    someCor <- suppressWarnings(pmax(pmin(ssXY/sqrt(ssX*ssY), 1), -1))
+    someCor[!(ssX > 0 & ssY > 0)] <- NA_real_
+    someCor
+  }
+
+  isComputed <- n1 >= 4
+
+  if (isTwoSample)
+    isComputed <- isComputed & n2 >= 4
+
+  logE <- logERelevance <- rep(NA_real_, nTotal)
+  index <- which(isComputed)
+
+  if (length(index)==0)
+    return(list("logE"=logE, "logERelevance"=logERelevance))
+
+  r1 <- computeCor(n1[index], sum1[index], sumSq1[index],
+                   corSums[["sumY1"]][index], corSums[["sumSqY1"]][index],
+                   corSums[["sumXY1"]][index])
+  n1Now <- n1[index]-3
+
+  if (isTwoSample) {
+    r2 <- computeCor(n2[index], sum2[index], sumSq2[index],
+                     corSums[["sumY2"]][index], corSums[["sumSqY2"]][index],
+                     corSums[["sumXY2"]][index])
+    n2Now <- n2[index]-3
+    nEff <- n1Now*n2Now/(n1Now+n2Now)
+  } else {
+    r2 <- 0
+    nEff <- n1Now
+  }
+
+  zStat <- sqrt(nEff)*(atanh(r1)-atanh(r2))
+
+  # No evidence yet: too small a sample, or a correlation of exactly +/- 1
+  isNeutral <- nEff < nEffMin | !is.finite(zStat)
+  zStat[isNeutral] <- 0
+
+  eValues <- computeZEValuePath(
+    "z"=zStat, "nEff"=nEff, "parameter"=designObj[["parameter"]],
+    "alternative"=alternative, "sigma"=1, "eType"=designObj[["eType"]])
+
+  if (is.null(eValues))
+    return(NULL)
+
+  eValues[isNeutral] <- 1
+  logE[index] <- log(eValues)
+
+  if (relevanceTest) {
+    eRelevance <- computeZRelevancePath(
+      "z"=zStat, "nEff"=nEff,
+      "parameter"=designObj[["relevanceTestSim"]][["parameter"]],
+      "alternative"=alternative, "sigma"=1)
+    eRelevance[isNeutral] <- 1
+    logERelevance[index] <- log(eRelevance)
+  }
+
+  return(list("logE"=logE, "logERelevance"=logERelevance))
+}
+
 #' Helper function: One order of arrival of a savi IPD meta-analysis
 #'
 #' Runs the analysis of \code{\link{saviIpdMa}} for one order of the
@@ -188,13 +297,21 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
   nTotal <- prepared[["nTotal"]]
   relevanceTest <- prepared[["relevanceTest"]]
   siteStop <- prepared[["siteStop"]]
-  isTwoSample <- prepared[["testType"]]=="twoSample"
+  strataAverage <- isTRUE(prepared[["strataAverage"]])
+
+  # Note: The two strata use the running sums of the two groups
+  isTwoSample <- prepared[["testType"]]=="twoSample" || strataAverage
 
   logThreshold <- log(1/prepared[["alpha"]])
   logThresholdRelevance <- if (relevanceTest)
     log(prepared[["alphaRelevance"]]) else -Inf
-  logThresholdMeta <- log(1/prepared[["alphaMeta"]])
-  logThresholdRelevanceMeta <- log(prepared[["alphaRelevanceMeta"]])
+  # Note: Without stopping at the level of the meta-analysis the thresholds
+  # can't be reached. A prepared list without metaStop stops as before.
+  metaStop <- !isFALSE(prepared[["metaStop"]])
+
+  logThresholdMeta <- if (metaStop) log(1/prepared[["alphaMeta"]]) else Inf
+  logThresholdRelevanceMeta <- if (metaStop)
+    log(prepared[["alphaRelevanceMeta"]]) else -Inf
 
   ## The participants per site, in the order of arrival ----
   #
@@ -207,6 +324,8 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
   arrival <- arrival[bySite]
   site <- site[bySite]
   x <- prepared[["xVector"]][dataRow][bySite]
+  isCorrelation <- prepared[["analysisType"]]=="correlation"
+  y <- if (isCorrelation) prepared[["yVector"]][dataRow][bySite]
   isFirst <- prepared[["isFirstGroup"]][dataRow][bySite]
 
   # Note: A running sum per site is the overall running sum minus its
@@ -233,6 +352,7 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
     arrival <- arrival[isKept]
     site <- site[isKept]
     x <- x[isKept]
+    y <- if (isCorrelation) y[isKept]
     isFirst <- isFirst[isKept]
   }
 
@@ -271,6 +391,26 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
     sumSq2 <- sumBySite(isSecond*xCentred^2, start)
   }
 
+  # For correlations also the running sums of the second outcome and of the
+  # cross-products
+  corSums <- NULL
+
+  if (isCorrelation) {
+    yCentred <- y-y[start]
+    isSecond <- !isFirst
+
+    corSums <- list(
+      "sumY1"=sumBySite(isFirst*yCentred, start),
+      "sumSqY1"=sumBySite(isFirst*yCentred^2, start),
+      "sumXY1"=sumBySite(isFirst*xCentred*yCentred, start))
+
+    if (isTwoSample)
+      corSums <- c(corSums, list(
+        "sumY2"=sumBySite(isSecond*yCentred, start),
+        "sumSqY2"=sumBySite(isSecond*yCentred^2, start),
+        "sumXY2"=sumBySite(isSecond*xCentred*yCentred, start)))
+  }
+
   ## The analysis, in stretches of the order of arrival ----
   #
   logE <- logERelevance <- rep(NA_real_, nRows)
@@ -285,13 +425,25 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
     index <- which(arrival <= stretchEnd & !isEvaluated & !isDropped)
 
     if (length(index) > 0) {
-      somePaths <- computeIpdMaSitePaths(
-        "n1"=n1[index], "sum1"=sum1[index], "sumSq1"=sumSq1[index],
-        "n2"=n2[index], "sum2"=sum2[index], "sumSq2"=sumSq2[index],
-        "centreX"=centreX[index], "designObj"=prepared[["designObj"]],
-        "analysisType"=prepared[["analysisType"]],
-        "testType"=prepared[["testType"]],
-        "relevanceTest"=relevanceTest, "nuMin"=prepared[["nuMin"]])
+      somePaths <- if (isCorrelation) {
+        computeIpdMaCorrelationPaths(
+          "n1"=n1[index], "sum1"=sum1[index], "sumSq1"=sumSq1[index],
+          "n2"=n2[index], "sum2"=sum2[index], "sumSq2"=sumSq2[index],
+          "corSums"=lapply(corSums, "[", index),
+          "designObj"=prepared[["designObj"]],
+          "testType"=prepared[["testType"]],
+          "relevanceTest"=relevanceTest, "nEffMin"=prepared[["nEffMin"]])
+      } else {
+        computeIpdMaSitePaths(
+          "n1"=n1[index], "sum1"=sum1[index], "sumSq1"=sumSq1[index],
+          "n2"=n2[index], "sum2"=sum2[index], "sumSq2"=sumSq2[index],
+          "centreX"=centreX[index], "designObj"=prepared[["designObj"]],
+          "analysisType"=prepared[["analysisType"]],
+          "testType"=prepared[["testType"]],
+          "relevanceTest"=relevanceTest, "nuMin"=prepared[["nuMin"]],
+          "strataAverage"=strataAverage,
+          "nStratumMin"=if (strataAverage) prepared[["nStratumMin"]] else 3)
+      }
 
       if (is.null(somePaths))
         return(NULL)
@@ -492,7 +644,7 @@ simulateIpdMaOrders <- function(..., nSim=1000L, seed=NULL,
 
   ## Method ----
   #
-  canVectorise <- prepared[["analysisType"]] %in% c("t", "z")
+  canVectorise <- prepared[["analysisType"]] %in% c("t", "z", "correlation")
 
   if (canVectorise) {
     probe <- simulateOneIpdMaOrder(prepared, seq_len(prepared[["nTotal"]]),

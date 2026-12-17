@@ -16,7 +16,9 @@ computeIpdMaSitePaths(
   analysisType = c("t", "z"),
   testType = c("oneSample", "paired", "twoSample"),
   relevanceTest = FALSE,
-  nuMin = 3
+  nuMin = 3,
+  strataAverage = FALSE,
+  nStratumMin = 3
 )
 }
 \arguments{
@@ -39,6 +41,11 @@ site were centred.}
 \item{relevanceTest}{logical, whether e-relevance values are computed.}
 
 \item{nuMin}{numeric, as in \code{\link{saviIpdMa}}.}
+
+\item{strataAverage, nStratumMin}{as in \code{\link{saviIpdMa}} with
+strataCol: if strataAverage is \code{TRUE} the two groups are the two
+strata of a one-sample z-test, and the e-values are 1 (zero on the log
+scale) as long as a stratum has fewer than nStratumMin observations.}
 }
 \value{
 \code{NULL} if the e-variable of the design is not available in

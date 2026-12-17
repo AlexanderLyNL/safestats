@@ -373,6 +373,11 @@ plotSaviMetaPanels <- function(
       someRange <- range(toAxisScale(allValues))
       someRange <- someRange + c(-1, 1)*0.08*diff(someRange)
 
+      # Note: e-values are drawn up to 1e300 (see logEToPlotValue); the
+      # margin should not take the limits beyond what a double can hold
+      if (logY)
+        someRange <- pmin(pmax(someRange, -307), 307)
+
       somePanelYlim <- fromAxisScale(someRange)
     }
 

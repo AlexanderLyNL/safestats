@@ -1847,7 +1847,8 @@ computeMinEsBatchSaviZ <- function(
   } else if (eType=="eGauss") {
     paramFunc <- function(deltaTrue) deltaTrue^2
   } else if (eType=="imom") {
-    paramFunc <- function(deltaTrue) abs(deltaTrue)
+    # tau = delta^2, as in matchEParameterWith: modes of the prior at +/- delta
+    paramFunc <- function(deltaTrue) deltaTrue^2
   } else if (eType=="eCauchy") {
     paramFunc <- function(deltaTrue) abs(deltaTrue)
   } else if (eType=="grow") {

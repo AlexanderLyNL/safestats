@@ -222,15 +222,17 @@ test_that("simulateIpdMaOrders leaves the random number generator as it was", {
 test_that("simulateIpdMaOrders falls back on saviIpdMa where needed", {
   set.seed(8)
 
-  # A correlation
-  dat <- generateIpdData(40, 0.4, nSites=2, analysisType="correlation",
-                         testType="oneSample")
-  designObj <- designSaviZ(meanDiffMin=0.4, testType="oneSample")
-  designObj[["testName"]] <- "Correlation"
+  # An ancova
+  dat <- generateIpdData(30, nSites=2, analysisType="ancova",
+                         groupEffects=c(A=0, B=0.5, C=1))
+  designObj <- designSaviAncova(deltaMin=0.5, K=3)
 
-  simResult <- simulateIpdMaOrders(dat, designObj, nSim=2, seed=1)
+  simResult <- simulateIpdMaOrders(outcome ~ group + covariate | site,
+                                   data=dat, designObj=designObj, nSim=2,
+                                   seed=1)
   expect_equal(simResult$method, "sequential")
-  expect_error(simulateIpdMaOrders(dat, designObj, nSim=2,
+  expect_error(simulateIpdMaOrders(outcome ~ group + covariate | site,
+                                   data=dat, designObj=designObj, nSim=2,
                                    method="vectorised"), "only available")
 
   # An e-variable without a vectorised form
@@ -289,4 +291,154 @@ test_that("simulateMaOrders equals saviMa on the reordered studies", {
                   designObj=designSaviZ(meanDiffMin=0.3, testType="twoSample"),
                   method="CE")
   expect_error(simulateMaOrders(resCe), "product")
+})
+
+test_that("Order simulations of correlations are vectorised and equal saviIpdMa", {
+  for (testType in c("oneSample", "twoSample")) {
+    set.seed(11)
+    dat <- generateIpdData(c(30, 45, 25), 0.4, nSites=3,
+                           analysisType="correlation", testType=testType)
+    designObj <- designSaviZ(meanDiffMin=0.5, testType=testType,
+                             relevanceTest=TRUE, nPlan=if (testType=="twoSample") c(30, 30) else 40,
+                             nSim=10, pb=FALSE)
+
+    for (siteStop in c(FALSE, TRUE)) {
+      fast <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.01,
+                                  analysisType="correlation",
+                                  siteStop=siteStop, nSim=6, seed=3)
+      slow <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.01,
+                                  analysisType="correlation",
+                                  siteStop=siteStop, nSim=6, seed=3,
+                                  method="sequential")
+
+      expect_equal(fast$method, "vectorised")
+      expect_equal(fast$logMetaE, slow$logMetaE)
+      expect_equal(fast$logMetaERelevance, slow$logMetaERelevance)
+      expect_equal(fast$logEValues, slow$logEValues)
+      expect_equal(fast$nSamples, slow$nSamples)
+      expect_equal(fast$stopDecision, slow$stopDecision)
+      expect_equal(fast$totalStoppingTimes, slow$totalStoppingTimes)
+    }
+  }
+})
+
+test_that("strataCol: unweighted average of two stratum means", {
+  set.seed(11)
+  nTotal <- 240
+  dat <- data.frame(
+    site=sample(c("a", "b", "c"), nTotal, replace=TRUE),
+    version=sample(c("Award", "Deny"), nTotal, replace=TRUE, prob=c(0.6, 0.4)))
+  dat$outcome <- rbinom(nTotal, 1, ifelse(dat$version=="Award", 0.65, 0.5))-0.5
+
+  designObj <- designSaviZ(meanDiffMin=0.2, beta=0.2, testType="oneSample",
+                           sigma=0.5, alternative="greater",
+                           relevanceTest=TRUE, alphaRelevance=0.05, seed=1,
+                           pb=FALSE)
+
+  res <- saviIpdMa(dat, designObj, alphaMeta=1e-12, analysisType="z",
+                   strataCol="version")
+
+  # The formula of the statistic, per site on all its data
+  for (s in c("a", "b", "c")) {
+    someDat <- dat[dat$site==s, ]
+    nStrata <- table(someDat$version)
+    nSite <- 4*prod(nStrata)/sum(nStrata)
+    average <- mean(tapply(someDat$outcome, someDat$version, mean))
+    zStat <- sqrt(nSite)*average/0.5
+
+    reference <- saviZTestStat(z=zStat, n1=nSite,
+                               parameter=designObj$parameter,
+                               alternative="greater", sigma=0.5,
+                               eType=designObj$eType)$eValue
+    referenceRelevance <- saviRelevanceZStat(
+      z=zStat, n1=nSite, parameter=designObj$relevanceTestSim$parameter,
+      alternative="greater", sigma=0.5)$eValue
+
+    expect_equal(res$logEValues[[s]], log(reference), tolerance=1e-10)
+    expect_equal(res$logERelevance[[s]], log(referenceRelevance),
+                 tolerance=1e-10)
+  }
+
+  # Differs from the analysis without strata, as the strata are unbalanced
+  resPooled <- saviIpdMa(dat, designObj, alphaMeta=1e-12, analysisType="z")
+  expect_false(isTRUE(all.equal(res$logEValues, resPooled$logEValues)))
+
+  # e-values are 1 until both strata have nStratumMin participants
+  firstRows <- res$paths[res$paths$site=="a", ][1:3, ]
+  expect_equal(firstRows$logE, c(0, 0, 0))
+
+  # The formula interface
+  resFormula <- saviIpdMa(outcome ~ 1 | site, data=dat, designObj=designObj,
+                          alphaMeta=1e-12, strataCol="version")
+  expect_equal(resFormula$logEValues, res$logEValues)
+
+  # Vectorised equals sequential
+  for (someSiteStop in c(FALSE, TRUE)) {
+    simVec <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.05^2,
+                                  analysisType="z", strataCol="version",
+                                  siteStop=someSiteStop, nSim=6, seed=3,
+                                  pb=FALSE)
+    simSeq <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.05^2,
+                                  analysisType="z", strataCol="version",
+                                  siteStop=someSiteStop, nSim=6, seed=3,
+                                  method="sequential", pb=FALSE)
+
+    expect_equal(simVec$method, "vectorised")
+    expect_equal(simVec$logMetaE, simSeq$logMetaE, tolerance=1e-9)
+    expect_equal(simVec$logMetaERelevance, simSeq$logMetaERelevance,
+                 tolerance=1e-9)
+    expect_equal(simVec$nUsed, simSeq$nUsed)
+    expect_equal(simVec$stopDecision, simSeq$stopDecision)
+    expect_equal(simVec$nSamples, simSeq$nSamples)
+  }
+
+  # Only for the one-sample z-test with two strata
+  designT <- designSaviT(deltaMin=0.5, testType="oneSample", pb=FALSE)
+  expect_error(saviIpdMa(dat, designT, strataCol="version"),
+               "strataCol is only available")
+  dat$three <- rep(c("x", "y", "z"), length.out=nTotal)
+  expect_error(saviIpdMa(dat, designObj, analysisType="z", strataCol="three"),
+               "exactly 2 levels")
+})
+
+test_that("metaStop=FALSE: the sites stop by themselves, the meta-analysis does not", {
+  set.seed(5)
+  dat <- generateIpdData(c(60, 80, 70), 0.6, nSites=3)
+  designObj <- designSaviT(deltaMin=0.5, testType="twoSample",
+                           relevanceTest=TRUE, alphaRelevance=0.05, seed=1,
+                           pb=FALSE)
+
+  # With a meta threshold that is reached early, and without stopping
+  resStop <- saviIpdMa(dat, designObj, alphaMeta=0.5, siteStop=TRUE)
+  resFree <- saviIpdMa(dat, designObj, alphaMeta=0.5, siteStop=TRUE,
+                       metaStop=FALSE)
+
+  expect_true(resStop$nUsed < nrow(dat))
+  expect_equal(resFree$nUsed, nrow(dat))
+  expect_equal(resFree$metaStopDecision, 0L)
+  expect_equal(resFree$logMetaE, sum(resFree$logEValues))
+
+  # Each site equals the analysis of that site alone
+  for (s in names(resFree$logEValues)) {
+    alone <- saviIpdMa(dat[dat$site==s, ], designObj, alphaMeta=1e-200,
+                       siteStop=TRUE)
+    expect_equal(resFree$logEValues[[s]], alone$logEValues[[s]])
+    expect_equal(resFree$nSamples[[s]], alone$nSamples[[s]])
+  }
+
+  # Vectorised equals sequential
+  simVec <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.5, siteStop=TRUE,
+                                metaStop=FALSE, nSim=6, seed=2)
+  simSeq <- simulateIpdMaOrders(dat, designObj, alphaMeta=0.5, siteStop=TRUE,
+                                metaStop=FALSE, nSim=6, seed=2,
+                                method="sequential")
+
+  expect_equal(simVec$method, "vectorised")
+  expect_true(all(simVec$metaStopDecision==0L))
+  expect_equal(simVec$logMetaE, simSeq$logMetaE, tolerance=1e-9)
+  expect_equal(simVec$logMetaE, rowSums(simVec$logEValues), tolerance=1e-9)
+  expect_equal(simVec$nSamples, simSeq$nSamples)
+  expect_equal(simVec$stopDecision, simSeq$stopDecision)
+
+  expect_error(saviIpdMa(dat, designObj, metaStop=NA), "metaStop")
 })

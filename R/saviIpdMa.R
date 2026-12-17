@@ -473,6 +473,14 @@ generateIpdData <- function(n,
 #' own e-value is at least 1/alpha, or its own e-relevance value is at most
 #' alphaRelevance, and its later participants are ignored. Default
 #' \code{FALSE}: the sites continue until the meta-analysis stops.
+#' @param metaStop logical, if \code{TRUE} (default) the analysis stops as
+#' soon as the meta e-value is at least 1/alphaMeta, or the meta e-relevance
+#' value is at most alphaRelevanceMeta. If \code{FALSE} there is no stopping
+#' at the level of the meta-analysis, and alphaMeta and alphaRelevanceMeta
+#' are not used: all participants are processed, and the meta e-values are
+#' the products of the e-values of the sites at the end. Together with
+#' \code{siteStop=TRUE} each site is then a sequential study that stops by
+#' itself, independently of the other sites.
 #' @param analysisType either "auto" (default), "t", "z", "correlation", or
 #' "ancova".
 #' With "auto" the analysis is a t-test or a z-test depending on the function
@@ -480,6 +488,14 @@ generateIpdData <- function(n,
 #' "Correlation".
 #' @param nEffMin numeric > 0, for correlations the e-values of a site are 1
 #' as long as its effective sample size is smaller than nEffMin. Default 2.
+#' @param strataCol character string, the name of a column of dat with two
+#' strata, for instance the two versions of a question. Only for a one-sample
+#' z-test. The mean of a site is then the unweighted average of the means of
+#' its two strata, instead of the mean of all its participants. See the
+#' section on strata. \code{NULL} (default) means no strata.
+#' @param nStratumMin integer > 0, with strataCol the e-values of a site are
+#' 1 as long as one of its strata has fewer than nStratumMin participants.
+#' Default 3.
 #' @param siteCol,outcomeCol,outcome2Col,groupCol character strings, the names
 #' of the columns of dat with the site, the outcome, the second outcome, and
 #' the group. Defaults "site", "outcome", "outcome2", and "group".
@@ -503,6 +519,23 @@ generateIpdData <- function(n,
 #' returned, and no analysis is run. Default \code{FALSE}.
 #' @param ... for the formula: further arguments as for the data frame, such
 #' as alphaMeta, siteStop and analysisType. Otherwise not used.
+#'
+#' @section Strata (strataCol):
+#' This option is for a one-sample z-test in which each participant belongs
+#' to one of two strata, and the quantity of interest is the unweighted
+#' average of the two stratum means. An example is the choosing or rejecting
+#' study of Shafir (1993): one half of the participants is asked which parent
+#' to award custody, the other half which parent to deny it, and the
+#' hypothesis is on the average of the two shares that pick the same parent.
+#'
+#' With the stratum means m1 and m2 of a site, and n1 and n2 the number of
+#' its participants in the two strata, the average (m1 + m2)/2 has variance
+#' sigma^2 (1/n1 + 1/n2)/4 = sigma^2/nEff, with the effective sample size
+#' nEff = 4 n1 n2/(n1 + n2). The test statistic is
+#' z = sqrt(nEff) ((m1 + m2)/2 - h0)/sigma, and the e-values are those of the
+#' one-sample z-test with nEff observations. For equally large strata nEff is
+#' the number of participants of the site, and the analysis equals the one
+#' without strata. Otherwise nEff is smaller.
 #'
 #' @returns an object of class 'saviIpdMa', which is a list containing the
 #' following components:
@@ -625,14 +658,17 @@ saviIpdMa.default <- function(dat, ...) {
 saviIpdMa.data.frame <- function(
     dat, designObj, alphaMeta=0.05^3,
     alphaRelevanceMeta=alphaMeta, nuMin=3,
-    wantPaths=TRUE, nPlanLimit=FALSE, siteStop=FALSE,
+    wantPaths=TRUE, nPlanLimit=FALSE, siteStop=FALSE, metaStop=TRUE,
     analysisType=c("auto", "t", "z", "correlation", "ancova"),
-    nEffMin=2,
+    nEffMin=2, strataCol=NULL, nStratumMin=3,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
     groupCol="group", covariateCols=NULL, sigma=NULL, timeCol=NULL,
     wantPrepared=FALSE, ...) {
 
   analysisType <- match.arg(analysisType)
+
+  if (!is.logical(metaStop) || length(metaStop) != 1 || is.na(metaStop))
+    saviStop("metaStop should be TRUE or FALSE.")
 
   if (length(list(...)) > 0)
     saviStop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
@@ -688,6 +724,24 @@ saviIpdMa.data.frame <- function(
   if (isAncova && nPlanLimit)
     saviStop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
 
+  strataAverage <- !is.null(strataCol)
+
+  if (strataAverage) {
+    if (!is.character(strataCol) || length(strataCol) != 1)
+      saviStop("strataCol should be the name of a column of dat.")
+
+    if (analysisType != "z" || testType != "oneSample")
+      saviStop('strataCol is only available for the analysisType "z" with a ',
+           'designObj of testType "oneSample".')
+
+    if (nPlanLimit)
+      saviStop("nPlanLimit=TRUE is not available with strataCol.")
+
+    if (!is.numeric(nStratumMin) || length(nStratumMin) != 1 ||
+        is.na(nStratumMin) || nStratumMin < 1)
+      saviStop("nStratumMin should be a number of at least 1.")
+  }
+
   alpha <- designObj[["alpha"]]
 
   # Note: The relevance test is optional
@@ -710,7 +764,7 @@ saviIpdMa.data.frame <- function(
   neededColumns <- c(siteCol, outcomeCol,
                      if (wantOutcome2) outcome2Col,
                      if (testType=="twoSample" || isAncova) groupCol,
-                     covariateCols)
+                     strataCol, covariateCols)
   missingColumns <- setdiff(neededColumns, names(dat))
 
   if (length(missingColumns) > 0)
@@ -774,6 +828,19 @@ saviIpdMa.data.frame <- function(
       saviStop("For a two-sample test the group should have exactly 2 levels.")
 
     isFirstGroup <- groupVector==groupLevels[1]
+  } else if (strataAverage) {
+    # Note: The two strata use the running sums of the two groups
+    #
+    strataVector <- as.character(dat[[strataCol]])
+    strataLevels <- if (is.factor(dat[[strataCol]]))
+      levels(droplevels(dat[[strataCol]]))
+    else
+      sort(unique(strataVector))
+
+    if (length(strataLevels) != 2L)
+      saviStop("strataCol should have exactly 2 levels.")
+
+    isFirstGroup <- strataVector==strataLevels[1]
   } else {
     isFirstGroup <- rep(TRUE, times=nTotal)
   }
@@ -801,7 +868,7 @@ saviIpdMa.data.frame <- function(
   if (isTRUE(wantPrepared))
     return(list(
       "nTotal"=nTotal, "allSites"=allSites, "nSites"=nSites,
-      "siteIndex"=siteIndex, "xVector"=xVector,
+      "siteIndex"=siteIndex, "xVector"=xVector, "yVector"=yVector,
       "isFirstGroup"=isFirstGroup, "isMissing"=isMissing,
       "analysisType"=analysisType, "testType"=testType,
       "relevanceTest"=relevanceTest, "alpha"=alpha,
@@ -809,6 +876,8 @@ saviIpdMa.data.frame <- function(
       "alphaRelevanceMeta"=alphaRelevanceMeta, "nPlan1"=nPlan1,
       "nPlan2"=nPlan2, "nPlanLimit"=nPlanLimit, "siteStop"=siteStop,
       "nuMin"=nuMin, "nEffMin"=nEffMin, "hasTimeCol"=!is.null(timeCol),
+      "strataAverage"=strataAverage, "nStratumMin"=nStratumMin,
+      "metaStop"=metaStop,
       "designObj"=designObj[c("parameter", "eType", "alternative", "h0",
                               "sigma", "varEqual", "relevanceTestSim",
                               "testName", "testType", "esMin")]))
@@ -860,8 +929,11 @@ saviIpdMa.data.frame <- function(
 
   logThreshold <- log(1/alpha)
   logThresholdRelevance <- if (relevanceTest) log(alphaRelevance) else -Inf
-  logThresholdMeta <- log(1/alphaMeta)
-  logThresholdRelevanceMeta <- log(alphaRelevanceMeta)
+  # Note: Without stopping at the level of the meta-analysis the thresholds
+  # can't be reached
+  #
+  logThresholdMeta <- if (metaStop) log(1/alphaMeta) else Inf
+  logThresholdRelevanceMeta <- if (metaStop) log(alphaRelevanceMeta) else -Inf
 
   nUsed <- nTotal
   metaStopDecision <- 0L
@@ -924,7 +996,8 @@ saviIpdMa.data.frame <- function(
         "siteStats"=statsMat[s, ], "centreX"=centreX[s],
         "designObj"=designObj, "analysisType"=analysisType,
         "testType"=testType, "relevanceTest"=relevanceTest,
-        "nuMin"=nuMin, "nEffMin"=nEffMin)
+        "nuMin"=nuMin, "nEffMin"=nEffMin,
+        "strataAverage"=strataAverage, "nStratumMin"=nStratumMin)
     }
 
     if (is.null(tempRes))
@@ -1008,9 +1081,11 @@ saviIpdMa.data.frame <- function(
                    "sigma"=if (analysisType=="z") designObj[["sigma"]] else
                      if (isAncova) sigma,
                    "groups"=if (isAncova) groupLevels,
+                   "strata"=if (strataAverage) strataLevels,
                    "covariates"=if (isAncova) covariateCols,
                    "esMin"=designObj[["esMin"]],
-                   "siteStop"=siteStop, "nPlanLimit"=nPlanLimit,
+                   "siteStop"=siteStop, "metaStop"=metaStop,
+                   "nPlanLimit"=nPlanLimit,
                    "pilot"=isTRUE(designObj[["pilot"]]))
 
   res <- list(logMetaE=logMetaENow, logMetaERelevance=logMetaERelevanceNow,
@@ -1167,6 +1242,19 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
       saviStop("timeCol should be the name of a column of data.")
 
     dat[[".time"]] <- data[[timeCol]]
+  }
+
+  # Note: The strata are a column of data, which is not part of the formula
+  #
+  if (!is.null(dots[["strataCol"]])) {
+    strataCol <- dots[["strataCol"]]
+
+    if (!is.character(strataCol) || length(strataCol) != 1 ||
+        !(strataCol %in% names(data)))
+      saviStop("strataCol should be the name of a column of data.")
+
+    dat[[".strata"]] <- data[[strataCol]]
+    dots[["strataCol"]] <- ".strata"
   }
 
   res <- do.call(saviIpdMa.data.frame,
@@ -1396,6 +1484,10 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
           paste0("; covariates: ", paste(settings[["covariates"]], collapse=", ")),
         "\n", sep="")
 
+  if (!is.null(settings[["strata"]]))
+    cat("strata: ", paste(settings[["strata"]], collapse=", "),
+        " (unweighted average of their means)\n", sep="")
+
   cat("\n")
 
   ## Meta-analysis ----
@@ -1464,7 +1556,9 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
   metaDecision <- switch(as.character(x[["metaStopDecision"]]),
                          "1"="stopped in favour of the alternative",
                          "-1"="stopped as the effect is smaller than relevant",
-                         "0"="did not stop")
+                         "0"=if (isFALSE(settings[["metaStop"]]))
+                           "no stopping at the level of the meta-analysis (metaStop=FALSE),"
+                         else "did not stop")
 
   cat("meta-analysis: ", metaDecision, " after ", x[["nUsed"]],
       " of ", settings[["nTotal"]], " participants\n", sep="")
