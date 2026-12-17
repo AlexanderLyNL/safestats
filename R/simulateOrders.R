@@ -582,7 +582,9 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
 #' "sequential" calls \code{saviIpdMa} for each order, "vectorised" uses
 #' vector operations and fails if these are not available for the analysis,
 #' and "auto" uses vector operations if they are available.
-#' @param pb logical, whether a progress bar is shown. Default \code{FALSE}.
+#' @param pb logical, whether a progress bar is shown. Default \code{TRUE}:
+#' the bar appears once the simulations take longer than two seconds, see
+#' \code{\link{createSaviProgressBar}}.
 #'
 #' @return An object of class "saviIpdMaSim", a list with
 #' \describe{
@@ -619,7 +621,7 @@ simulateOneIpdMaOrder <- function(prepared, someOrder, firstStretch=256L) {
 #'                                  designObj=designObj, nSim=20, seed=1)
 simulateIpdMaOrders <- function(..., nSim=1000L, seed=NULL,
                                 method=c("auto", "vectorised", "sequential"),
-                                pb=FALSE) {
+                                pb=TRUE) {
   preserveSeedOnExit(seed)
 
   method <- match.arg(method)

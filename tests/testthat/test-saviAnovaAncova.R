@@ -113,14 +113,14 @@ test_that("Two groups: the anova e-value matches the hand computation and the eG
 
   expect_equal(designObj$parameter, c("g"=1))
 
-  res <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj)
+  res <- saviAnovaOne(y ~ group, data=dat, designObj=designObj)
 
   expect_s3_class(res, "saviTest")
   expect_equal(res$eValue, (26/17)^(3/2)/sqrt(2))
   expect_equal(res$n, c("n1"=2, "n2"=2))
   expect_equal(unname(res$estimate), c(2, 5))
 
-  resSigma <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj, sigma=2)
+  resSigma <- saviAnovaOne(y ~ group, data=dat, designObj=designObj, sigma=2)
   expect_equal(resSigma$eValue, exp(9/16)/sqrt(2))
 
   # Summary statistics version
@@ -149,14 +149,14 @@ test_that("Two groups: the sequence of e-values matches the hand computation", {
   dat <- data.frame(y=c(1, 4, 3, 6), group=factor(c("a", "b", "a", "b")))
   designObj <- designSaviAnova(deltaMin=1, K=2)
 
-  res <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj, sequential=TRUE)
+  res <- saviAnovaOne(y ~ group, data=dat, designObj=designObj, sequential=TRUE)
 
   expect_equal(res$n1Vec, 1:4)
   expect_equal(res$eValueVec,
                c(1, 1, sqrt(3/5)*35/27, (26/17)^(3/2)/sqrt(2)))
   expect_equal(res$fpt, Inf)
 
-  resNoSeq <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj, sequential=FALSE)
+  resNoSeq <- saviAnovaOne(y ~ group, data=dat, designObj=designObj, sequential=FALSE)
   expect_null(resNoSeq$eValueVec)
   expect_equal(resNoSeq$eValue, res$eValue)
 })
@@ -179,11 +179,11 @@ test_that("Three balanced groups: the anova e-value matches the hand computation
                     group=factor(rep(c("a", "b", "c"), each=2)))
   designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3)
 
-  res <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj)
+  res <- saviAnovaOne(y ~ group, data=dat, designObj=designObj)
   expect_equal(res$eValue, 1/2*(47/28)^(5/2))
   expect_equal(unname(res$estimate), c(1, 3, 6))
 
-  resSigma <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj, sigma=2)
+  resSigma <- saviAnovaOne(y ~ group, data=dat, designObj=designObj, sigma=2)
   expect_equal(resSigma$eValue, 1/2*exp(19/12))
 
   # Summary statistics version
@@ -194,14 +194,14 @@ test_that("Three balanced groups: the anova e-value matches the hand computation
   # Labelling invariance: any group can be the reference
   datRelabelled <- dat
   datRelabelled$group <- factor(dat$group, levels=c("c", "a", "b"))
-  expect_equal(saviAnovaOneB(y ~ group, data=datRelabelled, designObj=designObj)$eValue,
+  expect_equal(saviAnovaOne(y ~ group, data=datRelabelled, designObj=designObj)$eValue,
                res$eValue)
 
   # An arm that is not yet observed does not change the e-value
   datExtraArm <- dat
   datExtraArm$group <- factor(dat$group, levels=c("a", "b", "c", "d"))
   expect_equal(suppressWarnings(
-    saviAnovaOneB(y ~ group, data=datExtraArm, designObj=designObj))$eValue,
+    saviAnovaOne(y ~ group, data=datExtraArm, designObj=designObj))$eValue,
     res$eValue)
 })
 
@@ -232,18 +232,18 @@ test_that("Two groups and one covariate: the ancova e-value matches the hand com
                               parameter=1)$eValue,
                (100/51)/sqrt(2))
 
-  res <- saviAncovaOneB(y ~ group + z, data=dat, designObj=designObj)
+  res <- saviAncovaOne(y ~ group + z, data=dat, designObj=designObj)
 
   expect_s3_class(res, "saviTest")
   expect_equal(res$eValue, (100/51)/sqrt(2))
   expect_equal(unname(res$estimate), 7/2)
   expect_equal(res$p, 1)
 
-  resSigma <- saviAncovaOneB(y ~ group + z, data=dat, designObj=designObj, sigma=2)
+  resSigma <- saviAncovaOne(y ~ group + z, data=dat, designObj=designObj, sigma=2)
   expect_equal(resSigma$eValue, exp(49/64)/sqrt(2))
 
   # The grouping factor does not need to be the first term
-  expect_equal(saviAncovaOneB(y ~ z + group, data=dat, designObj=designObj,
+  expect_equal(saviAncovaOne(y ~ z + group, data=dat, designObj=designObj,
                               group="group")$eValue,
                res$eValue)
 
@@ -262,7 +262,7 @@ test_that("Without covariates the ancova is the anova", {
                     group=factor(rep(c("a", "b", "c"), each=2)))
   designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3)
 
-  expect_equal(saviAncovaOneB(y ~ group, data=dat, designObj=designObj)$eValue,
+  expect_equal(saviAncovaOne(y ~ group, data=dat, designObj=designObj)$eValue,
                1/2*(47/28)^(5/2))
 
   # n < p + 2: the filtration is trivial
@@ -273,7 +273,7 @@ test_that("Without a designObj a pilot test is run", {
   dat <- data.frame(y=c(0, 2, 2, 4, 5, 7),
                     group=factor(rep(c("a", "b", "c"), each=2)))
 
-  expect_warning(res <- saviAnovaOneB(y ~ group, data=dat), "No designObj given")
+  expect_warning(res <- saviAnovaOne(y ~ group, data=dat), "No designObj given")
 
   # Default: one group differs 1/2 from the others, so g = 2/3*1/4 = 1/6
   expect_true(res$designObj$pilot)
@@ -284,7 +284,7 @@ test_that("Without a designObj a pilot test is run", {
   # E = 6/7 * (658/582)^{5/2} = 6/7 * (329/291)^{5/2}
   expect_equal(res$eValue, 6/7*(329/291)^(5/2))
 
-  expect_warning(resZ <- saviAncovaOneB(y ~ group, data=dat), "No designObj given")
+  expect_warning(resZ <- saviAncovaOne(y ~ group, data=dat), "No designObj given")
   expect_true(resZ$designObj$pilot)
   expect_equal(resZ$eValue, res$eValue)
 })
@@ -299,7 +299,7 @@ test_that("The savi ancova controls the type I error in simulations", {
     dat <- data.frame(group=factor(rep(c("a", "b", "c"), each=10)),
                       z=rnorm(30))
     dat$y <- 120 + 5*dat$z + rnorm(30, sd=15)
-    saviAncovaOneB(y ~ group + z, data=dat, designObj=designObj,
+    saviAncovaOne(y ~ group + z, data=dat, designObj=designObj,
                    sequential=FALSE)$eValue}
   )
 

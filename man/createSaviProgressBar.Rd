@@ -4,7 +4,12 @@
 \alias{createSaviProgressBar}
 \title{Helper function: A progress bar that can be replaced}
 \usage{
-createSaviProgressBar(wantProgress = TRUE, title = "", style = 3)
+createSaviProgressBar(
+  wantProgress = TRUE,
+  title = "",
+  style = 3,
+  delay = getOption("safestats.progressDelay", 2)
+)
 }
 \arguments{
 \item{wantProgress}{logical, if \code{FALSE} a bar that does nothing is
@@ -13,6 +18,11 @@ returned, so the calling code does not have to check.}
 \item{title}{character string, what is being computed.}
 
 \item{style}{integer, the style of \code{\link[utils]{txtProgressBar}}.}
+
+\item{delay}{numeric, the number of seconds after which the default
+progress bar appears. A computation that is done sooner shows nothing.
+Default 2, or the option \code{safestats.progressDelay}. Use 0 to show the
+bar at once.}
 }
 \value{
 list with the functions update and close.
@@ -25,7 +35,7 @@ of a title that returns a list with the functions \code{update(fraction)},
 with fraction between 0 and 1, and \code{close()}.
 }
 \examples{
-progressBar <- createSaviProgressBar(TRUE, title="Example")
+progressBar <- createSaviProgressBar(TRUE, title="Example", delay=0)
 for (i in 1:5)
   progressBar$update(i/5)
 progressBar$close()

@@ -510,6 +510,15 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   analysisType <- checkedData[["analysisType"]]
   testType <- checkedData[["testType"]]
 
+  # Note: For update(): the summary statistics of the studies as given
+  inputFrame <- as.data.frame(
+    vars[vapply(vars, function(value) length(value)==k, logical(1))],
+    stringsAsFactors=FALSE)
+  inputFrame[["slab"]] <- as.character(labels)
+
+  if (!is.null(subsetVector))
+    inputFrame <- inputFrame[subsetVector, , drop=FALSE]
+
   parameter <- designObj[["parameter"]]
   eType <- designObj[["eType"]]
   alternative <- designObj[["alternative"]]
@@ -857,10 +866,89 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       "relevanceParameter"=relevanceParameter, "alternative"=alternative,
       "h0"=unname(h0), "sigma"=sigma, "esMin"=designObj[["esMin"]],
       "varEqual"=designObj[["varEqual"]],
-      "ciValue"=ciValue, "pilot"=isTRUE(designObj[["pilot"]])))
+      "ciValue"=ciValue, "pilot"=isTRUE(designObj[["pilot"]])),
+    "input"=inputFrame,
+    "updateArgs"=list(
+      # Note: Without the simulations of the design, which can be large
+      "designObj"=designObj[!vapply(designObj, function(item) {
+        utils::object.size(item) > 1e5
+      }, logical(1))],
+      "measure"=measure, "method"=method, "alphaMeta"=alphaMeta,
+      "alphaRelevanceMeta"=alphaRelevanceMeta, "p0"=p0, "nuMin"=nuMin,
+      "ciValue"=ciValue))
 
   class(result) <- "saviMa"
   return(result)
+}
+
+#' Updates a meta-analysis of summary statistics with new studies
+#'
+#' Adds studies to a \code{\link{saviMa}} analysis. Only the summary
+#' statistics of the new studies are needed: the object keeps those of the
+#' earlier studies, which are the state of this analysis. The result is the
+#' same as the analysis of all studies at once, with the new studies after
+#' the earlier ones.
+#'
+#' The settings of the first call hold: the measure, the design, the method
+#' and the thresholds.
+#'
+#' @param object a 'saviMa' object.
+#' @param data a data frame with the summary statistics of the new studies,
+#' with the same columns as the first call used, for instance yi and vi, or
+#' m1i, m2i, sd1i, sd2i, n1i and n2i. The optional column slab (or study)
+#' holds their labels.
+#' @param ... instead of data: the summary statistics as named vectors, for
+#' instance \code{yi=0.4, vi=0.02, slab="Study 9"}.
+#'
+#' @returns the updated 'saviMa' object.
+#' @export
+#'
+#' @examples
+#' designObj <- designSaviZ(meanDiffMin=0.3, testType="oneSample")
+#'
+#' res <- saviMa(yi=c(0.35, 0.12, 0.48), vi=c(0.02, 0.03, 0.015),
+#'               designObj=designObj)
+#'
+#' # A new study comes in
+#' res <- update(res, yi=0.41, vi=0.01, slab="Study 4")
+#' res
+#'
+#' # The same as all studies at once
+#' saviMa(yi=c(0.35, 0.12, 0.48, 0.41), vi=c(0.02, 0.03, 0.015, 0.01),
+#'        designObj=designObj)$logMetaE
+update.saviMa <- function(object, data=NULL, ...) {
+  updateArgs <- object[["updateArgs"]]
+  oldInput <- object[["input"]]
+
+  if (is.null(updateArgs) || is.null(oldInput))
+    saviStop("The object has no state. Please run saviMa() again with this ",
+             "version of the package, after which update() can be used.")
+
+  if (is.null(data))
+    data <- as.data.frame(list(...), stringsAsFactors=FALSE)
+  else if (length(list(...)) > 0)
+    saviStop("Please give the new studies either as data, or as named vectors.")
+
+  data <- as.data.frame(data, stringsAsFactors=FALSE)
+
+  if (nrow(data)==0)
+    return(object)
+
+  if (is.null(data[["slab"]]))
+    data[["slab"]] <- if (!is.null(data[["study"]])) as.character(data[["study"]]) else
+      paste("Study", nrow(oldInput)+seq_len(nrow(data)))
+
+  neededColumns <- names(oldInput)
+  missingColumns <- setdiff(neededColumns, names(data))
+
+  if (length(missingColumns) > 0)
+    saviStop("The new studies miss the column(s): ",
+             paste(missingColumns, collapse=", "), ".")
+
+  combined <- rbind(oldInput, data[, neededColumns, drop=FALSE])
+  combined[["slab"]] <- make.unique(as.character(combined[["slab"]]))
+
+  do.call(saviMa, c(list("data"=combined, "slab"="slab"), updateArgs))
 }
 
 #' Generates Summary Statistics of Studies for a Meta-Analysis

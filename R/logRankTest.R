@@ -92,6 +92,8 @@ checkSaviLogrankData <- function(survTime, group) {
 #' To change these default values, please use \code{\link{designSaviLogrank}}.
 #' @param ciValue numeric, represents the ciValue-level of the confidence sequence. Default ciValue=NULL, and
 #' ciValue = 1 - alpha, where alpha is taken from the design object.
+#' @param previous for internal use by \code{\link{update.saviTest}}: the
+#' earlier analysis that is continued. Default \code{NULL}.
 #' @param exact a logical indicating whether the exact savi logrank test needs to be performed based on
 #' the hypergeometric likelihood. If \code{FALSE} then the savi z-test (for Gaussian data)
 #' applied to the logrank z-statistic is used instead. Default \code{NULL} takes the type of the design object, thus,
@@ -222,7 +224,7 @@ checkSaviLogrankData <- function(survTime, group) {
 #'
 saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, survTime=NULL,
                             group=NULL, pilot=FALSE, exact=NULL, computeZ=TRUE,
-                            sequential=TRUE, ...) {
+                            sequential=TRUE, previous=NULL, ...) {
 
   result <- constructSaviTestObj("Logrank")
 
@@ -285,6 +287,11 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
 
   dataSetName <- argumentNames[["data"]]
 
+  # Note: The data can be given as a call, such as subset(dat, ...)
+  if (length(dataSetName) > 1)
+    dataSetName <- paste0(dataSetName[1], "(",
+                          paste(dataSetName[-1], collapse=", "), ")")
+
   dataName <- if (is.null(dataSetName)) "" else paste0(dataSetName, ": ")
 
   dataName <- paste0(dataName, yLabel, " by ", groupLabel, " (",
@@ -340,9 +347,40 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
 
   # Compute stats ------
   #
+  # Note: A continued analysis only processes the event times after the
+  # last one of the earlier analysis, and adds them to its sums
+  previousStats <- if (!is.null(previous)) previous[["sumStats"]]
+  afterTime <- NULL
+
+  if (!is.null(previousStats) && length(previousStats[["stopTimeVector"]]) > 0) {
+    afterTime <- max(previousStats[["stopTimeVector"]])
+
+    survMatrix <- as.matrix(survTime)
+    eventTimes <- survMatrix[survMatrix[, "status"]==1,
+                             if ("stop" %in% colnames(survMatrix)) "stop" else "time"]
+
+    if (sum(eventTimes <= afterTime) != previousStats[["nEvents"]])
+      saviStop("The data don't agree with the earlier analysis: up to time ",
+               format(afterTime), " the earlier analysis has ",
+               previousStats[["nEvents"]], " events, and the new data have ",
+               sum(eventTimes <= afterTime), ". update() needs the data as ",
+               "they are now, in which the past is unchanged. Otherwise run ",
+               "saviLogrankTest() on all data.")
+
+    if (!any(eventTimes > afterTime))
+      return(previous)
+  } else {
+    previousStats <- NULL
+  }
+
   sumStats <- computeLogrankZ("survObj"=survTime, "group"=group,
                               "computeZ"=computeZ, "computeExactE"=exact,
-                              "theta0"=h0, "thetaS"=thetaS)
+                              "theta0"=h0, "thetaS"=thetaS,
+                              "afterTime"=afterTime)
+
+  if (!is.null(previousStats))
+    sumStats <- mergeLogrankSumStats(previousStats, sumStats)
+
   nEvents <- sumStats[["nEvents"]]
 
   result[["testType"]] <- if (exact) "eLogrank" else "gLogrank"
@@ -350,6 +388,11 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
   result[["dataName"]] <- dataName
   result[["designObj"]] <- designObj
   result[["call"]] <- sys.call()
+
+  # Note: For update(): the settings of this call hold for the updates
+  result[["analysisSettings"]] <- list(
+    "formula"=if (!missing(formula)) formula, "exact"=exact,
+    "computeZ"=computeZ, "sequential"=sequential, "ciValue"=ciValue)
 
   # Note: Without events there is no evidence, thus, e-value 1
   #
@@ -453,7 +496,19 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
       eValueVec <- numeric(mIter)
       confSeqMatrix <- matrix(nrow=mIter, ncol=2)
 
-      for (i in seq_len(mIter)) {
+      # Note: A continued analysis keeps the analyses it already has
+      nDone <- 0L
+
+      if (!is.null(previousStats) && !is.null(previous[["eValueVec"]]) &&
+          is.matrix(previous[["confSeqMatrix"]]) &&
+          length(previous[["eValueVec"]])==length(previousStats[["stopTimeVector"]]) &&
+          length(previous[["eValueVec"]]) < mIter) {
+        nDone <- length(previous[["eValueVec"]])
+        eValueVec[seq_len(nDone)] <- previous[["eValueVec"]]
+        confSeqMatrix[seq_len(nDone), ] <- previous[["confSeqMatrix"]]
+      }
+
+      for (i in seq_len(mIter)[seq_len(mIter) > nDone]) {
         eValueVec[i] <- computeGaussianEValue(zVec[i], nEffVec[i])[["eValue"]]
         confSeqMatrix[i, ] <- computeGaussianConfSeq(zVec[i], nEffVec[i])
       }
@@ -1203,6 +1258,8 @@ computeStatsForLogrank <- function(survDataFrame, y0Index, y1Index, timeNow, tim
 #' 'survival' package, which is restricted to 'Surv' objects of type "right". Most likely
 #' \code{\link[survival]{survdiff}} is much faster
 #'
+#' @param afterTime numeric, if given only the event times after afterTime
+#' are processed, as for a continued analysis. Default \code{NULL}: all.
 #' @param survObj a Surv object that is either of type
 #' @param group a grouping factor with 2 levels
 #' @param computeZ logical. If \code{TRUE} computes the logrank z-statistic.
@@ -1247,7 +1304,7 @@ computeStatsForLogrank <- function(survDataFrame, y0Index, y1Index, timeNow, tim
 #' result$z
 #' sqrt(survival::survdiff(survObj~data$group)$chisq)
 computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
-                            theta0=1, thetaS=NULL, ...) {
+                            theta0=1, thetaS=NULL, afterTime=NULL, ...) {
   result <- list()
 
   # Check exact requirements -----
@@ -1288,6 +1345,12 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
   stopTimeVector <- unique(survDataFrame[[timeLabel]][stopTimeIndeces])
   stopTimeVector <- stopTimeVector[order(stopTimeVector)]
 
+  # Note: For a continued analysis only the event times after afterTime
+  if (!is.null(afterTime)) {
+    stopTimeVector <- stopTimeVector[stopTimeVector > afterTime]
+    nEvents <- sum(survDataFrame[[timeLabel]][stopTimeIndeces] > afterTime)
+  }
+
   lengthStopTime <- length(stopTimeVector)
 
   # Init: Resultvectors ----
@@ -1303,7 +1366,8 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
     if (computeExactE)
       logEValueGreater <- logEValueLess <- logP0 <- rep(NA, length = lengthStopTime)
 
-    timeBeforeVector <- c(0, stopTimeVector[1:(lengthStopTime-1)])
+    timeBeforeVector <- c(if (is.null(afterTime)) 0 else afterTime,
+                          utils::head(stopTimeVector, -1L))
   } else {
     warning("No events")
     result <- list(n=0, z=0, oMinEVector=NULL, varVector=NULL, stopTimeVector=NULL,
@@ -1415,6 +1479,111 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
 
 
 
+
+#' Helper function: Combines the logrank statistics of an earlier analysis
+#' with those of the later event times
+#'
+#' The logrank statistic and the exact e-value are sums over the event
+#' times. Hence, a continued analysis adds the terms of the new event times
+#' to those of the earlier analysis.
+#'
+#' @param previousStats,newStats lists as returned by
+#' \code{computeLogrankZ}, of which newStats is computed with afterTime equal
+#' to the last event time of previousStats.
+#'
+#' @returns a list of the same form for all event times.
+#' @keywords internal
+#'
+#' @examples
+#' dat <- generateSurvData(nP=30, nT=30, lambdaP=0.03, lambdaT=0.015, seed=1)
+#' survTime <- survival::Surv(dat$time, dat$status)
+#' all <- safestats:::computeLogrankZ(survTime, dat$group)
+#' cutTime <- all$stopTimeVector[10]
+#' isBefore <- dat$time <= cutTime
+#' early <- safestats:::computeLogrankZ(
+#'   survival::Surv(pmin(dat$time, cutTime), ifelse(isBefore, dat$status, 1)),
+#'   dat$group)
+#' late <- safestats:::computeLogrankZ(survTime, dat$group, afterTime=cutTime)
+#' safestats:::mergeLogrankSumStats(early, late)$z
+#' all$z
+mergeLogrankSumStats <- function(previousStats, newStats) {
+  result <- newStats
+
+  for (item in c("stopTimeVector", "y0Vector", "y1Vector", "obs0Vector",
+                 "obs1Vector", "oMinEVector", "varVector", "logP0",
+                 "logEValueLess", "logEValueGreater")) {
+    if (!is.null(newStats[[item]]) || !is.null(previousStats[[item]]))
+      result[[item]] <- c(previousStats[[item]], newStats[[item]])
+  }
+
+  result[["nEvents"]] <- previousStats[["nEvents"]]+newStats[["nEvents"]]
+
+  if (!is.null(result[["oMinEVector"]])) {
+    result[["sumOMinE"]] <- sum(result[["oMinEVector"]])
+    result[["sumVarOMinE"]] <- sum(result[["varVector"]])
+    result[["z"]] <- result[["sumOMinE"]]/sqrt(result[["sumVarOMinE"]])
+  }
+
+  return(result)
+}
+
+#' Helper function: Updates a logrank test with the data as they are now
+#'
+#' The part of \code{\link{update.saviTest}} for
+#' \code{\link{saviLogrankTest}}.
+#'
+#' @param object a 'saviTest' object of the logrank test.
+#' @param data a data frame with the data as they are now, for an object
+#' that was made with a formula.
+#' @param survTime,group the survival times and the groups as they are now,
+#' for an object that was made without a formula.
+#'
+#' @returns the updated 'saviTest' object.
+#' @keywords internal
+#'
+#' @examples
+#' dat <- generateSurvData(nP=30, nT=30, lambdaP=0.03, lambdaT=0.015, seed=1)
+#' designObj <- designSaviLogrank(hrMin=0.5, exact=FALSE)
+#'
+#' # The data at time 20: later events are not yet seen (status 1 is censored)
+#' early <- transform(dat, status=ifelse(time <= 20, status, 1),
+#'                    time=pmin(time, 20))
+#' res <- saviLogrankTest(survival::Surv(time, status) ~ group, data=early,
+#'                        designObj=designObj)
+#' res <- safestats:::updateSaviLogrank(res, data=dat)
+#' res$eValue
+updateSaviLogrank <- function(object, data=NULL, survTime=NULL, group=NULL) {
+  settings <- object[["analysisSettings"]]
+
+  if (is.null(settings))
+    saviStop("The object has no state. Please run saviLogrankTest() again ",
+             "with this version of the package, after which update() can be used.")
+
+  someArgs <- list("designObj"=object[["designObj"]],
+                   "ciValue"=settings[["ciValue"]], "exact"=settings[["exact"]],
+                   "computeZ"=settings[["computeZ"]],
+                   "sequential"=settings[["sequential"]], "previous"=object)
+
+  if (!is.null(settings[["formula"]])) {
+    if (is.null(data))
+      saviStop("The data as they are now are given as a data frame: ",
+               "update(object, data=currentData).")
+
+    result <- do.call(saviLogrankTest, c(
+      list("formula"=settings[["formula"]], "data"=data), someArgs))
+  } else {
+    if (is.null(survTime) || is.null(group))
+      saviStop("The data as they are now are given as update(object, ",
+               "x=survTime, y=group).")
+
+    result <- do.call(saviLogrankTest, c(
+      list("survTime"=survTime, "group"=group), someArgs))
+  }
+
+  result[["dataName"]] <- object[["dataName"]]
+  result[["call"]] <- object[["call"]]
+  return(result)
+}
 
 # Sampling functions for design ----
 

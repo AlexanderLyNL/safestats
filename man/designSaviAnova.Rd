@@ -73,7 +73,7 @@ differences implied by deltaMin. For a single number deltaMin this is
 }
 \description{
 Sets the parameter g of the labelling-invariant Gaussian mixed savi anova
-of \code{\link{saviAnovaOneB}()} with the first-order optimality results of
+of \code{\link{saviAnovaOne}()} with the first-order optimality results of
 Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 beta stage.
 }
@@ -102,6 +102,6 @@ plantData <- data.frame(
   )
 )
 
-saviAnovaOneB(height ~ treatment, data = plantData,
+saviAnovaOne(height ~ treatment, data = plantData,
               designObj=designObj)
 }

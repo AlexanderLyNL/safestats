@@ -62,7 +62,7 @@ Returns an object of class 'saviDesign', see
 }
 \description{
 Sets the parameter g of the labelling-invariant Gaussian mixed savi ancova
-of \code{\link{saviAncovaOneB}()} with the first-order optimality results of
+of \code{\link{saviAncovaOne}()} with the first-order optimality results of
 Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. By
 Theorem 4.2 the approximately optimal g of the ancova is that of the anova
 with n replaced by n-p in the finite sample factor, and with the mean
@@ -90,6 +90,6 @@ plantData <- data.frame(
 plantData[["height"]] <- 10 + c(0, 6, 3)[plantData[["treatment"]]] +
   0.8*plantData[["sunHours"]] + rnorm(30)
 
-saviAncovaOneB(height ~ treatment + sunHours, data = plantData,
+saviAncovaOne(height ~ treatment + sunHours, data = plantData,
                designObj=designObj)
 }

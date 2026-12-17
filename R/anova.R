@@ -2,6 +2,9 @@
 #'
 #' To compute equality of all means in K groups. Still in beta stage.
 #'
+#' @param outcome,group character strings, the names of the columns of data
+#' with the outcome and the group. An alternative to the formula:
+#' \code{saviAnovaOne(data=dat, outcome="y", group="g")}.
 #' @param formula a formula of the form lhs ~ rhs where lhs is a
 #' numeric variable giving the data values and rhs a factor with at
 #' least two levels/groups.
@@ -25,7 +28,7 @@
 #' @param ... further arguments to be passed to or from methods.
 #'
 #' @return Returns an object of class 'saviTest', see
-#' \code{\link{saviAncovaOneB}()}, with the group means as estimates.
+#' \code{\link{saviAncovaOne}()}, with the group means as estimates.
 #' @export
 #'
 #' @examples
@@ -41,19 +44,30 @@
 #'
 #' designObj <- designSaviAnova(deltaMin=0.5, K=3)
 #'
-#' res <- saviAnovaOneB(height ~ treatment, data = plantData,
+#' res <- saviAnovaOne(height ~ treatment, data = plantData,
 #'                      designObj=designObj)
 #' res
 #'
 #' # Without a designObj a pilot test is computed
-#' saviAnovaOneB(height ~ treatment, data = plantData)
-saviAnovaOneB <- function(formula, data, designObj=NULL,
+#' saviAnovaOne(height ~ treatment, data = plantData)
+saviAnovaOne <- function(formula, data, designObj=NULL,
                           subset, na.action, sigma=NULL,
-                          sequential=NULL, ...) {
+                          sequential=NULL, outcome=NULL, group=NULL, ...) {
+
+  # Note: Without a formula the columns are given by name, which a front
+  # end such as JASP does
+  if (missing(formula) && !is.null(outcome)) {
+    if (!missing(subset) || !missing(na.action))
+      saviStop("subset and na.action are only available with a formula.")
+
+    return(saviAnovaOne(
+      buildSaviOneWayFormula("outcome"=outcome, "group"=group), "data"=data,
+      "designObj"=designObj, "sigma"=sigma, "sequential"=sequential, ...))
+  }
 
   checkSaviOneWayFormula(if (missing(formula)) NULL else formula)
 
-  # Note: Prepare calling stats::model.frame instead of saviAnovaOneB
+  # Note: Prepare calling stats::model.frame instead of saviAnovaOne
   #
   matchedCall <- match.call(expand.dots = FALSE)
 
@@ -71,7 +85,7 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
   dataName <- paste(names(modelFrame), collapse=" by ")
 
   # Note: Checking the model frame is separate from the computations, and
-  # shared with saviAncovaOneB()
+  # shared with saviAncovaOne()
   checkedFrame <- checkSaviOneWayModelFrame(modelFrame)
   response <- checkedFrame[["response"]]
   groupingFactor <- checkedFrame[["groupingFactor"]]
@@ -85,6 +99,12 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
     "designObj"=designObj, "sigma"=sigma,
     "sequential"=sequential, "testName"="Anova", "dataName"=dataName)
 
+  # Note: For update(): the new rows are built with the same formula
+  result[["analysisSettings"]] <- c(result[["analysisSettings"]], list(
+    "formula"=stats::formula(attr(modelFrame, "terms")),
+    "group"=names(modelFrame)[2L], "covariateLabels"=character(0),
+    "xlevels"=NULL))
+
   result[["call"]] <- sys.call()
   return(result)
 }
@@ -93,7 +113,7 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
 #'
 #' To compute equality of all means in K groups. Still in beta stage.
 #'
-#' @inheritParams saviAnovaOneB
+#' @inheritParams saviAnovaOne
 #' @param sumX vector of numerics representing the sum of the observations
 #' of the K groups
 #' @param n vector of integers representing the sample sizes of the K groups

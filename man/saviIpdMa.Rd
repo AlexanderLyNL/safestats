@@ -33,6 +33,7 @@ saviIpdMa(dat, ...)
   sigma = NULL,
   timeCol = NULL,
   wantPrepared = FALSE,
+  state = NULL,
   ...
 )
 
@@ -123,6 +124,10 @@ rows.}
 \item{wantPrepared}{logical, for internal use by
 \code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
 returned, and no analysis is run. Default \code{FALSE}.}
+
+\item{state}{for internal use by \code{\link{update.saviIpdMa}}: the
+state of an earlier analysis, which is then continued with dat. Default
+\code{NULL}.}
 
 \item{formula}{a formula that states the columns of data to use, of which
 the part after the bar is the site, for instance
@@ -248,7 +253,7 @@ site. All other arguments are as for the data frame.}
 The two give the same result. The formula only states which columns play
 which role; the analysis is determined by the designObj. The formulas
 follow those of \code{t.test}, \code{cor.test} and
-\code{\link{saviAncovaOneB}()}:
+\code{\link{saviAncovaOne}()}:
 \tabular{ll}{
 \strong{Analysis} \tab \strong{Formula} \cr
 Two-sample t-test or z-test \tab \code{outcome ~ group | site} \cr

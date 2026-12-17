@@ -63,7 +63,7 @@ head(dat)
 The savi anova is run with a formula, as `aov`:
 
 ```{r}
-res <- saviAnovaOneB(reduction ~ dose, data=dat, designObj=designObj, 
+res <- saviAnovaOne(reduction ~ dose, data=dat, designObj=designObj, 
                      sequential=FALSE)
 res
 ```
@@ -74,7 +74,7 @@ The e-value is `r round(res$eValue)`, which exceeds `1/alpha=20`, hence, the nul
 The analysis above was done once, after all 120 participants. The e-value can also be computed after each participant, in the order of the rows of the data. For data sets of at most 200 rows this is the default, and for larger data sets it is switched on with `sequential=TRUE`:
 
 ```{r}
-resSeq <- saviAnovaOneB(reduction ~ dose, data=dat, designObj=designObj)
+resSeq <- saviAnovaOne(reduction ~ dose, data=dat, designObj=designObj)
 plot(resSeq)
 ```
 
@@ -131,7 +131,7 @@ table(datAdaptive$dose)
 Most participants received the high dose. The analysis is the same as before:
 
 ```{r}
-resAdaptive <- saviAnovaOneB(reduction ~ dose, data=datAdaptive, 
+resAdaptive <- saviAnovaOne(reduction ~ dose, data=datAdaptive, 
                              designObj=designObj)
 resAdaptive
 ```
@@ -148,7 +148,7 @@ datRelabelled <- dat
 datRelabelled$dose <- factor(dat$dose, 
                              levels=c("highDose", "control", "lowDose"))
 
-resRelabelled <- saviAnovaOneB(reduction ~ dose, data=datRelabelled, 
+resRelabelled <- saviAnovaOne(reduction ~ dose, data=datRelabelled, 
                                designObj=designObj, sequential=FALSE)
 
 c("controlFirst"=res$eValue, "highDoseFirst"=resRelabelled$eValue)
@@ -185,7 +185,7 @@ The three designs lead to different e-values on the same data:
 
 ```{r}
 eValueFor <- function(someDesign) {
-  saviAnovaOneB(reduction ~ dose, data=dat, designObj=someDesign, 
+  saviAnovaOne(reduction ~ dose, data=dat, designObj=someDesign, 
                 sequential=FALSE)$eValue
 }
 
@@ -208,7 +208,7 @@ If the standard deviation of the outcome is known, for instance, from a large re
 ```{r}
 designObjKnown <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE)
 
-resKnown <- saviAnovaOneB(reduction ~ dose, data=dat, 
+resKnown <- saviAnovaOne(reduction ~ dose, data=dat, 
                           designObj=designObjKnown, sigma=8, 
                           sequential=FALSE)
 resKnown$eValue
@@ -241,7 +241,7 @@ set.seed(3)
 for (i in 1:mIter) {
   datNull <- simulateAdaptiveTrial(nTotal=90, trueMeans=nullMeans)
   
-  resNull <- saviAnovaOneB(reduction ~ dose, data=datNull, 
+  resNull <- saviAnovaOne(reduction ~ dose, data=datNull, 
                            designObj=designObj, sequential=TRUE)
   eReject[i] <- any(resNull$eValueVec >= 20)
   

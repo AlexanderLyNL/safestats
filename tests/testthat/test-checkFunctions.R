@@ -92,7 +92,7 @@ test_that("The checks of the anova and ancova are separate functions", {
     "at least 2 levels", class="saviInputError")
 
   designObj <- designSaviAnova(deltaMin=0.5, K=3)
-  expect_error(saviAnovaOneB(y ~ arm + age, data=dat, designObj=designObj),
+  expect_error(saviAnovaOne(y ~ arm + age, data=dat, designObj=designObj),
                "one grouping factor is needed", class="saviInputError")
 })
 

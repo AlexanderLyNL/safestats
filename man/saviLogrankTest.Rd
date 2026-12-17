@@ -18,6 +18,7 @@ saviLogrankTest(
   exact = NULL,
   computeZ = TRUE,
   sequential = TRUE,
+  previous = NULL,
   ...
 )
 
@@ -74,6 +75,9 @@ By default dataNull = 1 representing equality of the hazard ratio.}
 \item{sequential}{a logical indicating whether the e-value (and for the Gaussian test also the confidence
 sequence) should be stored after each time at which at least one event occurred. Default \code{TRUE}. This is
 needed for \code{plot()}.}
+
+\item{previous}{for internal use by \code{\link{update.saviTest}}: the
+earlier analysis that is continued. Default \code{NULL}.}
 }
 \value{
 Returns an object of class 'saviTest', as \code{\link{saviTTest}()}, which can be printed and plotted.

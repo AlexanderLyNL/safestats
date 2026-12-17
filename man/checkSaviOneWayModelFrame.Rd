@@ -29,7 +29,7 @@ anova, which allows a single term.}
 factor), group, termLabels and covariateLabels.
 }
 \description{
-The checks of \code{\link{saviAnovaOneB}} and \code{\link{saviAncovaOneB}},
+The checks of \code{\link{saviAnovaOne}} and \code{\link{saviAncovaOne}},
 apart from their computations. \code{checkSaviOneWayFormula} checks the
 formula before the data are read, and \code{checkSaviOneWayModelFrame}
 checks the model frame that results: which term is the grouping factor,

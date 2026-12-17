@@ -130,11 +130,19 @@ constructSaviTestObj <- function(testName) {
 #' @param alternative A character string. "twoSided", "greater", "less".
 #' @param testType A character string either "oneSample", "paired", "twoSample", "gLogrank", or "eLogrank".
 #' @param h0 the value of the null hypothesis
+#' @param testName the name of the test, for instance "Correlation".
+#' Default \code{NULL}.
 #' @return Returns a character string with the name of the analysis.
-getNameAlternative <- function(alternative=c("twoSided", "greater", "less"), testType, h0=0) {
+getNameAlternative <- function(alternative=c("twoSided", "greater", "less"), testType, h0=0,
+                               testName=NULL) {
   alternative <- match.arg(alternative)
 
-  if (testType == "oneSample") {
+  if (identical(testName, "Correlation")) {
+    trueMeanStatement <- if (testType=="twoSample")
+      "true difference in correlations ('x, y' minus 'x2, y2') on Fisher's z-scale is"
+    else
+      "true correlation is"
+  } else if (testType == "oneSample") {
     trueMeanStatement <- "true mean"
   } else if (testType %in% c("twoSample", "paired")
              && names(h0)!="mu") {
@@ -199,7 +207,8 @@ print.saviTest <- function(x, digits = getOption("digits"), prefix = "\t",
   analysisName <- getNameTestType("testType"=testType,
                                   "testName"=designObj[["testName"]])
   alternativeName <- getNameAlternative("alternative"=designObj[["alternative"]],
-                                        "testType"=testType, "h0"=designObj[["h0"]])
+                                        "testType"=testType, "h0"=designObj[["h0"]],
+                                        "testName"=designObj[["testName"]])
 
   cat("\n")
   cat(strwrap(analysisName, prefix = prefix), sep = "\n")
@@ -321,6 +330,13 @@ print.saviTest <- function(x, digits = getOption("digits"), prefix = "\t",
     esMin <- designObj[["esMin"]]
 
     if (!is.null(esMin)) {
+      # Note: The design of a correlation test is on Fisher's z-scale, and
+      # shown as the correlation
+      if (identical(designObj[["testName"]], "Correlation")) {
+        esMin <- tanh(esMin)
+        names(esMin) <- "correlation"
+      }
+
       out <- paste0("minimal relevant ", names(esMin), " = ", format(esMin, digits = max(1L, digits - 2L)),
                     " (", designObj[["alternative"]], ")")
       cat("for", out, "\n")
@@ -455,7 +471,10 @@ print.saviDesign <- function(x, digits = getOption("digits"), prefix = "\t", ...
 
         displayList[[tempNeem]] <- itemValueString
       } else if (item=="esMin") {
-        displayList[[paste("minimal", names(itemValue))]] <- itemValueString
+        if (identical(testName, "Correlation"))
+          displayList[["minimal correlation"]] <- format(tanh(itemValue), digits=digits)
+        else
+          displayList[[paste("minimal", names(itemValue))]] <- itemValueString
       } else if (item == "alternativeRestriction") {
         displayList[["alternative restriction"]] <- itemValueString
       } else {
@@ -1208,8 +1227,9 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
       minY <- if (isFALSE(logScale)) 0 else plotData[["minY"]]
       maxX <- plotData[["maxX"]]
 
+      # Note: Analyses per batch start at zero, where there is no evidence
       if (is.null(xlim))
-        xlim <- c(min(n1Vec), maxX)
+        xlim <- c(if (isSaviBatchPath(n1Vec)) 0 else min(n1Vec), maxX)
 
       if (is.null(ylim))
         ylim <- c(minY, maxY)
@@ -1249,18 +1269,76 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     subdueE <- plotData[["subdueE"]]
     subdueRelevance <- plotData[["subdueRelevance"]]
 
-    graphics::lines(n1Vec, eValueVec, col=overColour,
+    # Note: Analyses per batch are drawn as steps, as in the plots of the
+    # meta-analyses: the e-value stays where it is until the end of the next
+    # batch. Before the first batch there is no evidence, thus, it is one.
+    isBatched <- isSaviBatchPath(n1Vec)
+    xLine <- if (isBatched) c(0, n1Vec) else n1Vec
+
+    graphics::lines(xLine, if (isBatched) c(1, eValueVec) else eValueVec,
+                    col=overColour, type=if (isBatched) "s" else "l",
                     lwd=if (subdueE) lwd/2 else lwd,
                     lty=if (subdueE) 2 else 1)
 
     if (relevanceTest)
-      graphics::lines(n1Vec, eRelevanceVec, col=underColour,
+      graphics::lines(xLine, if (isBatched) c(1, eRelevanceVec) else eRelevanceVec,
+                      col=underColour, type=if (isBatched) "s" else "l",
                       lwd=if (subdueRelevance) lwd/2 else lwd,
                       lty=if (subdueRelevance) 2 else 1)
+
+    if (isBatched && !isTRUE(add))
+      drawBatchBlocks(n1Vec)
   }
 
   if (wantAllocation && !isTRUE(add))
     drawAllocationRug(x[["nVec"]], groupOrder, cex=cex)
+}
+
+#' Helper function: Are the analyses of a path per batch?
+#'
+#' @param xVec numeric vector, the sample sizes of the analyses.
+#'
+#' @returns \code{TRUE} if at least one analysis added more than one
+#' observation, as with \code{\link{update.saviTest}} per batch.
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::isSaviBatchPath(1:10)
+#' safestats:::isSaviBatchPath(c(20, 40, 45))
+isSaviBatchPath <- function(xVec) {
+  length(xVec) > 0 && !anyNA(xVec) && any(diff(c(0, xVec)) > 1)
+}
+
+#' Helper function: Draws the batches as blocks at the bottom of a plot
+#'
+#' One block per batch, from the sample size before the batch to the one
+#' after it, in alternating shades. This replaces the tick marks of single
+#' observations for analyses per batch.
+#'
+#' @param xVec numeric vector, the sample sizes at the ends of the batches.
+#' @param height numeric, the height of the blocks as fraction of the plot
+#' region. Default 0.025.
+#'
+#' @returns nothing, called for its side effect.
+#' @keywords internal
+#'
+#' @examples
+#' plot(c(0, 100), c(0, 1), type="n")
+#' safestats:::drawBatchBlocks(c(20, 45, 100))
+drawBatchBlocks <- function(xVec, height=0.025) {
+  xLeft <- c(0, xVec[-length(xVec)])
+  isBatch <- xVec > xLeft
+
+  if (!any(isBatch))
+    return(invisible(NULL))
+
+  yRange <- graphics::grconvertY(c(0, height), from="npc", to="user")
+
+  graphics::rect(xLeft[isBatch], yRange[1], xVec[isBatch], yRange[2],
+                 col=rep(c("grey35", "grey70"), length.out=sum(isBatch)),
+                 border="white", lwd=0.5, xpd=FALSE)
+
+  invisible(NULL)
 }
 
 #' Helper function: Plots a savi test with the panels of the meta-analyses
@@ -1433,6 +1511,7 @@ drawAllocationRug <- function(nVec, groupOrder, maxTicks=200,
 #' Defaults to 1 on a log scale and 0 otherwise.
 #'
 #' @return a ggplot object.
+#' @export
 ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                            xlim=NULL, ylim=NULL, xStart=NULL, lwd=3, cex=1.3,
                            fillPlot=NULL, switchNFill=1e4,
@@ -1665,18 +1744,26 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
       ggplot2::labs(x=xlab, y=ylab)
   }
 
-  plotData <- data.frame("n1"=n1Vec, "eValue"=eValueVec)
+  # Note: Analyses per batch are drawn as steps, as in the base plot
+  isBatched <- isSaviBatchPath(n1Vec)
+  drawPath <- if (isBatched) ggplot2::geom_step else ggplot2::geom_line
 
-  p <- p + ggplot2::geom_line(data=plotData,
-                              ggplot2::aes(x=.data[["n1"]], y=.data[["eValue"]]),
-                              linewidth=lineWidth, colour=overColour)
+  plotData <- if (isBatched)
+    data.frame("n1"=c(0, n1Vec), "eValue"=c(1, eValueVec)) else
+      data.frame("n1"=n1Vec, "eValue"=eValueVec)
+
+  p <- p + drawPath(data=plotData,
+                    ggplot2::aes(x=.data[["n1"]], y=.data[["eValue"]]),
+                    linewidth=lineWidth, colour=overColour)
 
   if (relevanceTest) {
-    relevanceData <- data.frame("n1"=n1Vec, "eValue"=eRelevanceVec)
+    relevanceData <- if (isBatched)
+      data.frame("n1"=c(0, n1Vec), "eValue"=c(1, eRelevanceVec)) else
+        data.frame("n1"=n1Vec, "eValue"=eRelevanceVec)
 
-    p <- p + ggplot2::geom_line(data=relevanceData,
-                                ggplot2::aes(x=.data[["n1"]], y=.data[["eValue"]]),
-                                linewidth=lineWidth, colour=underColour)
+    p <- p + drawPath(data=relevanceData,
+                      ggplot2::aes(x=.data[["n1"]], y=.data[["eValue"]]),
+                      linewidth=lineWidth, colour=underColour)
   }
 
   if (wantAllocation && isNewPlot)
@@ -1777,6 +1864,7 @@ makeAxisLimitsAndBreaks <- function(
 #' @rdname plot.saviDesign
 #'
 #' @return a ggplot object, or NULL if the design has no sample paths.
+#' @export
 ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                              xlim=NULL, ylim=NULL, maxNBins=40,
                              numSamplePaths=100, wantStepLines=FALSE,

@@ -1,6 +1,6 @@
 #' Helper functions: Check the input of the savi anova and ancova tests
 #'
-#' The checks of \code{\link{saviAnovaOneB}} and \code{\link{saviAncovaOneB}},
+#' The checks of \code{\link{saviAnovaOne}} and \code{\link{saviAncovaOne}},
 #' apart from their computations. \code{checkSaviOneWayFormula} checks the
 #' formula before the data are read, and \code{checkSaviOneWayModelFrame}
 #' checks the model frame that results: which term is the grouping factor,
@@ -80,7 +80,7 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
   if (!isTRUE(wantCovariates) &&
       length(attr(stats::terms(formula[-2L]), "term.labels")) != 1L)
     saviStop("'formula' missing or incorrect: one grouping factor is needed ",
-             "on the right-hand side. For covariates see saviAncovaOneB()")
+             "on the right-hand side. For covariates see saviAncovaOne()")
 
   return(invisible(TRUE))
 }
@@ -96,9 +96,13 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
 #' e-value is a test martingale with respect to the filtration of (scaled)
 #' recursive residuals. Hence, it can be monitored after every observation, and
 #' both the group and the covariates of the next observation may depend on the
-#' past. Without covariates the result equals that of \code{\link{saviAnovaOneB}()}.
+#' past. Without covariates the result equals that of \code{\link{saviAnovaOne}()}.
 #'
-#' @inheritParams saviAnovaOneB
+#' @inheritParams saviAnovaOne
+#' @param outcome,covariates character, the names of the columns of data
+#' with the outcome and the covariates. An alternative to the formula,
+#' together with group:
+#' \code{saviAncovaOne(data=dat, outcome="y", group="g", covariates="age")}.
 #' @param formula a formula of the form lhs ~ group + covariates, where lhs is a
 #' numeric variable giving the data values, group a factor with at least
 #' two levels/groups, and covariates one or more nuisance covariates. For
@@ -148,7 +152,7 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
 #'
 #' designObj <- designSaviAncova(deltaMin=0.5, K=3, p=1)
 #'
-#' res <- saviAncovaOneB(height ~ treatment + sunHours, data = plantData,
+#' res <- saviAncovaOne(height ~ treatment + sunHours, data = plantData,
 #'                       designObj=designObj)
 #' res
 #'
@@ -156,10 +160,24 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
 #' plot(res)
 #'
 #' # Without a designObj a pilot test is computed
-#' saviAncovaOneB(height ~ treatment + sunHours, data = plantData)
-saviAncovaOneB <- function(formula, data, subset, na.action,
+#' saviAncovaOne(height ~ treatment + sunHours, data = plantData)
+saviAncovaOne <- function(formula, data, subset, na.action,
                            designObj=NULL, sigma=NULL,
-                           group=NULL, sequential=NULL, ...) {
+                           group=NULL, sequential=NULL, outcome=NULL,
+                           covariates=NULL, ...) {
+
+  # Note: Without a formula the columns are given by name, which a front
+  # end such as JASP does
+  if (missing(formula) && !is.null(outcome)) {
+    if (!missing(subset) || !missing(na.action))
+      saviStop("subset and na.action are only available with a formula.")
+
+    return(saviAncovaOne(
+      buildSaviOneWayFormula("outcome"=outcome, "group"=group,
+                             "covariates"=covariates),
+      "data"=data, "designObj"=designObj, "sigma"=sigma, "group"=group,
+      "sequential"=sequential, ...))
+  }
 
   checkSaviOneWayFormula(if (missing(formula)) NULL else formula,
                          "wantCovariates"=TRUE)
@@ -178,7 +196,7 @@ saviAncovaOneB <- function(formula, data, subset, na.action,
 
   modelFrame <- eval(matchedCall, parent.frame())
   # Note: Checking the model frame is separate from the computations, and
-  # shared with saviAnovaOneB()
+  # shared with saviAnovaOne()
   checkedFrame <- checkSaviOneWayModelFrame(modelFrame, "group"=group,
                                             "wantCovariates"=TRUE)
   response <- checkedFrame[["response"]]
@@ -211,6 +229,20 @@ saviAncovaOneB <- function(formula, data, subset, na.action,
     "sigma"=sigma, "sequential"=sequential,
     "testName"="Ancova", "dataName"=dataName)
 
+  # Note: For update(): the new rows are built with the same formula, and
+  # with the levels of the factors of this call
+  #
+  # The groups are matched by name, thus, only the levels of the covariates
+  # are kept
+  xlevels <- stats::.getXlevels(
+    attr(modelFrame, "terms"),
+    if (nrow(modelFrame) > 0L) droplevels(modelFrame) else modelFrame)
+  xlevels[[group]] <- NULL
+
+  result[["analysisSettings"]] <- c(result[["analysisSettings"]], list(
+    "formula"=stats::formula(attr(modelFrame, "terms")), "group"=group,
+    "covariateLabels"=covariateLabels, "xlevels"=xlevels))
+
   result[["call"]] <- sys.call()
   return(result)
 }
@@ -220,7 +252,7 @@ saviAncovaOneB <- function(formula, data, subset, na.action,
 #' Matches the data with the design object, computes the e-value, and if
 #' requested the sequence of e-values in the order of the observations.
 #'
-#' @inheritParams saviAncovaOneB
+#' @inheritParams saviAncovaOne
 #' @inheritParams computeAncovaProjections
 #' @param response numeric vector of observations in the order of arrival.
 #' @param testName character string, either "Anova" or "Ancova".
@@ -274,106 +306,56 @@ saviOneWayHelper <- function(response, groupingFactor, nuisanceMatrix,
     warning("The designObj is made for a known sigma, but no sigma is ",
             "given. The test for unknown sigma is computed.")
 
-  g <- designObj[["parameter"]]
-
-  ## Compute: eValue ----
+  ## The analysis without data ----
   #
-  projStats <- computeAncovaProjections(
-    "y"=response, "groupingFactor"=groupingFactor,
-    "nuisanceMatrix"=nuisanceMatrix)
-
-  testResult <- saviAncovaStat(
-    "rss0"=projStats[["rss0"]], "nQZ"=projStats[["nQZ"]],
-    "nQRZ"=projStats[["nQRZ"]], "n"=n, "p"=p,
-    "parameter"=g, "sigma"=sigma)
-
-  ## Compute: estimates ----
-  #
+  # No evidence: the e-value is one
   groupLevels <- levels(groupingFactor)
+  covariateMatrix <- nuisanceMatrix[, -1L, drop=FALSE]
 
-  if (testName=="Anova") {
-    estimate <- as.vector(tapply(response, groupingFactor, mean))
-    names(estimate) <- paste("mean in group", groupLevels)
-  } else {
-    # Least-squares estimates of mu_k - mu_1 adjusted for the covariates
-    #
-    estimate <- tryOrFailWithNA(
-      as.vector(solve(projStats[["nQZ"]], projStats[["nQRZ"]])),
-      value=rep(NA_real_, K-1L))
-    names(estimate) <- paste("adjusted mean difference", groupLevels[-1L],
-                             "minus", groupLevels[1L])
-  }
+  covariateColumns <- colnames(covariateMatrix)
 
-  ## Compute: Sequential ----
-  #
-  eValueVec <- NULL
-  n1Vec <- NULL
-  fpt <- NULL
+  if (is.null(covariateColumns))
+    covariateColumns <- if (p > 0L) paste0("covariate", seq_len(p)) else character(0)
 
-  if (is.null(sequential))
-    sequential <- if (n <= 200) TRUE else FALSE
-
-  if (sequential) {
-    n1Vec <- seq_len(n)
-    eValueVec <- rep(1, n)
-
-    # Note: Each observation adds one row to the running sums of squares
-    # and cross-products of (1, covariates, group indicators, response),
-    # from which the e-value follows, as in saviIpdMa(). The covariates and
-    # the response are shifted by their first value, which leaves the
-    # e-value as is, and keeps the cross-products small.
-    #
-    labelMatrix <- outer(as.integer(groupingFactor), 2:K, "==") + 0
-
-    rowMatrix <- cbind(
-      1,
-      sweep(nuisanceMatrix[, -1L, drop=FALSE], 2L,
-            nuisanceMatrix[1L, -1L, drop=TRUE]),
-      labelMatrix, response-response[1L])
-
-    crossMat <- matrix(0, nrow=ncol(rowMatrix), ncol=ncol(rowMatrix))
-
-    for (i in n1Vec) {
-      crossMat <- crossMat+tcrossprod(rowMatrix[i, ])
-
-      # Note: The filtration is trivial for i <= p + 1, and the e-value is
-      # one as long as the covariates (with a constant) are not of full rank
-      #
-      eValueVec[i] <- suppressWarnings(
-        computeIpdMaAncovaEValue(
-          "crossMat"=crossMat, "nCovariates"=p, "parameter"=g,
-          "sigma"=sigma)[["eValue"]]
-      )
-    }
-
-    fpt <- suppressWarnings(
-      min(which(eValueVec >= 1/designObj[["alpha"]]))
-    )
-  }
-
-  ### Fill: Result -----
-  #
   result <- constructSaviTestObj(testName)
 
-  nVec <- as.vector(table(groupingFactor))
-  names(nVec) <- paste0("n", seq_len(K))
-
-  result[["n"]] <- nVec
-  result[["eValue"]] <- testResult[["eValue"]]
-  result[["logEValue"]] <- testResult[["logEValue"]]
-  result[["estimate"]] <- estimate
-  result[["dataName"]] <- dataName
+  result[["n"]] <- stats::setNames(rep(0, K), paste0("n", seq_len(K)))
+  result[["eValue"]] <- 1
+  result[["logEValue"]] <- 0
+  result[["estimate"]] <- NA_real_
+  result[["dataName"]] <- if (n==0) "no data yet" else dataName
   result[["designObj"]] <- designObj
   result[["testType"]] <- "oneWay"
   result[["testName"]] <- testName
   result[["sigma"]] <- sigma
   result[["p"]] <- p
+  result[["state"]] <- constructSaviState(
+    testName, "oneWay", "variables"=c(covariateColumns, "outcome"),
+    "groupNames"=groupLevels)
 
-  result[["eValueVec"]] <- eValueVec
-  result[["n1Vec"]] <- n1Vec
-  result[["fpt"]] <- fpt
+  # Note: These settings hold for all updates of the analysis. The functions
+  # that call this helper add the formula.
+  result[["analysisSettings"]] <- list(
+    "groupLevels"=groupLevels, "covariateColumns"=covariateColumns)
 
   result <- completeSaviObj(result)
+
+  if (n==0)
+    return(result)
+
+  ## The data: one update of the analysis without data ----
+  #
+  # Note: By default a small sample is also analysed after each observation
+  if (is.null(sequential))
+    sequential <- if (n <= 200) TRUE else FALSE
+
+  # Note: A single analysis has no paths, as before
+  result <- updateSaviOneWayNumeric(
+    result, "response"=as.numeric(response),
+    "groupIndex"=as.integer(groupingFactor),
+    "covariateMatrix"=covariateMatrix, "sequential"=sequential,
+    "wantPaths"=sequential)
+
   return(result)
 }
 
@@ -545,4 +527,38 @@ saviAncovaStat <- function(rss0, nQZ, nQRZ, n, p=0L,
   result[["logEValue"]] <- as.numeric(logEValue)
   result[["eValue"]] <- exp(as.numeric(logEValue))
   return(result)
+}
+
+#' Helper function: The formula of a one-way analysis from column names
+#'
+#' @param outcome character string, the name of the column with the outcome.
+#' @param group character string, the name of the column with the group.
+#' @param covariates character vector, the names of the columns with the
+#' covariates. Default \code{NULL}: none.
+#'
+#' @returns a formula of the form outcome ~ group + covariates. Names that
+#' are not syntactic are quoted.
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::buildSaviOneWayFormula("sbp", "arm", c("age", "body weight"))
+buildSaviOneWayFormula <- function(outcome, group, covariates=NULL) {
+  if (!is.character(outcome) || length(outcome) != 1 ||
+      !is.character(group) || length(group) != 1)
+    saviStop("outcome and group should each be the name of one column.")
+
+  if (!is.null(covariates) && !is.character(covariates))
+    saviStop("covariates should be the names of columns.")
+
+  quoteName <- function(someNames) {
+    vapply(someNames, function(name) {
+      paste(deparse(as.name(name), backtick=TRUE), collapse="")
+    }, character(1), USE.NAMES=FALSE)
+  }
+
+  # Note: The environment of the caller, so that no local variables are kept
+  stats::as.formula(
+    paste(quoteName(outcome), "~",
+          paste(quoteName(c(group, covariates)), collapse=" + ")),
+    env=globalenv())
 }

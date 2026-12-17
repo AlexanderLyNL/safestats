@@ -75,11 +75,15 @@ preserveSeedOnExit <- function(seed, envir=parent.frame()) {
 #' @param title character string, what is being computed.
 #' @param style integer, the style of \code{\link[utils]{txtProgressBar}}.
 #'
+#' @param delay numeric, the number of seconds after which the default
+#' progress bar appears. A computation that is done sooner shows nothing.
+#' Default 2, or the option \code{safestats.progressDelay}. Use 0 to show the
+#' bar at once.
 #' @return list with the functions update and close.
 #' @export
 #'
 #' @examples
-#' progressBar <- createSaviProgressBar(TRUE, title="Example")
+#' progressBar <- createSaviProgressBar(TRUE, title="Example", delay=0)
 #' for (i in 1:5)
 #'   progressBar$update(i/5)
 #' progressBar$close()
@@ -97,7 +101,8 @@ preserveSeedOnExit <- function(seed, envir=parent.frame()) {
 #' progressBar <- createSaviProgressBar(TRUE, title="Example")
 #' progressBar$close()
 #' options(oldOptions)
-createSaviProgressBar <- function(wantProgress=TRUE, title="", style=3) {
+createSaviProgressBar <- function(wantProgress=TRUE, title="", style=3,
+                                  delay=getOption("safestats.progressDelay", 2)) {
   silentBar <- list("update"=function(fraction) invisible(NULL),
                     "close"=function() invisible(NULL))
 
@@ -118,9 +123,32 @@ createSaviProgressBar <- function(wantProgress=TRUE, title="", style=3) {
             "default progress bar is used.")
   }
 
-  textBar <- utils::txtProgressBar(style=style, title=title)
+  # Note: The bar only appears once the computation has taken longer than
+  # delay seconds, so that quick computations stay silent
+  if (!is.numeric(delay) || length(delay) != 1 || is.na(delay))
+    delay <- 2
 
-  list("update"=function(fraction)
-         utils::setTxtProgressBar(textBar, value=min(max(fraction, 0), 1)),
-       "close"=function() close(textBar))
+  startTime <- proc.time()[["elapsed"]]
+  textBar <- NULL
+
+  list(
+    "update"=function(fraction) {
+      if (is.null(textBar)) {
+        if (proc.time()[["elapsed"]]-startTime < delay)
+          return(invisible(NULL))
+
+        if (nzchar(title))
+          message(title)
+
+        textBar <<- utils::txtProgressBar(style=style, title=title)
+      }
+
+      utils::setTxtProgressBar(textBar, value=min(max(fraction, 0), 1))
+    },
+    "close"=function() {
+      if (!is.null(textBar))
+        close(textBar)
+
+      invisible(NULL)
+    })
 }

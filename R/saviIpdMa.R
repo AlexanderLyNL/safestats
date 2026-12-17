@@ -432,7 +432,7 @@ generateIpdData <- function(n,
 #' The two give the same result. The formula only states which columns play
 #' which role; the analysis is determined by the designObj. The formulas
 #' follow those of \code{t.test}, \code{cor.test} and
-#' \code{\link{saviAncovaOneB}()}:
+#' \code{\link{saviAncovaOne}()}:
 #' \tabular{ll}{
 #'   \strong{Analysis} \tab \strong{Formula} \cr
 #'   Two-sample t-test or z-test \tab \code{outcome ~ group | site} \cr
@@ -517,6 +517,9 @@ generateIpdData <- function(n,
 #' @param wantPrepared logical, for internal use by
 #' \code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
 #' returned, and no analysis is run. Default \code{FALSE}.
+#' @param state for internal use by \code{\link{update.saviIpdMa}}: the
+#' state of an earlier analysis, which is then continued with dat. Default
+#' \code{NULL}.
 #' @param ... for the formula: further arguments as for the data frame, such
 #' as alphaMeta, siteStop and analysisType. Otherwise not used.
 #'
@@ -663,7 +666,7 @@ saviIpdMa.data.frame <- function(
     nEffMin=2, strataCol=NULL, nStratumMin=3,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
     groupCol="group", covariateCols=NULL, sigma=NULL, timeCol=NULL,
-    wantPrepared=FALSE, ...) {
+    wantPrepared=FALSE, state=NULL, ...) {
 
   analysisType <- match.arg(analysisType)
 
@@ -782,8 +785,22 @@ saviIpdMa.data.frame <- function(
   else
     unique(siteVector)
 
+  # Note: A continued analysis keeps its sites, and adds the new ones
+  if (!is.null(state))
+    allSites <- union(state[["sites"]], allSites)
+
   nSites <- length(allSites)
   siteIndex <- match(siteVector, allSites)
+
+  # The groups of a continued analysis are those of its start, thus, a
+  # batch may hold one group only
+  checkStateLevels <- function(values, levels, what) {
+    isUnknown <- !is.na(values) & !(values %in% levels)
+
+    if (any(isUnknown))
+      saviStop("The new rows have ", what, " that the analysis does not have: ",
+               paste(unique(values[isUnknown]), collapse=", "), ".")
+  }
 
   if (isAncova) {
     # Note: Any number of groups. The first level is the reference, which
@@ -794,6 +811,11 @@ saviIpdMa.data.frame <- function(
       levels(droplevels(dat[[groupCol]]))
     else
       sort(unique(groupVector))
+
+    if (!is.null(state)) {
+      groupLevels <- state[["groupLevels"]]
+      checkStateLevels(groupVector, groupLevels, "groups")
+    }
 
     nGroups <- length(groupLevels)
 
@@ -824,6 +846,11 @@ saviIpdMa.data.frame <- function(
     else
       sort(unique(groupVector))
 
+    if (!is.null(state)) {
+      groupLevels <- state[["groupLevels"]]
+      checkStateLevels(groupVector, groupLevels, "groups")
+    }
+
     if (length(groupLevels) != 2L)
       saviStop("For a two-sample test the group should have exactly 2 levels.")
 
@@ -836,6 +863,11 @@ saviIpdMa.data.frame <- function(
       levels(droplevels(dat[[strataCol]]))
     else
       sort(unique(strataVector))
+
+    if (!is.null(state)) {
+      strataLevels <- state[["strataLevels"]]
+      checkStateLevels(strataVector, strataLevels, "strata")
+    }
 
     if (length(strataLevels) != 2L)
       saviStop("strataCol should have exactly 2 levels.")
@@ -938,7 +970,41 @@ saviIpdMa.data.frame <- function(
   nUsed <- nTotal
   metaStopDecision <- 0L
 
-  for (j in seq_len(nTotal)) {
+  ## Continue: the state of an earlier analysis ----
+  #
+  nOffset <- 0L
+  isAlreadyStopped <- FALSE
+
+  if (!is.null(state)) {
+    oldIndex <- seq_along(state[["sites"]])
+
+    statsMat[oldIndex, ] <- state[["statsMat"]]
+    centreX[oldIndex] <- state[["centreX"]]
+    centreY[oldIndex] <- state[["centreY"]]
+    nSamples[oldIndex] <- state[["nSamples"]]
+    stopDecision[oldIndex] <- state[["stopDecision"]]
+    logETracker[oldIndex] <- state[["logEValues"]]
+    logERelevanceTracker[oldIndex] <- state[["logERelevance"]]
+
+    if (isAncova) {
+      crossList[oldIndex] <- state[["crossList"]]
+      centreCovariates[oldIndex, ] <- state[["centreCovariates"]]
+    }
+
+    logMetaENow <- state[["logMetaE"]]
+    logMetaERelevanceNow <- state[["logMetaERelevance"]]
+    nOffset <- state[["nTotal"]]
+    nUsed <- nOffset+nTotal
+
+    # Note: A meta-analysis that stopped, does not analyse further data
+    if (metaStop && state[["metaStopDecision"]] != 0L) {
+      isAlreadyStopped <- TRUE
+      metaStopDecision <- state[["metaStopDecision"]]
+      nUsed <- state[["nUsed"]]
+    }
+  }
+
+  for (j in seq_len(if (isAlreadyStopped) 0L else nTotal)) {
     if (isMissing[j])
       next()
 
@@ -1030,7 +1096,7 @@ saviIpdMa.data.frame <- function(
 
     if (wantPaths) {
       nPath <- nPath + 1L
-      pathIndex[nPath] <- j
+      pathIndex[nPath] <- nOffset+j
       pathSite[nPath] <- s
       pathLogE[nPath] <- logEValueNow
       pathLogERelevance[nPath] <- logERelevanceTracker[[s]]
@@ -1045,7 +1111,7 @@ saviIpdMa.data.frame <- function(
     }
 
     if (metaStopDecision != 0L) {
-      nUsed <- j
+      nUsed <- nOffset+j
       break()
     }
   }
@@ -1067,6 +1133,15 @@ saviIpdMa.data.frame <- function(
   # Note: Only the parts of the designObj that print and plot need, as a
   # designObj can carry large simulation results
   #
+  # Note: The paths of a continued analysis follow those of its start
+  if (!is.null(state) && is.data.frame(state[["paths"]]) && wantPaths) {
+    oldPaths <- state[["paths"]]
+    oldPaths[["site"]] <- factor(as.character(oldPaths[["site"]]), levels=allSites)
+    paths <- rbind(oldPaths, paths)
+  }
+
+  nTotal <- nOffset+nTotal
+
   settings <- list("sites"=allSites, "nTotal"=nTotal,
                    "alpha"=alpha, "alphaRelevance"=alphaRelevance,
                    "alphaMeta"=alphaMeta,
@@ -1098,8 +1173,103 @@ saviIpdMa.data.frame <- function(
               paths=paths,
               settings=settings)
 
+  # Note: For update(): the sums per site, and the arguments of this call.
+  # Only the parts of the designObj that the analysis uses are kept.
+  res[["state"]] <- list(
+    "sites"=allSites, "statsMat"=statsMat, "centreX"=centreX,
+    "centreY"=centreY, "nSamples"=nSamples, "stopDecision"=stopDecision,
+    "logEValues"=logETracker, "logERelevance"=logERelevanceTracker,
+    "crossList"=if (isAncova) crossList,
+    "centreCovariates"=if (isAncova) centreCovariates,
+    "groupLevels"=if (isAncova || testType=="twoSample") groupLevels,
+    "strataLevels"=if (strataAverage) strataLevels,
+    "logMetaE"=logMetaENow, "logMetaERelevance"=logMetaERelevanceNow,
+    "metaStopDecision"=metaStopDecision, "nUsed"=nUsed, "nTotal"=nTotal)
+
+  res[["updateArgs"]] <- list(
+    "designObj"=designObj[intersect(
+      names(designObj),
+      c("alpha", "relevanceTest", "relevanceTestSim", "nPlan", "testType",
+        "testName", "parameter", "eType", "alternative", "h0", "sigma",
+        "varEqual", "esMin", "K", "pilot", "note", "exact"))],
+    "alphaMeta"=alphaMeta, "alphaRelevanceMeta"=alphaRelevanceMeta,
+    "nuMin"=nuMin, "wantPaths"=wantPaths, "nPlanLimit"=nPlanLimit,
+    "siteStop"=siteStop, "metaStop"=metaStop, "analysisType"=analysisType,
+    "nEffMin"=nEffMin, "strataCol"=strataCol, "nStratumMin"=nStratumMin,
+    "siteCol"=siteCol, "outcomeCol"=outcomeCol, "outcome2Col"=outcome2Col,
+    "groupCol"=groupCol, "covariateCols"=covariateCols, "sigma"=sigma,
+    "timeCol"=timeCol)
+
   class(res) <- "saviIpdMa"
   return(res)
+}
+
+#' Updates an individual participant data meta-analysis with new data
+#'
+#' Continues a \code{\link{saviIpdMa}} analysis with the participants that
+#' came in since. Only the new rows are needed: the object keeps the sums of
+#' each site. The result is the same as the analysis of all rows at once.
+#'
+#' The settings of the first call hold: the design, the thresholds, the
+#' columns or the formula, siteStop and metaStop. The new rows may belong to
+#' sites that the analysis does not have yet. The groups are those of the
+#' first call. A meta-analysis that has stopped (with the default
+#' \code{metaStop=TRUE}) does not analyse further data.
+#'
+#' @param object a 'saviIpdMa' object.
+#' @param data a data frame with the new rows, with the same columns as the
+#' data of the first call.
+#' @param ... not used.
+#'
+#' @returns the updated 'saviIpdMa' object.
+#' @export
+#'
+#' @examples
+#' set.seed(1)
+#' dat <- generateIpdData(c(40, 50, 45), 0.5, nSites=3)
+#' dat <- dat[sample(nrow(dat)), ]
+#' designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
+#'
+#' res <- saviIpdMa(dat[1:60, ], designObj, alphaMeta=1e-6)
+#' res <- update(res, data=dat[61:150, ])
+#' res <- update(res, data=dat[151:270, ])
+#' res
+#'
+#' # The same as all rows at once
+#' saviIpdMa(dat, designObj, alphaMeta=1e-6)$logMetaE
+update.saviIpdMa <- function(object, data, ...) {
+  if (length(list(...)) > 0)
+    saviStop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
+
+  updateArgs <- object[["updateArgs"]]
+
+  if (is.null(object[["state"]]) || is.null(updateArgs))
+    saviStop("The object has no state. Please run saviIpdMa() again with ",
+             "this version of the package, after which update() can be used.")
+
+  if (missing(data) || !is.data.frame(data))
+    saviStop("The new rows are given as a data frame: update(object, data=newRows).")
+
+  state <- object[["state"]]
+  state[["paths"]] <- object[["paths"]]
+
+  formulaArgs <- object[["formulaArgs"]]
+
+  if (is.null(formulaArgs)) {
+    result <- do.call(saviIpdMa.data.frame,
+                      c(list("dat"=data, "state"=state), updateArgs))
+  } else {
+    # Note: The formula builds the columns, thus, their names are not passed
+    columnArgs <- c("siteCol", "outcomeCol", "outcome2Col", "groupCol",
+                    "covariateCols", "timeCol", "strataCol")
+
+    result <- do.call(saviIpdMa.formula, c(
+      list("formula"=formulaArgs[["formula"]], "data"=data, "state"=state),
+      updateArgs[setdiff(names(updateArgs), columnArgs)],
+      formulaArgs[setdiff(names(formulaArgs), "formula")]))
+  }
+
+  return(result)
 }
 
 #' @rdname saviIpdMa
@@ -1246,6 +1416,8 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
 
   # Note: The strata are a column of data, which is not part of the formula
   #
+  originalStrataCol <- dots[["strataCol"]]
+
   if (!is.null(dots[["strataCol"]])) {
     strataCol <- dots[["strataCol"]]
 
@@ -1266,6 +1438,12 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
                    dots))
 
   res[["settings"]][["formula"]] <- formula
+
+  # Note: For update(), which builds the new rows with the same formula
+  res[["formulaArgs"]] <- c(
+    list("formula"=formula, "siteCol"=siteCol),
+    if (!is.null(timeCol)) list("timeCol"=timeCol),
+    if (!is.null(originalStrataCol)) list("strataCol"=originalStrataCol))
   res
 }
 

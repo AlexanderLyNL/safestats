@@ -35,7 +35,7 @@ test_that("saviPaths gives one format for all sequential tests", {
   dat <- data.frame(y=rnorm(45, mean=rep(c(0, 0.5, 1), each=15)),
                     group=sample(factor(rep(1:3, each=15))))
   designObj <- designSaviAnova(deltaMin=0.5, K=3)
-  resAnova <- saviAnovaOneB(y ~ group, data=dat, designObj=designObj,
+  resAnova <- saviAnovaOne(y ~ group, data=dat, designObj=designObj,
                             sequential=TRUE)
   paths <- saviPaths(resAnova)
 

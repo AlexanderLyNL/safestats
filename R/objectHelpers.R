@@ -42,6 +42,11 @@ computeSaviLabels <- function(testName, isTotalScale=FALSE, eType=NULL) {
       "Total sample size (n1 + n2)" else "Sample size"
     result[["estimate"]] <- "mu"
     result[["statistic"]] <- if (testName=="Z-Test") "z" else "t"
+  } else if (testName=="Correlation") {
+    result[["sampleSizeLong"]] <- "Number of pairs"
+    result[["estimate"]] <- "rho"
+    result[["statistic"]] <- "z"
+    result[["unit"]] <- "pairs"
   } else if (testName %in% c("Anova", "Ancova")) {
     result[["estimate"]] <- "Group effects"
     result[["statistic"]] <- "F"

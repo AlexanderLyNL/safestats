@@ -15,10 +15,10 @@
 \alias{saviTTest.formula}
 \title{Safe Anytime-Valid Student's T-Test.}
 \usage{
-saviTTest(x, ...)
+saviTTest(x = NULL, ...)
 
 \method{saviTTest}{default}(
-  x,
+  x = NULL,
   y = NULL,
   designObj = NULL,
   paired = FALSE,
@@ -52,7 +52,9 @@ savi.t.test(
 
 \item{...}{further arguments to be passed to or from methods.}
 
-\item{x}{a (non-empty) numeric vector of data values.}
+\item{x}{a numeric vector of data values. Without data (and without y)
+the result is the start of an analysis: no evidence yet, to which data
+are added with \code{\link{update.saviTest}}. This needs a designObj.}
 
 \item{y}{an optional (non-empty) numeric vector of data values.}
 

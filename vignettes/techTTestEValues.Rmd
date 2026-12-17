@@ -254,7 +254,7 @@ y <- rnorm(9)
 dat <- data.frame(outcome=c(x, y), group=factor(rep(c("a", "b"), c(14, 9))))
 designObj <- designSaviAnova(deltaMin=0.5, K=2)
 
-saviAnovaOneB(outcome ~ group, data=dat, designObj=designObj,
+saviAnovaOne(outcome ~ group, data=dat, designObj=designObj,
               sequential=FALSE)$eValue
 
 tStat <- (mean(x) - mean(y))/sqrt(((13*var(x) + 8*var(y))/21)*(1/14 + 1/9))
@@ -301,4 +301,4 @@ The order only affects the sequence of e-values. The e-value of the full data do
 
 **Designs.** The functions `designSaviT` and `designSaviZ` simulate experiments. For each simulated experiment the e-values of the sample path are computed at once, in stretches that double in length as most experiments stop early, and the stopping time is read off with `findStoppingIndex`.
 
-**Anova, ancova and meta-analysis.** The sequential analyses of `saviAnovaOneB` and `saviAncovaOneB`, and the function `saviIpdMa`, update running sums of squares and cross-products with each observation, from which the e-value follows.
+**Anova, ancova and meta-analysis.** The sequential analyses of `saviAnovaOne` and `saviAncovaOne`, and the function `saviIpdMa`, update running sums of squares and cross-products with each observation, from which the e-value follows.

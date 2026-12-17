@@ -579,7 +579,9 @@ saviTTestStatTDensity <- function(t, parameter, nu, nEff,
 #' \code{\link{designSaviT}}. The function is modelled after \code{\link[stats]{t.test}()}.
 #'
 #' @aliases savi.t.test
-#' @param x a (non-empty) numeric vector of data values.
+#' @param x a numeric vector of data values. Without data (and without y)
+#' the result is the start of an analysis: no evidence yet, to which data
+#' are added with \code{\link{update.saviTest}}. This needs a designObj.
 #' @param y an optional (non-empty) numeric vector of data values.
 #' @param designObj an object obtained from \code{\link{designSaviT}}.
 #' @param paired a logical, if \code{TRUE} then pair the data.
@@ -730,7 +732,7 @@ saviTTestStatTDensity <- function(t, parameter, nu, nEff,
 #'                   idvar = "ID", timevar = "group")
 #' saviTTest(Pair(extra.1, extra.2) ~ 1, data = sleep2,
 #'           designObj=designObjPaired)
-saviTTest <- function(x, ...) {
+saviTTest <- function(x=NULL, ...) {
   UseMethod("saviTTest")
 }
 
@@ -740,32 +742,15 @@ saviTTest <- function(x, ...) {
 #' are trivial, thus, 1.
 #' @export
 saviTTest.default <- function(
-    x, y=NULL, designObj=NULL, paired=FALSE,
+    x=NULL, y=NULL, designObj=NULL, paired=FALSE,
     varEqual=TRUE, ciValue=NULL,
     maxRoot=10, sequential=NULL,
     tDensity=FALSE, nuMin=2, wantCi=TRUE, groupOrder=NULL, ...) {
 
   result <- constructSaviTestObj("T-Test")
 
-  eRelevance <- NULL
-
   if (is.null(varEqual))
     varEqual <- designObj[["varEqual"]]
-
-  # Vars for sequential analysis
-  eValueVec <- NULL
-  eRelevanceVec <- NULL
-  confSeqMatrix <- NULL
-  n1Vec <- NULL
-  n2Vec <- NULL
-
-  fpt <- NULL
-  fptRelevance <- NULL
-
-  runningIntersection <- designObj[["runningIntersection"]]
-
-  if (is.null(runningIntersection))
-    runningIntersection <- FALSE
 
   ## Def: test type -------
 
@@ -774,217 +759,68 @@ saviTTest.default <- function(
   else
     paste(deparse1(substitute(x)), "and", deparse1(substitute(y)))
 
+  # Note: Without data the result is the start of an analysis, to which
+  # data are added with update(). The design then defines the test type.
+  isEmptyStart <- length(x)==0 && length(y)==0
+
+  if (isEmptyStart) {
+    if (is.null(designObj))
+      saviStop("Without data a designObj is needed, see designSaviT().")
+
+    hasSecondSample <- designObj[["testType"]] %in% c("paired", "twoSample")
+    paired <- identical(designObj[["testType"]], "paired")
+    dataName <- "no data yet"
+  } else {
+    hasSecondSample <- !is.null(y)
+  }
+
   # Note: Checking the arguments is separate from the computations, and
   # shared by the z- and the t-test
   checkedInput <- checkSaviZOrTTestInput(
-    "analysisType"="t", "hasSecondSample"=!is.null(y), "paired"=paired,
+    "analysisType"="t", "hasSecondSample"=hasSecondSample, "paired"=paired,
     "designObj"=designObj, "ciValue"=ciValue, "wantCi"=wantCi)
 
   testType <- checkedInput[["testType"]]
   designObj <- checkedInput[["designObj"]]
+  relevanceTest <- isTRUE(designObj[["relevanceTest"]])
 
-  ## Check: Data -----
+  ### The analysis without data ----
   #
-  sumStats <- computeZTSumStats(
-    "x"=x, "y"=y, "sequential"=sequential,
-    "varEqual"=varEqual, "paired"=paired,
-    "testType"=testType, "groupOrder"=groupOrder)
-
-  # Dummies that get filled by list2env
-  nVec <- nu <- sdObs <- nEff <- meanObs <- nEffVec <- meanObsVec <-
-    sdObsVec <- nuVec <- estimate <- n <- nEff <- meanObs <- n1 <-
-    n2 <- nEffVec <- meanObsVec <- estimate <- n <- sdObsVec <- nuVec <- NULL
-
-  list2env(sumStats, envir=environment())
-
-  alpha <- designObj[["alpha"]]
-  alternative <- designObj[["alternative"]]
-  h0 <- designObj[["h0"]]
-
-  ciValue <- checkedInput[["ciValue"]]
-
-  if (nu <= nuMin || is.na(sdObs)) {
-    tStat <- 0
-  } else {
-    tStat <- try(sqrt(nEff)*(meanObs - h0)/sdObs)
-  }
-
-  # tStat <- if (nu <= nuMin) 0 else tryOrFailWithNA(sqrt(nEff)*(meanObs - h0)/sdObs)
-  #
-  # if (meanObs==0 && sdObs==0) {
-  #   tStat <- 0
-  # } else {
-  #   tStat <- if (nu <= nuMin) 0 else tryOrFailWithNA(sqrt(nEff)*(meanObs - h0)/sdObs)
-  # }
-
-  if (is.na(tStat) && sdObs==0 && meanObs-h0==0)
-    tStat <- 0
-
-  if (is.na(tStat))
-    saviStop("Data error: Could not compute the t-statistic",
-             "class"="saviComputationError")
-
-  names(tStat) <- "t"
-
-  ### Compute: eValue ----
-  #
-  testResult <- suppressWarnings(
-    saviTTestStatNEffNu("t"=tStat, nEff=nEff, nu=nu,
-                        "parameter"=designObj[["parameter"]],
-                        "alternative"=alternative, "paired"=paired,
-                        "tDensity"=tDensity,
-                        "nuMin"=nuMin, "eType"=designObj[["eType"]])
-  )
-
-  if (designObj[["relevanceTest"]]) {
-    relevanceRes <- suppressWarnings(
-      saviRelevanceTStatNEffNu("t"=tStat, "nEff"=nEff, "nu"=nu,
-                               "parameter"=designObj[["relevanceTestSim"]][["parameter"]],
-                               "alternative"=designObj[["alternative"]], "paired"=paired,
-                               "nuMin"=nuMin)
-    )
-    eRelevance <- unname(relevanceRes[["eValue"]])
-  }
-
-  ### Compute: confSeq ----
-  #
-  if (wantCi) {
-    result[["confSeq"]] <- computeConfidenceIntervalT(
-      "meanObs"=meanObs, "sdObs"=sdObs,
-      "nEff"=nEff, "nu"=nu,
-      "parameter"=designObj[["parameter"]],
-      "eType"=designObj[["eType"]], "ciValue"=ciValue, "maxRoot"=maxRoot)
-  }
-
-  ## Compute: Sequential ----
-  #
-  # TODO(Alexander):
-  #
-  if (sequential) {
-
-    tStatVec <- sqrt(nEffVec)*(meanObsVec-h0)/sdObsVec
-
-    mIter <- length(n1Vec)
-
-    eRelevanceVec <- eValueVec <- numeric(mIter)
-    confSeqMatrix <- matrix(nrow=mIter, ncol=2)
-
-    emptyGroupVec <- if (testType=="twoSample") (n1Vec==0 | n2Vec==0) else
-      rep(FALSE, mIter)
-
-    # Note: Vectorised e-values where available, otherwise NULL
-    eValuePath <- if (isTRUE(tDensity)) NULL else computeTEValuePath(
-      "t"=tStatVec, "nEff"=nEffVec, "nu"=nuVec,
-      "parameter"=designObj[["parameter"]], "alternative"=alternative,
-      "nuMin"=nuMin, "eType"=designObj[["eType"]])
-
-    eRelevancePath <- if (designObj[["relevanceTest"]]) computeTRelevancePath(
-      "t"=tStatVec, "nEff"=nEffVec, "nu"=nuVec,
-      "parameter"=designObj[["relevanceTestSim"]][["parameter"]],
-      "alternative"=alternative, "nuMin"=nuMin)
-
-    for (i in seq_along(n1Vec)) {
-      # Note: No evidence as long as one of the two groups is empty
-      if (emptyGroupVec[i]) {
-        eValueVec[i] <- 1
-        eRelevanceVec[i] <- if (designObj[["relevanceTest"]]) 1 else 0
-        confSeqMatrix[i, ] <- c(-Inf, Inf)
-        next()
-      }
-
-      if (is.null(eValuePath)) {
-        res <- suppressWarnings(
-          saviTTestStatNEffNu(
-            "t"=tStatVec[i], "nEff"=nEffVec[i], "nu"=nuVec[i],
-            "parameter"=designObj[["parameter"]], "alternative"=alternative,
-            "paired"=paired, "tDensity"=tDensity, "nuMin"=nuMin,
-            "eType"=designObj[["eType"]]
-          )
-        )
-
-        eValueVec[i] <- unname(res[["eValue"]])
-      } else {
-        eValueVec[i] <- eValuePath[i]
-      }
-
-      if (designObj[["relevanceTest"]])
-        eRelevanceVec[i] <- eRelevancePath[i]
-
-    }
-
-    # Note: The confidence intervals of the whole sequence are computed at
-    # once. There is no interval as long as one of the two groups is empty.
-    #
-    if (wantCi) {
-      confSeqMatrix <- computeConfidenceIntervalTPath(
-        "meanObs"=meanObsVec, "sdObs"=sdObsVec, "nEff"=nEffVec, "nu"=nuVec,
-        "parameter"=designObj[["parameter"]], "eType"=designObj[["eType"]],
-        "ciValue"=ciValue, "maxRoot"=maxRoot)
-
-      confSeqMatrix[emptyGroupVec, ] <- rep(c(-Inf, Inf),
-                                            each=sum(emptyGroupVec))
-    }
-
-    if (runningIntersection) {
-      tempConfSeq <- c(max(confSeqMatrix[, 1]), min(confSeqMatrix[, 2]))
-
-      if (tempConfSeq[1] >= tempConfSeq[2]) {
-        warning("Possible high degree of heterogeneity",
-                "leading to an empty running intersection confidence sequence")
-      } else if (tempConfSeq[1] < tempConfSeq[2]) {
-        result[["confSeq"]] <- tempConfSeq
-      }
-    }
-
-    fpt <- suppressWarnings(
-      min(which(eValueVec >= 1/designObj[["alpha"]]))
-    )
-
-    if (designObj[["relevanceTest"]])
-      fptRelevance <- suppressWarnings(
-        min(which(eRelevanceVec <= designObj[["relevanceTestSim"]][["alpha"]]))
-      )
-  }
-
-  ### Fill: Result -----
-  #
-  result[["statistic"]] <- tStat
-  result[["estimate"]] <- estimate
-  result[["stderr"]] <- sdObs/sqrt(nEff)
+  # No evidence: the e-values are one, and the confidence sequence is the
+  # real line
+  result[["testType"]] <- testType
+  result[["statistic"]] <- c("t"=0)
+  result[["estimate"]] <- NA_real_
   result[["dataName"]] <- dataName
   result[["designObj"]] <- designObj
-  result[["testType"]] <- testType
-  result[["n"]] <- n
-  result[["ciValue"]] <- ciValue
+  result[["ciValue"]] <- checkedInput[["ciValue"]]
+  result[["n"]] <- if (testType=="oneSample") c("n1"=0) else c("n1"=0, "n2"=0)
+  result[["eValue"]] <- 1
+  result[["eRelevance"]] <- if (relevanceTest) 1
+  result[["confSeq"]] <- if (wantCi) c(-Inf, Inf)
+  result[["state"]] <- constructSaviState("T-Test", testType)
 
-  result[["eRelevance"]] <- eRelevance
-
-  result[["eValueVec"]] <- eValueVec
-  result[["eRelevanceVec"]] <- eRelevanceVec
-  result[["confSeqMatrix"]] <- confSeqMatrix
-  result[["n1Vec"]] <- n1Vec
-  result[["n2Vec"]] <- n2Vec
-  result[["nVec"]] <- nVec
-  result[["groupOrder"]] <- groupOrder
-  result[["paths"]] <- constructSaviTestPaths(
-    "nVec"=nVec, "n1Vec"=n1Vec, "n2Vec"=n2Vec, "groupOrder"=groupOrder,
-    "eValueVec"=eValueVec,
-    "eRelevanceVec"=if (designObj[["relevanceTest"]]) eRelevanceVec)
-
-  result[["eValue"]] <- testResult[["eValue"]]
-  result[["eValueApproxError"]] <- testResult[["eValueApproxError"]]
-
-  # Sumstats
-  result[["meanObs"]] <- meanObs
-  result[["sdObs"]] <- sdObs
-  result[["meanObsVec"]] <- meanObsVec
-  result[["sdObsVec"]] <- sdObsVec
-  result[["nEffVec"]] <- nEffVec
-  result[["nuVec"]] <- nuVec
-  result[["fpt"]] <- fpt
-  result[["fptRelevance"]] <- fptRelevance
+  # Note: These settings hold for all updates of the analysis
+  result[["analysisSettings"]] <- list(
+    "nuMin"=nuMin, "tDensity"=tDensity, "wantCi"=wantCi,
+    "varEqual"=!isFALSE(varEqual))
 
   result <- completeSaviObj(result)
+
+  if (isEmptyStart)
+    return(result)
+
+  ### The data: one update of the analysis without data ----
+  #
+  # Note: By default a small sample is also analysed after each observation
+  if (is.null(sequential))
+    sequential <- sum(!is.na(x)) <= 200
+
+  # Note: A single analysis has no paths, as before
+  result <- update(result, "x"=x, "y"=y, "sequential"=sequential,
+                   "groupOrder"=groupOrder, "wantPaths"=sequential,
+                   "maxRoot"=maxRoot)
+
   return(result)
 }
 

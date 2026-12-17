@@ -64,7 +64,7 @@ designObj
 The test is run with a formula, as `lm`. The first term on the right-hand side is the group, and the further terms are the covariates:
 
 ```{r}
-res <- saviAncovaOneB(sbp ~ dose + baseline, data=dat, designObj=designObj, 
+res <- saviAncovaOne(sbp ~ dose + baseline, data=dat, designObj=designObj, 
                       sequential=FALSE)
 res
 ```
@@ -74,7 +74,7 @@ The e-value is `r round(res$eValue)`, which exceeds `1/alpha=20`, hence, the nul
 If the group is not the first term of the formula, then it is named with the argument `group`:
 
 ```{r}
-resGroup <- saviAncovaOneB(sbp ~ baseline + dose, data=dat, 
+resGroup <- saviAncovaOne(sbp ~ baseline + dose, data=dat, 
                            designObj=designObj, group="dose", 
                            sequential=FALSE)
 
@@ -87,7 +87,7 @@ To see what the adjustment gains, we analyse the same data with the savi anova, 
 ```{r}
 designObjAnova <- designSaviAnova(deltaMin=0.5, K=3)
 
-resAnova <- saviAnovaOneB(sbp ~ dose, data=dat, designObj=designObjAnova, 
+resAnova <- saviAnovaOne(sbp ~ dose, data=dat, designObj=designObjAnova, 
                           sequential=FALSE)
 
 sdAnova <- sd(residuals(lm(sbp ~ dose, data=dat)))
@@ -108,7 +108,7 @@ Two remarks are in order. Firstly, a covariate only helps if it is related to th
 As for the anova, the e-value can be computed after each participant, in the order of the rows of the data. This is the default for data sets of at most 200 rows:
 
 ```{r}
-resSeq <- saviAncovaOneB(sbp ~ dose + baseline, data=dat, 
+resSeq <- saviAncovaOne(sbp ~ dose + baseline, data=dat, 
                          designObj=designObj)
 plot(resSeq)
 ```
@@ -132,7 +132,7 @@ dat$sex <- factor(sample(c("female", "male"), size=90, replace=TRUE))
 
 designObj3 <- designSaviAncova(deltaMin=0.5, K=3, p=3)
 
-res3 <- saviAncovaOneB(sbp ~ dose + baseline + age + sex, data=dat, 
+res3 <- saviAncovaOne(sbp ~ dose + baseline + age + sex, data=dat, 
                        designObj=designObj3, sequential=FALSE)
 res3
 ```
@@ -171,7 +171,7 @@ for (i in 1:mIter) {
   )
   datNull$sbp <- 60 + 0.55*datNull$baseline + rnorm(60, sd=7)
   
-  resNull <- saviAncovaOneB(sbp ~ dose + baseline, data=datNull, 
+  resNull <- saviAncovaOne(sbp ~ dose + baseline, data=datNull, 
                             designObj=designObj, sequential=TRUE)
   
   eReject[i] <- any(resNull$eValueVec >= 20)

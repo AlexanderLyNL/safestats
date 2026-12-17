@@ -89,7 +89,7 @@ test_that("The progress bar can be silenced and replaced", {
   expect_silent(silent$close())
 
   expect_output({
-    textBar <- createSaviProgressBar(TRUE, title="Test")
+    textBar <- createSaviProgressBar(TRUE, title="Test", delay=0)
     textBar$update(1)
     textBar$close()
   })
@@ -114,5 +114,5 @@ test_that("The progress bar can be silenced and replaced", {
   expect_true("close" %in% calls)
 
   options(safestats.progressBar="not a function")
-  expect_output(createSaviProgressBar(TRUE)$close())
+  expect_output({someBar <- createSaviProgressBar(TRUE, delay=0); someBar$update(1); someBar$close()})
 })

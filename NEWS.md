@@ -2,6 +2,70 @@
 
 ## New
 
+- **Progress bars only for long computations.** The default progress bar
+  appears once a computation has taken longer than two seconds (option
+  `safestats.progressDelay`), so quick computations stay silent and long ones
+  show their progress. `simulateIpdMaOrders()` now also has `pb=TRUE` by
+  default.
+
+- **Anova and ancova without a formula:**
+  `saviAnovaOne(data=dat, outcome="y", group="g")` and
+  `saviAncovaOne(data=dat, outcome="y", group="g", covariates="age")`, for
+  front ends that pass column names.
+
+- **The sites of `saviIpdMa()` as states:** `getSaviIpdMaSiteState()`, with
+  `convertSiteStatsToSaviState()` and `convertSaviStateToSiteStats()`.
+
+- **`update()` for the logrank test.** `update(object, data=currentData)`
+  takes the survival data as they are now, only processes the event times
+  after the last one of the earlier analysis, and adds their terms to its
+  sums, for the exact and the Gaussian test. The past should be unchanged,
+  which is checked.
+
+- **Renamed: `saviAnovaOne()` and `saviAncovaOne()`**, before
+  `saviAnovaOneB()` and `saviAncovaOneB()`, which remain as deprecated
+  wrappers.
+
+- **Correlation test: `saviCorTest()` with `designSaviCor()`.** A savi
+  z-test on Fisher's z-transform atanh(r), with n - 3 as sample size, for
+  one correlation or for the difference between the correlations of two
+  groups. This is a z-approximation, marked as such in the design and the
+  result (`exact=FALSE`, as for the logrank test); the exact test is not yet
+  available and `exact=TRUE` stops. Works with `update()`.
+
+- **`update()` for the meta-analyses.** `update(saviIpdMaObject, data=newRows)`
+  continues an individual participant data meta-analysis: the object keeps
+  the sums of each site, new sites may come in, and a meta-analysis that
+  stopped does not analyse further data. `update(saviMaObject, data=...)`,
+  or with named vectors such as `yi=0.4, vi=0.02`, adds studies to a
+  meta-analysis of summary statistics. Both equal the analysis of all data
+  at once.
+
+- **Plots of analyses per batch.** A test that was updated per batch is
+  drawn as steps, as the meta-analyses are: the e-value stays where it is
+  until the end of the next batch. Blocks at the bottom mark the batches,
+  instead of a tick per observation.
+
+- **Data updates: `update()`.** A 'saviTest' object of `saviZTest()`,
+  `saviTTest()`, `saviAnovaOne()` or `saviAncovaOne()` now has a `state`
+  with the sums of the data seen so far: per group the cross-product matrix
+  of (1, variables - centre), with as variables the outcome, or for the
+  ancova the covariates and the outcome. `update(object, x, y)`, or for the
+  anova and ancova `update(object, data=newRows)`, continues the analysis
+  with a new batch without the earlier data. The result equals the analysis
+  of all data at once. Each batch is analysed at its end, or after each of
+  its observations with `sequential=TRUE`. `wantPaths=FALSE` drops the paths
+  for a small object. The state also keeps a record of the first crossings
+  of the thresholds, for plots and exploration. A test without data
+  (`saviTTest(designObj=...)`, `saviAnovaOne(y ~ g, data=dat[0, ], ...)`)
+  gives the start of an analysis (e-value 1). The tests themselves are now
+  the analysis without data plus one update, so there is one code path;
+  their results are unchanged. New: `constructSaviState()`,
+  `addSaviStateData()`, `recentreSaviState()`, `computeSaviStateSummary()`,
+  and `computeCorrelationAnalysis()` for the correlation analysis from a
+  state with two variables. The specification of the state, shared with the
+  planned JASP module and Python package, is in `inst/spec`.
+
 - **`metaStop` in `saviIpdMa()` and `simulateIpdMaOrders()`.** With
   `metaStop=FALSE` there is no stopping at the level of the meta-analysis:
   all participants are processed and the meta e-values are the products of
@@ -150,7 +214,7 @@
   - The design simulations compute the e-values of a sample path at once, 
   for "mom", "eGauss" and "grow" (and the relevance test). "imom" and 
   "eCauchy" are computed one analysis at a time as before.
-  - The sequential analysis of saviAnovaOneB() and saviAncovaOneB() is 
+  - The sequential analysis of saviAnovaOne() and saviAncovaOne() is 
   computed from running sums of squares and cross-products, as in saviIpdMa().
   - The confidence sequences of saviTTest() and saviZTest() are computed 
   for the whole sequence at once. For the t-test with "mom" and "grow" the 
@@ -190,11 +254,11 @@
   the ALL-IN methodology, but with eRelevance testing (initial version)
   - added savi network meta-analysis based on the ancova functions (initial version)
 * Changed: 
-  - saviAnovaOneB() now takes a designObj from designSaviAnova() instead of 
+  - saviAnovaOne() now takes a designObj from designSaviAnova() instead of 
   the argument parameter, returns a 'saviTest' object, respects subset and 
   na.action, and gains the argument sequential. Without a designObj a pilot 
   test is computed with a warning. Code that calls 
-  saviAnovaOneB(..., parameter=) has to be updated; saviAnovaStat() still 
+  saviAnovaOne(..., parameter=) has to be updated; saviAnovaStat() still 
   accepts parameter directly.
   - plot() of a 'saviTest' object with a relevance test: if only one of the 
   e-value and the e-relevance value reaches its threshold, then the other is 

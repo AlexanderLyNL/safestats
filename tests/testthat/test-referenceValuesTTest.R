@@ -195,7 +195,7 @@ test_that("The anova e-value for two groups is the eGauss t e-value", {
                     group=factor(rep(c("a", "b"), c(14, 9))))
   designObj <- designSaviAnova(deltaMin=0.5, K=2)
 
-  eAnova <- saviAnovaOneB(outcome ~ group, data=dat, designObj=designObj,
+  eAnova <- saviAnovaOne(outcome ~ group, data=dat, designObj=designObj,
                           sequential=FALSE)$eValue
 
   tStat <- (mean(x)-mean(y))/
@@ -238,7 +238,7 @@ test_that("Sequential anova and ancova equal the analysis from scratch", {
   }
 
   designAnova <- designSaviAnova(deltaMin=0.5, K=3)
-  resAnova <- saviAnovaOneB(outcome ~ group, data=dat,
+  resAnova <- saviAnovaOne(outcome ~ group, data=dat,
                             designObj=designAnova, sequential=TRUE)
 
   expect_equal(resAnova$eValueVec,
@@ -246,7 +246,7 @@ test_that("Sequential anova and ancova equal the analysis from scratch", {
   expect_equal(unname(resAnova$eValueVec[n]), unname(resAnova$eValue))
 
   designAncova <- designSaviAncova(deltaMin=0.5, K=3, p=2)
-  resAncova <- saviAncovaOneB(outcome ~ group + z1 + z2, data=dat,
+  resAncova <- saviAncovaOne(outcome ~ group + z1 + z2, data=dat,
                               designObj=designAncova, sequential=TRUE)
 
   expect_equal(resAncova$eValueVec,

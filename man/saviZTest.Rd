@@ -11,10 +11,10 @@
 \alias{saviZTest.formula}
 \title{Safe Anytime-Valid Z-Test}
 \usage{
-saviZTest(x, ...)
+saviZTest(x = NULL, ...)
 
 \method{saviZTest}{default}(
-  x,
+  x = NULL,
   y = NULL,
   paired = FALSE,
   designObj = NULL,
@@ -30,7 +30,9 @@ saviZTest(x, ...)
 savi.z.test(x, y = NULL, paired = FALSE, designObj = NULL, ...)
 }
 \arguments{
-\item{x}{a (non-empty) numeric vector of data values.}
+\item{x}{a numeric vector of data values. Without data (and without y)
+the result is the start of an analysis: no evidence yet, to which data
+are added with \code{\link{update.saviTest}}. This needs a designObj.}
 
 \item{...}{further arguments to be passed to or from methods.}
 

@@ -1044,3 +1044,23 @@ plot.safe2x2Sim <- function(x, ...) {
 
   plot.savi2x2Sim(x, ...)
 }
+
+#' @describeIn saviAnovaOne Deprecated version of saviAnovaOne
+#' @usage NULL
+#' @export
+saviAnovaOneB <- function(...) {
+  warning('The function saviAnovaOneB is deprecated;',
+          'Please use saviAnovaOne instead')
+
+  saviAnovaOne(...)
+}
+
+#' @describeIn saviAncovaOne Deprecated version of saviAncovaOne
+#' @usage NULL
+#' @export
+saviAncovaOneB <- function(...) {
+  warning('The function saviAncovaOneB is deprecated;',
+          'Please use saviAncovaOne instead')
+
+  saviAncovaOne(...)
+}

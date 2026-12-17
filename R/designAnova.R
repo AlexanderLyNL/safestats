@@ -216,7 +216,7 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
 #' Design a Safe Anytime-Valid One-Way Anova
 #'
 #' Sets the parameter g of the labelling-invariant Gaussian mixed savi anova
-#' of \code{\link{saviAnovaOneB}()} with the first-order optimality results of
+#' of \code{\link{saviAnovaOne}()} with the first-order optimality results of
 #' Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 #' beta stage.
 #'
@@ -268,7 +268,7 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
 #'   )
 #' )
 #'
-#' saviAnovaOneB(height ~ treatment, data = plantData,
+#' saviAnovaOne(height ~ treatment, data = plantData,
 #'               designObj=designObj)
 designSaviAnova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
@@ -290,7 +290,7 @@ designSaviAnova <- function(
 #' Design a Safe Anytime-Valid One-Way Ancova
 #'
 #' Sets the parameter g of the labelling-invariant Gaussian mixed savi ancova
-#' of \code{\link{saviAncovaOneB}()} with the first-order optimality results of
+#' of \code{\link{saviAncovaOne}()} with the first-order optimality results of
 #' Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. By
 #' Theorem 4.2 the approximately optimal g of the ancova is that of the anova
 #' with n replaced by n-p in the finite sample factor, and with the mean
@@ -328,7 +328,7 @@ designSaviAnova <- function(
 #' plantData[["height"]] <- 10 + c(0, 6, 3)[plantData[["treatment"]]] +
 #'   0.8*plantData[["sunHours"]] + rnorm(30)
 #'
-#' saviAncovaOneB(height ~ treatment + sunHours, data = plantData,
+#' saviAncovaOne(height ~ treatment + sunHours, data = plantData,
 #'                designObj=designObj)
 designSaviAncova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,

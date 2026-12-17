@@ -331,7 +331,7 @@ computeCorFromSums <- function(sums) {
 #' safestats:::computeIpdMaAncovaEValue(crossMat, nCovariates=1, parameter=1)
 computeIpdMaAncovaEValue <- function(crossMat, nCovariates, parameter,
                                      sigma=NULL) {
-  result <- list("eValue"=1)
+  result <- list("eValue"=1, "logEValue"=0)
 
   n <- crossMat[1L, 1L]
   d <- nrow(crossMat)
@@ -372,6 +372,24 @@ computeIpdMaAncovaEValue <- function(crossMat, nCovariates, parameter,
   #
   if (is.finite(tempRes[["eValue"]]))
     result[["eValue"]] <- as.numeric(tempRes[["eValue"]])
+
+  # Note: The log e-value also exists when the e-value itself overflows
+  logEValue <- tempRes[["logEValue"]]
+
+  if (!is.null(logEValue) && length(logEValue)==1 && !is.na(logEValue)) {
+    result[["logEValue"]] <- as.numeric(logEValue)
+
+    if (!is.finite(tempRes[["eValue"]]) && logEValue > 0)
+      result[["eValue"]] <- Inf
+  } else {
+    result[["logEValue"]] <- log(result[["eValue"]])
+  }
+
+  # Least-squares estimates of mu_k - mu_1 adjusted for the covariates
+  result[["adjustedDifference"]] <- tryOrFailWithNA(
+    as.vector(solve(adjusted[seq_len(kMinOne), seq_len(kMinOne), drop=FALSE],
+                    adjusted[seq_len(kMinOne), kMinOne+1L])),
+    value=rep(NA_real_, kMinOne))
 
   return(result)
 }

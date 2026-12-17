@@ -15,7 +15,9 @@ computeZTSumStats(
 )
 }
 \arguments{
-\item{x}{a (non-empty) numeric vector of data values.}
+\item{x}{a numeric vector of data values. Without data (and without y)
+the result is the start of an analysis: no evidence yet, to which data
+are added with \code{\link{update.saviTest}}. This needs a designObj.}
 
 \item{y}{an optional (non-empty) numeric vector of data values.}
 

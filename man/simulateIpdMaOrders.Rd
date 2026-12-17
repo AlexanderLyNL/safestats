@@ -9,7 +9,7 @@ simulateIpdMaOrders(
   nSim = 1000L,
   seed = NULL,
   method = c("auto", "vectorised", "sequential"),
-  pb = FALSE
+  pb = TRUE
 )
 }
 \arguments{
@@ -29,7 +29,9 @@ it was.}
 vector operations and fails if these are not available for the analysis,
 and "auto" uses vector operations if they are available.}
 
-\item{pb}{logical, whether a progress bar is shown. Default \code{FALSE}.}
+\item{pb}{logical, whether a progress bar is shown. Default \code{TRUE}:
+the bar appears once the simulations take longer than two seconds, see
+\code{\link{createSaviProgressBar}}.}
 }
 \value{
 An object of class "saviIpdMaSim", a list with
