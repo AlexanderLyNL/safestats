@@ -51,12 +51,7 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
                           subset, na.action, sigma=NULL,
                           sequential=NULL, ...) {
 
-  if (missing(formula) || (length(formula) != 3L))
-    stop("'formula' missing or incorrect")
-
-  if (length(attr(stats::terms(formula[-2L]), "term.labels")) != 1L)
-    stop("'formula' missing or incorrect: one grouping factor is needed ",
-         "on the right-hand side. For covariates see saviAncovaOneB()")
+  checkSaviOneWayFormula(if (missing(formula)) NULL else formula)
 
   # Note: Prepare calling stats::model.frame instead of saviAnovaOneB
   #
@@ -75,18 +70,11 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
   # Naming
   dataName <- paste(names(modelFrame), collapse=" by ")
 
-  response <- stats::model.response(modelFrame, "numeric")
-
-  # Note: Unused levels of the grouping factor are kept, so K is the number
-  # of declared groups, also when some of them are not yet observed
-  #
-  groupingFactor <- modelFrame[[2L]]
-
-  if (!is.factor(groupingFactor))
-    groupingFactor <- factor(groupingFactor)
-
-  if (nlevels(groupingFactor) < 2L)
-    stop("grouping factor must have at least 2 levels")
+  # Note: Checking the model frame is separate from the computations, and
+  # shared with saviAncovaOneB()
+  checkedFrame <- checkSaviOneWayModelFrame(modelFrame)
+  response <- checkedFrame[["response"]]
+  groupingFactor <- checkedFrame[["groupingFactor"]]
 
   # Note: The anova is the ancova without covariates, see saviAnovaStat()
   # for the version based on the sums and sums of squares per group
@@ -127,7 +115,7 @@ saviAnovaStat <- function(sumX, n, sumSquares=NULL,
   K <- length(sumX)
 
   if (length(n)!=K)
-    stop("There are K=", K, " cumulative sums, but only ",
+    saviStop("There are K=", K, " cumulative sums, but only ",
          length(n), " number of sample sizes.")
 
   nPlus <- sum(n)
@@ -165,7 +153,7 @@ saviAnovaStat <- function(sumX, n, sumSquares=NULL,
     )
   } else if (!is.null(sigma)) {
     if (sigma <= 0)
-      stop("Given sigma non-positive.")
+      saviStop("Given sigma non-positive.")
 
     xBarDiff <- xBarDiff/sigma
 

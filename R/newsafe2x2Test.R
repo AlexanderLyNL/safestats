@@ -165,7 +165,7 @@ savi2x2TestStat <- function(
   }
 
   if (length(yb) != nBlocks || length(na) != nBlocks || length(nb) != nBlocks) {
-    stop("ya, yb, na and nb must have one value per block")
+    saviStop("ya, yb, na and nb must have one value per block")
   }
   counts <- c(ya, yb, na, nb)
   if (
@@ -176,7 +176,7 @@ savi2x2TestStat <- function(
       any(ya > na) ||
       any(yb > nb)
   ) {
-    stop("ya, yb must be integers in 0..na, 0..nb; na, nb positive integers")
+    saviStop("ya, yb must be integers in 0..na, 0..nb; na, nb positive integers")
   }
 
   result <- constructSaviTestObj("Two Proportions")
@@ -376,6 +376,7 @@ savi2x2TestStat <- function(
   )
   result[["call"]] <- sys.call()
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -541,11 +542,13 @@ designSavi2x2 <- function(
   wantSamplePaths = FALSE,
   pb = TRUE
 ) {
+  preserveSeedOnExit(seed)
+
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
 
   # Arguments are taken as given; only cheap inconsistencies are caught.
-  stopifnot(
+  checkSaviInput(
     "alpha must lie in (0, 1)" = alpha > 0 && alpha < 1,
     "power must lie in (0, 1)" = is.null(power) || (power > 0 && power < 1),
     "na and nb must have the same length" = length(na) == length(nb),
@@ -596,7 +599,7 @@ designSavi2x2 <- function(
 
   # eBeta and eGauss: unrestricted, no planning, one prior each ----
   if (eType != "grow" && !is.null(esMin)) {
-    stop(
+    saviStop(
       "a minimal effect needs eType = 'grow'; eType = '",
       eType,
       "' is unrestricted"
@@ -696,7 +699,7 @@ designSavi2x2 <- function(
       # NA: the worst-case power never reaches the target on the search
       # bounds, so no minimal effect can be reported.
       if (is.na(esMin)) {
-        stop(sprintf(
+        saviStop(sprintf(
           paste(
             "no minimal propDiff found: at nBlocksPlan = %g the worst-case power",
             "does not reach %g for any magnitude in (0.01, 0.9); try a larger",
@@ -712,7 +715,7 @@ designSavi2x2 <- function(
     } else if (!is.null(esMin) && is.null(power)) {
       # A minimal effect alone, or logOddsMin with nBlocksPlan: no simulation
     } else {
-      stop(
+      saviStop(
         "can't design with eType = 'grow': give a minimal effect alone, ",
         "propDiffMin with power or with nBlocksPlan, or power and ",
         "nBlocksPlan without a minimal effect; per-block sizes fix nBlocksPlan"
@@ -754,6 +757,7 @@ designSavi2x2 <- function(
   result[["call"]] <- sys.call()
   result[["timeStamp"]] <- Sys.time()
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -1392,7 +1396,7 @@ solveWorstCaseTheta2x2PropDiff <- function(
 ) {
   alternative <- match.arg(alternative)
   d <- abs(propDiffMin)
-  stopifnot(length(d) == 1, d > 0, d < 1, all(na >= 1), all(nb >= 1))
+  checkSaviInput(length(d) == 1, d > 0, d < 1, all(na >= 1), all(nb >= 1))
 
   lowerProportion <- function(nLow, nHigh) {
     if (all(nLow == nHigh)) {
@@ -1737,11 +1741,13 @@ sampleStoppingTimesSavi2x2 <- function(
   wantSimData = TRUE,
   pb = TRUE
 ) {
+  preserveSeedOnExit(seed)
+
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
 
   propDiffMin <- abs(propDiffMin)
-  stopifnot(
+  checkSaviInput(
     length(propDiffMin) == 1,
     propDiffMin > 0,
     propDiffMin < 1,
@@ -1755,9 +1761,13 @@ sampleStoppingTimesSavi2x2 <- function(
   # One size per group is repeated over the nMax simulated blocks; one size
   # per block needs nMax equal to the block count.
   if (length(na) > 1L || length(nb) > 1L) {
-    stopifnot(length(na) == length(nb), nMax == length(na))
+    checkSaviInput(length(na) == length(nb), nMax == length(na))
   }
 
+  # Note: This function always sets a seed, also if none is given
+  preserveSeedOnExit(TRUE)
+  # Note: This function always sets a seed, also if none is given
+  preserveSeedOnExit(TRUE)
   set.seed(if (is.null(seed)) 2026 else seed)
 
   # given propDiffMin, worstCaseTheta make stopping time largest
@@ -1776,12 +1786,9 @@ sampleStoppingTimesSavi2x2 <- function(
 
   message("Simulating ", nSim, " stopping times for propDiffMin = ", propDiffMin)
 
-  if (pb) {
-    pbSavi <- utils::txtProgressBar(
-      style = 1,
-      title = "Sampling worst-case stopping time"
-    )
-  }
+  pbSavi <- createSaviProgressBar(
+    pb, title = "Sampling worst-case stopping time", style = 1
+  )
 
   # 1 for oneSided, 2 for twoSided
   for (k in seq_len(nBaselines)) {
@@ -1789,12 +1796,7 @@ sampleStoppingTimesSavi2x2 <- function(
       samplePaths[[k]] <- matrix(0, nrow = nSim, ncol = nMax)
     }
     for (sim in seq_len(nSim)) {
-      if (pb) {
-        utils::setTxtProgressBar(
-          pbSavi,
-          "value" = ((k - 1) * nSim + sim) / (nBaselines * nSim)
-        )
-      }
+      pbSavi[["update"]](((k - 1) * nSim + sim) / (nBaselines * nSim))
 
       # stop at the first time crossing 1/alpha
       ya <- stats::rbinom(nMax, naVec, thetaATrue[k])
@@ -1827,9 +1829,7 @@ sampleStoppingTimesSavi2x2 <- function(
     }
   }
 
-  if (pb) {
-    close(pbSavi)
-  }
+  pbSavi[["close"]]()
 
   # Finding percentage of stopping times according to power
   nPlan <- NULL
@@ -1911,8 +1911,10 @@ computePowerSavi2x2 <- function(
   wantSamplePaths = FALSE,
   pb = TRUE
 ) {
+  preserveSeedOnExit(seed)
+
   alternative <- match.arg(alternative)
-  stopifnot(length(nBlocks) == 1, is.finite(nBlocks), nBlocks >= 1)
+  checkSaviInput(length(nBlocks) == 1, is.finite(nBlocks), nBlocks >= 1)
 
   samplingResult <- sampleStoppingTimesSavi2x2(
     propDiffMin = propDiffMin,
@@ -1993,8 +1995,10 @@ computeNPlanSavi2x2 <- function(
   wantSamplePaths = FALSE,
   pb = TRUE
 ) {
+  preserveSeedOnExit(seed)
+
   alternative <- match.arg(alternative)
-  stopifnot(!is.null(power), power > 0, power < 1)
+  checkSaviInput(!is.null(power), power > 0, power < 1)
 
   samplingResult <- sampleStoppingTimesSavi2x2(
     propDiffMin = propDiffMin,
@@ -2094,9 +2098,11 @@ computeEsMinSavi2x2 <- function(
   propDiffBounds = c(0.01, 0.9),
   tol = 1e-5
 ) {
+  preserveSeedOnExit(seed)
+
   alternative <- match.arg(alternative)
   bounds <- propDiffBounds
-  stopifnot(
+  checkSaviInput(
     length(nBlocksPlan) == 1,
     is.finite(nBlocksPlan),
     nBlocksPlan >= 1,

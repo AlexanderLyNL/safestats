@@ -11,6 +11,117 @@
 #   helpers.R: setSafeStatsPlotOptionsAndReturnOldOnes()           (plot)
 # and the package BiasedUrn for measure "OR".
 
+#' Helper functions: Check the input of saviMa
+#'
+#' The checks of \code{\link{saviMa}}, apart from its computations.
+#' \code{checkSaviMaSettings} checks the design object and the levels,
+#' \code{checkSaviMaData} checks the summary statistics once these are read
+#' from the arguments or the data: that the measure has the statistics it
+#' needs, that they are of the same length, and that the design object fits
+#' the measure. \code{checkSaviMaInput} does both. Problems are signalled as
+#' errors of class "saviInputError".
+#'
+#' @inheritParams saviMa
+#' @param vars a named list with the summary statistics that are given, with
+#' the names of the arguments of \code{\link{saviMa}}, e.g.,
+#' \code{list(yi=..., vi=...)}.
+#' @param labels the labels of the studies, or \code{NULL}.
+#' @param measure character, the effect size measure: "GEN", "ZCOR", "PR",
+#' "MD", "MN" or "OR".
+#'
+#' @return \code{checkSaviMaSettings} returns \code{invisible(TRUE)}. The
+#' other two return a list with vars, labels (unique, one per study),
+#' neededVars, k (the number of studies), analysisType and testType.
+#' @export
+#'
+#' @examples
+#' designObj <- designSaviZ(meanDiffMin=0.3)
+#' checked <- checkSaviMaInput(list(yi=c(0.2, 0.4), vi=c(0.01, 0.02)),
+#'                             measure="GEN", designObj=designObj)
+#' checked$labels
+checkSaviMaInput <- function(vars, labels=NULL, measure="GEN", designObj,
+                             alphaMeta=0.05, alphaRelevanceMeta=alphaMeta) {
+  checkSaviMaSettings(if (missing(designObj)) NULL else designObj,
+                      "alphaMeta"=alphaMeta,
+                      "alphaRelevanceMeta"=alphaRelevanceMeta)
+
+  result <- checkSaviMaData("vars"=vars, "labels"=labels, "measure"=measure,
+                            "designObj"=designObj)
+  return(result)
+}
+
+#' @rdname checkSaviMaInput
+#' @export
+checkSaviMaSettings <- function(designObj=NULL, alphaMeta=0.05,
+                                alphaRelevanceMeta=alphaMeta) {
+  if (is.null(designObj))
+    saviStop("Please provide a designObj.")
+
+  checkSaviInput(alphaMeta > 0, alphaMeta < 1,
+                 alphaRelevanceMeta > 0, alphaRelevanceMeta < 1)
+
+  return(invisible(TRUE))
+}
+
+#' @rdname checkSaviMaInput
+#' @export
+checkSaviMaData <- function(vars, labels=NULL, measure="GEN", designObj) {
+  if (is.null(vars[["vi"]]) && !is.null(vars[["sei"]]))
+    vars[["vi"]] <- vars[["sei"]]^2
+
+  neededVars <- switch(measure,
+                       "GEN"=c("yi", "vi"), "ZCOR"=c("ri", "ni"),
+                       "PR"=c("xi", "ni"),
+                       "MD"=c("m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"),
+                       "MN"=c("mi", "sdi", "ni"),
+                       "OR"=c("ai", "bi", "ci", "di"))
+  missingVars <- setdiff(neededVars, names(vars))
+
+  if (length(missingVars) > 0)
+    saviStop('measure="', measure, '" needs ', paste(missingVars, collapse=", "), ".")
+
+  k <- length(vars[[neededVars[1]]])
+
+  if (any(lengths(vars) != k))
+    saviStop("The summary statistics are not all of the same length.")
+
+  if (is.null(labels)) {
+    labels <- paste("Study", seq_len(k))
+  } else if (length(labels) != k) {
+    saviStop("slab is not of the same length as the summary statistics.")
+  }
+
+  labels <- make.unique(as.character(labels))
+
+  ## designObj ----
+  #
+  analysisType <- switch(measure, "MD"="t", "MN"="t", "OR"="2x2", "z")
+  testType <- designObj[["testType"]]
+
+  if (analysisType=="2x2") {
+    testType <- "2x2"
+  } else {
+    neededTestName <- if (analysisType=="t") "T-Test" else "Z-Test"
+
+    if (!identical(designObj[["testName"]], neededTestName))
+      warning('measure="', measure, '" is analysed with a ', neededTestName,
+              ", but the designObj is not made for one.")
+
+    neededTestType <- switch(measure,
+                             "GEN"=c("oneSample", "paired", "twoSample"),
+                             "MN"=c("oneSample", "paired"),
+                             "MD"="twoSample", "oneSample")
+
+    if (is.null(testType) || !(testType %in% neededTestType))
+      saviStop('measure="', measure, '" needs a designObj with testType ',
+           paste0('"', neededTestType, '"', collapse=" or "), ".")
+  }
+
+  result <- list("vars"=vars, "labels"=labels, "neededVars"=neededVars,
+                 "k"=k, "analysisType"=analysisType, "testType"=testType)
+  return(result)
+}
+
 #' Savi Meta-Analysis Based on Summary Statistics
 #'
 #' Computes an e-value and, if the design asks for it, an e-relevance value
@@ -332,8 +443,9 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
                    alphaMeta=0.05, alphaRelevanceMeta=alphaMeta,
                    p0=0.5, nuMin=3, ciValue=1-alphaMeta) {
 
-  if (missing(designObj) || is.null(designObj))
-    stop("Please provide a designObj.")
+  checkSaviMaSettings(if (missing(designObj)) NULL else designObj,
+                      "alphaMeta"=alphaMeta,
+                      "alphaRelevanceMeta"=alphaRelevanceMeta)
 
   method <- match.arg(method)
 
@@ -341,8 +453,6 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   if (method %in% c("FE", "EE"))
     method <- "CE"
 
-  stopifnot(alphaMeta > 0, alphaMeta < 1,
-            alphaRelevanceMeta > 0, alphaRelevanceMeta < 1)
 
   ## Data: evaluated in data first, as in rma ----
   #
@@ -390,56 +500,15 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
     measure <- match.arg(measure)
   }
 
-  if (is.null(vars[["vi"]]) && !is.null(vars[["sei"]]))
-    vars[["vi"]] <- vars[["sei"]]^2
-
-  neededVars <- switch(measure,
-                       "GEN"=c("yi", "vi"), "ZCOR"=c("ri", "ni"),
-                       "PR"=c("xi", "ni"),
-                       "MD"=c("m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"),
-                       "MN"=c("mi", "sdi", "ni"),
-                       "OR"=c("ai", "bi", "ci", "di"))
-  missingVars <- setdiff(neededVars, names(vars))
-
-  if (length(missingVars) > 0)
-    stop('measure="', measure, '" needs ', paste(missingVars, collapse=", "), ".")
-
-  k <- length(vars[[neededVars[1]]])
-
-  if (any(lengths(vars) != k))
-    stop("The summary statistics are not all of the same length.")
-
-  if (is.null(labels)) {
-    labels <- paste("Study", seq_len(k))
-  } else if (length(labels) != k) {
-    stop("slab is not of the same length as the summary statistics.")
-  }
-
-  labels <- make.unique(as.character(labels))
-
-  ## designObj ----
-  #
-  analysisType <- switch(measure, "MD"="t", "MN"="t", "OR"="2x2", "z")
-  testType <- designObj[["testType"]]
-
-  if (analysisType=="2x2") {
-    testType <- "2x2"
-  } else {
-    neededTestName <- if (analysisType=="t") "T-Test" else "Z-Test"
-
-    if (!identical(designObj[["testName"]], neededTestName))
-      warning('measure="', measure, '" is analysed with a ', neededTestName,
-              ", but the designObj is not made for one.")
-
-    neededTestType <- switch(measure,
-                             "GEN"=c("oneSample", "paired", "twoSample"),
-                             "MN"=c("oneSample", "paired"),
-                             "MD"="twoSample", "oneSample")
-
-    if (is.null(testType) || !(testType %in% neededTestType))
-      stop('measure="', measure, '" needs a designObj with testType ',
-           paste0('"', neededTestType, '"', collapse=" or "), ".")
-  }
+  # Note: Checking the summary statistics is separate from the computations
+  checkedData <- checkSaviMaData("vars"=vars, "labels"=labels,
+                                 "measure"=measure, "designObj"=designObj)
+  vars <- checkedData[["vars"]]
+  labels <- checkedData[["labels"]]
+  neededVars <- checkedData[["neededVars"]]
+  k <- checkedData[["k"]]
+  analysisType <- checkedData[["analysisType"]]
+  testType <- checkedData[["testType"]]
 
   parameter <- designObj[["parameter"]]
   eType <- designObj[["eType"]]
@@ -505,7 +574,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
     v <- 1/nEff
     nSamples <- n1 <- n
   } else if (measure=="PR") {
-    stopifnot(p0 > 0, p0 < 1)
+    checkSaviInput(p0 > 0, p0 < 1)
     y <- getNumeric("xi")/n
     v <- p0*(1-p0)/n
     h0 <- p0
@@ -582,7 +651,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   k <- nrow(studies)
 
   if (k==0)
-    stop("No studies left to analyse.")
+    saviStop("No studies left to analyse.")
 
   ## Study e-values ----
   #
@@ -756,7 +825,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   confSeq <- matrix(NA_real_, nrow=k, ncol=2)
 
   if (analysisType=="z" && !is.null(ciValue)) {
-    stopifnot(ciValue > 0, ciValue < 1)
+    checkSaviInput(ciValue > 0, ciValue < 1)
 
     for (i in seq_len(k))
       confSeq[i, ] <- computeSaviMaConfInt(
@@ -858,10 +927,12 @@ generateMaData <- function(nStudies, n, esTrue, tau=0,
                            testType=c("twoSample", "oneSample", "paired"),
                            sigma=1, ratio=1, baseLineMean=0, pBase=0.3,
                            seed=NULL) {
+  preserveSeedOnExit(seed)
+
   measure <- match.arg(measure)
   testType <- match.arg(testType)
 
-  stopifnot(nStudies >= 1, all(n >= 2), tau >= 0, sigma > 0, ratio > 0,
+  checkSaviInput(nStudies >= 1, all(n >= 2), tau >= 0, sigma > 0, ratio > 0,
             length(n) %in% c(1, nStudies), length(esTrue) %in% c(1, nStudies))
 
   if (!is.null(seed))
@@ -877,10 +948,10 @@ generateMaData <- function(nStudies, n, esTrue, tau=0,
   fromScale <- switch(measure, "ZCOR"=tanh, "PR"=stats::plogis, identity)
 
   if (measure=="ZCOR" && any(abs(esTrue) >= 1))
-    stop("For ZCOR esTrue is a correlation, strictly between -1 and 1.")
+    saviStop("For ZCOR esTrue is a correlation, strictly between -1 and 1.")
 
   if (measure=="PR" && any(esTrue <= 0 | esTrue >= 1))
-    stop("For PR esTrue is a proportion, strictly between 0 and 1.")
+    saviStop("For PR esTrue is a proportion, strictly between 0 and 1.")
 
   effects <- fromScale(toScale(esTrue)+stats::rnorm(k, mean=0, sd=tau))
 
@@ -925,7 +996,7 @@ generateMaData <- function(nStudies, n, esTrue, tau=0,
     result[["sdi"]] <- sampleSd(n1)
     result[["ni"]] <- n1
   } else if (measure=="OR") {
-    stopifnot(pBase > 0, pBase < 1)
+    checkSaviInput(pBase > 0, pBase < 1)
 
     result[["ai"]] <- stats::rbinom(k, size=n1,
                                     prob=stats::plogis(stats::qlogis(pBase)+effects))
@@ -1038,7 +1109,7 @@ computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
     priorSd <- size
     logPrior <- function(x) stats::dnorm(x, sd=priorSd, log=TRUE)
   } else {
-    stop('method="CE" is not available for eType "', eType,
+    saviStop('method="CE" is not available for eType "', eType,
          '" with this measure. Use "mom", "eGauss" or "grow".')
   }
 
@@ -1222,7 +1293,7 @@ designSaviMaOddsRatio <- function(
 
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
-  stopifnot(alpha > 0, alpha < 1, is.finite(logOddsRatioMin), logOddsRatioMin != 0)
+  checkSaviInput(alpha > 0, alpha < 1, is.finite(logOddsRatioMin), logOddsRatioMin != 0)
 
   result <- list(
     "testName"="2x2", "testType"="2x2", "esMin"=c("log odds ratio"=abs(logOddsRatioMin)),

@@ -1,3 +1,126 @@
+#' Helper function: Checks and completes the input of generateIpdData
+#'
+#' The part of \code{\link{generateIpdData}} that only looks at the
+#' arguments. Problems are signalled as errors of class "saviInputError",
+#' and nothing is sampled, so that a front end can validate what a user
+#' entered.
+#'
+#' @inheritParams generateIpdData
+#'
+#' @return a list with the checked and completed arguments that
+#' \code{\link{generateIpdData}} continues with.
+#' @export
+#'
+#' @examples
+#' str(checkGenerateIpdDataInput(100, 0.5, nSites=7))
+checkGenerateIpdDataInput <- function(n,
+                            esTrue=NULL,
+                            nSites=NULL,
+                            analysisType=c("t", "z", "correlation", "ancova"),
+                            testType=c("twoSample", "oneSample", "paired"),
+                            baseLineMean=NULL,
+                            sigma=1,
+                            siteId=NULL, ratio=1,
+                            groupEffects=NULL, covariateSlope=0.5) {
+  analysisType <- match.arg(analysisType)
+  testType <- match.arg(testType)
+
+  isAncova <- analysisType=="ancova"
+
+  if (isAncova) {
+    if (is.null(groupEffects) || length(groupEffects) < 2)
+      saviStop('For "ancova" groupEffects should have an entry for each of at ',
+           "least two groups.")
+
+    if (is.null(names(groupEffects)))
+      names(groupEffects) <- LETTERS[seq_along(groupEffects)]
+
+    # Note: Not used, but recycled per site below
+    #
+    esTrue <- 0
+  } else if (is.null(esTrue)) {
+    saviStop("Please provide esTrue.")
+  }
+
+  if (analysisType=="correlation" && testType=="paired")
+    saviStop('For correlations testType should be "oneSample" or "twoSample".')
+
+  if (is.null(nSites))
+    nSites <- length(n)
+
+  if (nSites < 1)
+    saviStop("At least one site is needed to generate meta-analysis data.")
+
+  if (length(n)==1)
+    n <- rep(n, times=nSites)
+
+  if (nSites!=length(n))
+    saviStop("n and nSites of different length")
+
+  if (is.null(siteId))
+    siteId <- paste0("site", 1:nSites)
+
+  if (length(siteId)!=nSites)
+    saviStop("Site IDs length unequal to nSites")
+
+  if (anyDuplicated(siteId))
+    saviStop("Site IDs should be unique")
+
+  if (is.null(baseLineMean))
+    baseLineMean <- 0
+
+  # Note: Recycle the site specific settings
+  #
+  for (neem in c("esTrue", "baseLineMean", "sigma")) {
+    someValue <- get(neem)
+
+    if (!(length(someValue) %in% c(1, nSites)))
+      saviStop(neem, " should be of length 1 or of length nSites")
+
+    assign(neem, rep(someValue, length.out=nSites))
+  }
+
+  if (any(sigma <= 0))
+    saviStop("sigma should be positive")
+
+  if (ratio <= 0)
+    saviStop("ratio should be positive")
+
+  if (analysisType=="correlation" && any(abs(esTrue) >= 1))
+    saviStop("For correlations esTrue should be in (-1, 1)")
+
+  # Note: ratio = n2/n1, as in designSaviT
+  #
+  if (isAncova) {
+    if (any(n < 1))
+      saviStop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  } else if (testType=="twoSample") {
+    n1 <- ceiling(n/(1+ratio))
+    n2 <- n-n1
+
+    if (any(n1 < 1) || any(n2 < 1))
+      saviStop("Each site needs at least one participant in each group. ",
+           "Please increase n.")
+  } else {
+    if (any(n < 1))
+      saviStop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  }
+
+  result <- list(
+    "analysisType"=analysisType, "testType"=testType,
+    "isAncova"=isAncova, "esTrue"=esTrue, "groupEffects"=groupEffects,
+    "nSites"=nSites, "n"=n, "siteId"=siteId, "baseLineMean"=baseLineMean,
+    "sigma"=sigma, "n1"=n1, "n2"=n2
+  )
+  return(result)
+}
+
 #' Generates Normally Distributed Data for IPD Meta-Analysis
 #'
 #' Generates an individual participant data (IPD) set of several sites
@@ -121,95 +244,26 @@ generateIpdData <- function(n,
                             sigma=1,
                             siteId=NULL, ratio=1,
                             groupEffects=NULL, covariateSlope=0.5) {
-  analysisType <- match.arg(analysisType)
-  testType <- match.arg(testType)
+  # Note: Checking the arguments is separate from sampling the data
+  checkedInput <- checkGenerateIpdDataInput(
+    "n"=n, "esTrue"=esTrue, "nSites"=nSites, "analysisType"=analysisType,
+    "testType"=testType, "baseLineMean"=baseLineMean, "sigma"=sigma,
+    "siteId"=siteId, "ratio"=ratio, "groupEffects"=groupEffects,
+    "covariateSlope"=covariateSlope
+  )
 
-  isAncova <- analysisType=="ancova"
-
-  if (isAncova) {
-    if (is.null(groupEffects) || length(groupEffects) < 2)
-      stop('For "ancova" groupEffects should have an entry for each of at ',
-           "least two groups.")
-
-    if (is.null(names(groupEffects)))
-      names(groupEffects) <- LETTERS[seq_along(groupEffects)]
-
-    # Note: Not used, but recycled per site below
-    #
-    esTrue <- 0
-  } else if (is.null(esTrue)) {
-    stop("Please provide esTrue.")
-  }
-
-  if (analysisType=="correlation" && testType=="paired")
-    stop('For correlations testType should be "oneSample" or "twoSample".')
-
-  if (is.null(nSites))
-    nSites <- length(n)
-
-  if (nSites < 1)
-    stop("At least one site is needed to generate meta-analysis data.")
-
-  if (length(n)==1)
-    n <- rep(n, times=nSites)
-
-  if (nSites!=length(n))
-    stop("n and nSites of different length")
-
-  if (is.null(siteId))
-    siteId <- paste0("site", 1:nSites)
-
-  if (length(siteId)!=nSites)
-    stop("Site IDs length unequal to nSites")
-
-  if (anyDuplicated(siteId))
-    stop("Site IDs should be unique")
-
-  if (is.null(baseLineMean))
-    baseLineMean <- 0
-
-  # Note: Recycle the site specific settings
-  #
-  for (neem in c("esTrue", "baseLineMean", "sigma")) {
-    someValue <- get(neem)
-
-    if (!(length(someValue) %in% c(1, nSites)))
-      stop(neem, " should be of length 1 or of length nSites")
-
-    assign(neem, rep(someValue, length.out=nSites))
-  }
-
-  if (any(sigma <= 0))
-    stop("sigma should be positive")
-
-  if (ratio <= 0)
-    stop("ratio should be positive")
-
-  if (analysisType=="correlation" && any(abs(esTrue) >= 1))
-    stop("For correlations esTrue should be in (-1, 1)")
-
-  # Note: ratio = n2/n1, as in designSaviT
-  #
-  if (isAncova) {
-    if (any(n < 1))
-      stop("Each site needs at least one participant. Please increase n.")
-
-    n1 <- n
-    n2 <- rep(0, times=nSites)
-  } else if (testType=="twoSample") {
-    n1 <- ceiling(n/(1+ratio))
-    n2 <- n-n1
-
-    if (any(n1 < 1) || any(n2 < 1))
-      stop("Each site needs at least one participant in each group. ",
-           "Please increase n.")
-  } else {
-    if (any(n < 1))
-      stop("Each site needs at least one participant. Please increase n.")
-
-    n1 <- n
-    n2 <- rep(0, times=nSites)
-  }
+  analysisType <- checkedInput[["analysisType"]]
+  testType <- checkedInput[["testType"]]
+  isAncova <- checkedInput[["isAncova"]]
+  esTrue <- checkedInput[["esTrue"]]
+  groupEffects <- checkedInput[["groupEffects"]]
+  nSites <- checkedInput[["nSites"]]
+  n <- checkedInput[["n"]]
+  siteId <- checkedInput[["siteId"]]
+  baseLineMean <- checkedInput[["baseLineMean"]]
+  sigma <- checkedInput[["sigma"]]
+  n1 <- checkedInput[["n1"]]
+  n2 <- checkedInput[["n2"]]
 
   nTotal <- sum(n)
   wantOutcome2 <- !isAncova && (analysisType=="correlation" || testType=="paired")
@@ -444,6 +498,9 @@ generateIpdData <- function(n,
 #' \code{outcome ~ group | site}. See the section on the two ways to call.
 #' @param data a data frame with one row per participant that contains the
 #' variables of the formula.
+#' @param wantPrepared logical, for internal use by
+#' \code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
+#' returned, and no analysis is run. Default \code{FALSE}.
 #' @param ... for the formula: further arguments as for the data frame, such
 #' as alphaMeta, siteStop and analysisType. Otherwise not used.
 #'
@@ -559,7 +616,7 @@ saviIpdMa <- function(dat, ...) {
 #' @rdname saviIpdMa
 #' @export
 saviIpdMa.default <- function(dat, ...) {
-  stop("The first argument of saviIpdMa() should be a data frame, or a ",
+  saviStop("The first argument of saviIpdMa() should be a data frame, or a ",
        "formula such as outcome ~ group | site.")
 }
 
@@ -572,12 +629,13 @@ saviIpdMa.data.frame <- function(
     analysisType=c("auto", "t", "z", "correlation", "ancova"),
     nEffMin=2,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
-    groupCol="group", covariateCols=NULL, sigma=NULL, timeCol=NULL, ...) {
+    groupCol="group", covariateCols=NULL, sigma=NULL, timeCol=NULL,
+    wantPrepared=FALSE, ...) {
 
   analysisType <- match.arg(analysisType)
 
   if (length(list(...)) > 0)
-    stop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
+    saviStop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
 
   # Note: The participants are processed in the order of the rows. With
   # timeCol they are first put in the order of that column
@@ -585,10 +643,10 @@ saviIpdMa.data.frame <- function(
   if (!is.null(timeCol)) {
     if (!is.character(timeCol) || length(timeCol) != 1 ||
         !(timeCol %in% names(dat)))
-      stop("timeCol should be the name of a column of dat.")
+      saviStop("timeCol should be the name of a column of dat.")
 
     if (anyNA(dat[[timeCol]]))
-      stop("The column timeCol has missing values.")
+      saviStop("The column timeCol has missing values.")
 
     dat <- dat[order(dat[[timeCol]]), , drop=FALSE]
   }
@@ -599,7 +657,7 @@ saviIpdMa.data.frame <- function(
 
   if (is.null(testType) ||
       !(testType %in% c("oneSample", "paired", "twoSample", "oneWay")))
-    stop('The designObj should have testType "oneSample", "paired", ',
+    saviStop('The designObj should have testType "oneSample", "paired", ',
          '"twoSample", or "oneWay".')
 
   if (analysisType=="auto") {
@@ -611,24 +669,24 @@ saviIpdMa.data.frame <- function(
              "Ancova"="ancova", "none")
 
     if (analysisType=="none")
-      stop("Can't derive the analysisType from the designObj. Please ",
+      saviStop("Can't derive the analysisType from the designObj. Please ",
            "provide analysisType.")
   }
 
   if (analysisType=="correlation" && testType=="paired")
-    stop('For correlations testType should be "oneSample" or "twoSample".')
+    saviStop('For correlations testType should be "oneSample" or "twoSample".')
 
   isAncova <- analysisType=="ancova"
 
   if (isAncova != (testType=="oneWay"))
-    stop('The analysisType "ancova" needs a designObj made with ',
+    saviStop('The analysisType "ancova" needs a designObj made with ',
          "designSaviAnova() or designSaviAncova(), and the other way around.")
 
   if (!isAncova && !is.null(covariateCols))
-    stop('covariateCols is only used for the analysisType "ancova".')
+    saviStop('covariateCols is only used for the analysisType "ancova".')
 
   if (isAncova && nPlanLimit)
-    stop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
+    saviStop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
 
   alpha <- designObj[["alpha"]]
 
@@ -640,7 +698,7 @@ saviIpdMa.data.frame <- function(
   nPlan <- designObj[["nPlan"]]
 
   if (nPlanLimit && is.null(nPlan))
-    stop("nPlanLimit=TRUE, but the designObj has no nPlan.")
+    saviStop("nPlanLimit=TRUE, but the designObj has no nPlan.")
 
   nPlan1 <- if (is.null(nPlan)) Inf else nPlan[1]
   nPlan2 <- if (length(nPlan) < 2 || is.na(nPlan[2])) Inf else nPlan[2]
@@ -656,7 +714,7 @@ saviIpdMa.data.frame <- function(
   missingColumns <- setdiff(neededColumns, names(dat))
 
   if (length(missingColumns) > 0)
-    stop("dat misses the column(s): ", paste(missingColumns, collapse=", "))
+    saviStop("dat misses the column(s): ", paste(missingColumns, collapse=", "))
 
   nTotal <- nrow(dat)
 
@@ -686,7 +744,7 @@ saviIpdMa.data.frame <- function(
     nGroups <- length(groupLevels)
 
     if (nGroups < 2L)
-      stop("The group should have at least 2 levels.")
+      saviStop("The group should have at least 2 levels.")
 
     if (!is.null(designObj[["K"]]) && designObj[["K"]] != nGroups)
       warning("The designObj is made for ", designObj[["K"]],
@@ -702,7 +760,7 @@ saviIpdMa.data.frame <- function(
       as.matrix(dat[, covariateCols, drop=FALSE])
 
     if (!is.numeric(covariateMat))
-      stop("The covariates should be numeric.")
+      saviStop("The covariates should be numeric.")
 
     nCovariates <- ncol(covariateMat)
   } else if (testType=="twoSample") {
@@ -713,7 +771,7 @@ saviIpdMa.data.frame <- function(
       sort(unique(groupVector))
 
     if (length(groupLevels) != 2L)
-      stop("For a two-sample test the group should have exactly 2 levels.")
+      saviStop("For a two-sample test the group should have exactly 2 levels.")
 
     isFirstGroup <- groupVector==groupLevels[1]
   } else {
@@ -737,6 +795,23 @@ saviIpdMa.data.frame <- function(
 
   if (isAncova && nCovariates > 0L)
     isMissing <- isMissing | !stats::complete.cases(covariateMat)
+
+  # Note: For simulateIpdMaOrders(), which needs the checked data, but not
+  # the analysis
+  if (isTRUE(wantPrepared))
+    return(list(
+      "nTotal"=nTotal, "allSites"=allSites, "nSites"=nSites,
+      "siteIndex"=siteIndex, "xVector"=xVector,
+      "isFirstGroup"=isFirstGroup, "isMissing"=isMissing,
+      "analysisType"=analysisType, "testType"=testType,
+      "relevanceTest"=relevanceTest, "alpha"=alpha,
+      "alphaRelevance"=alphaRelevance, "alphaMeta"=alphaMeta,
+      "alphaRelevanceMeta"=alphaRelevanceMeta, "nPlan1"=nPlan1,
+      "nPlan2"=nPlan2, "nPlanLimit"=nPlanLimit, "siteStop"=siteStop,
+      "nuMin"=nuMin, "nEffMin"=nEffMin, "hasTimeCol"=!is.null(timeCol),
+      "designObj"=designObj[c("parameter", "eType", "alternative", "h0",
+                              "sigma", "varEqual", "relevanceTestSim",
+                              "testName", "testType", "esMin")]))
 
   ## Init: State per site ----
   #
@@ -957,16 +1032,16 @@ saviIpdMa.data.frame <- function(
 saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
                               timeCol=NULL) {
   if (missing(data) || !is.data.frame(data))
-    stop("Please provide data, a data frame with the variables of the formula.")
+    saviStop("Please provide data, a data frame with the variables of the formula.")
 
   if (missing(designObj))
-    stop("Please provide a designObj.")
+    saviStop("Please provide a designObj.")
 
   dots <- list(...)
   columnArgs <- c("outcomeCol", "outcome2Col", "groupCol", "covariateCols")
 
   if (any(names(dots) %in% columnArgs))
-    stop("With a formula the columns are given by the formula, and not by ",
+    saviStop("With a formula the columns are given by the formula, and not by ",
          paste(intersect(names(dots), columnArgs), collapse=", "), ".")
 
   parts <- parseIpdMaFormula(formula)
@@ -976,7 +1051,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
     value <- eval(expr, data, formulaEnv)
 
     if (length(value) != nrow(data))
-      stop("The term ", deparse(expr), " of the formula does not have one ",
+      saviStop("The term ", deparse(expr), " of the formula does not have one ",
            "value per row of data.")
 
     value
@@ -996,11 +1071,11 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
     dots[["analysisType"]] <- "correlation"
 
   if (isCorrelation && !(dots[["analysisType"]] %in% "correlation"))
-    stop("A formula without a left-hand side, ~ x + y | site, is for the ",
+    saviStop("A formula without a left-hand side, ~ x + y | site, is for the ",
          'analysisType "correlation".')
 
   if (!isCorrelation && identical(analysisType, "correlation"))
-    stop("For correlations use a formula without a left-hand side: ",
+    saviStop("For correlations use a formula without a left-hand side: ",
          "~ x + y | site, or ~ x + y + group | site for two groups.")
 
   nTerms <- length(parts[["terms"]])
@@ -1012,7 +1087,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
     nNeeded <- if (identical(testType, "twoSample")) 3 else 2
 
     if (nTerms != nNeeded)
-      stop("For correlations with a ", testType, " designObj the formula ",
+      saviStop("For correlations with a ", testType, " designObj the formula ",
            "should be ", if (nNeeded==2) "~ x + y | site." else
              "~ x + y + group | site.")
 
@@ -1027,7 +1102,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
     isPairedFormula <- !is.null(parts[["outcome2"]])
 
     if (isPairedFormula != identical(testType, "paired"))
-      stop('A designObj with testType "paired" needs a formula with ',
+      saviStop('A designObj with testType "paired" needs a formula with ',
            "Pair(outcome, outcome2) ~ 1 | site, and the other way around.")
 
     if (isPairedFormula)
@@ -1036,15 +1111,15 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
     needsGroup <- identical(testType, "twoSample") || isOneWay
 
     if (needsGroup && nTerms==0)
-      stop("The designObj compares groups, but the formula has no group: ",
+      saviStop("The designObj compares groups, but the formula has no group: ",
            "use outcome ~ group | site.")
 
     if (!needsGroup && nTerms > 0)
-      stop('The designObj has testType "', testType, '", so the right-hand ',
+      saviStop('The designObj has testType "', testType, '", so the right-hand ',
            "side of the formula should be 1: outcome ~ 1 | site.")
 
     if (!isOneWay && nTerms > 1)
-      stop("Covariates are only available with a designObj of ",
+      saviStop("Covariates are only available with a designObj of ",
            "designSaviAncova(): the formula should be outcome ~ group | site.")
 
     if (needsGroup)
@@ -1058,7 +1133,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
   } else {
     if (!is.character(siteCol) || length(siteCol) != 1 ||
         !(siteCol %in% names(data)))
-      stop("The formula has no site: use outcome ~ group | site, or let ",
+      saviStop("The formula has no site: use outcome ~ group | site, or let ",
            "siteCol be the name of the column with the site.")
 
     internal[["site"]] <- data[[siteCol]]
@@ -1080,7 +1155,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
       value <- getPart(covariateTerms[[i]])
 
       if (!is.numeric(value))
-        stop("The covariate ", covariateCols[i], " is not numeric.")
+        saviStop("The covariate ", covariateCols[i], " is not numeric.")
 
       dat[[covariateCols[i]]] <- value
     }
@@ -1089,7 +1164,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
   if (!is.null(timeCol)) {
     if (!is.character(timeCol) || length(timeCol) != 1 ||
         !(timeCol %in% names(data)))
-      stop("timeCol should be the name of a column of data.")
+      saviStop("timeCol should be the name of a column of data.")
 
     dat[[".time"]] <- data[[timeCol]]
   }
@@ -1123,7 +1198,7 @@ saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
 #' safestats:::parseIpdMaFormula(~ height + weight | hospital)
 parseIpdMaFormula <- function(formula) {
   if (!inherits(formula, "formula"))
-    stop("formula should be a formula, such as outcome ~ group | site.")
+    saviStop("formula should be a formula, such as outcome ~ group | site.")
 
   hasLhs <- length(formula)==3
   rhs <- formula[[length(formula)]]
@@ -1143,7 +1218,7 @@ parseIpdMaFormula <- function(formula) {
     if (is.call(lhs) && (identical(lhs[[1]], as.name("Pair")) ||
                          identical(lhs[[1]], as.name("cbind")))) {
       if (length(lhs) != 3)
-        stop("For paired data use Pair(outcome, outcome2) ~ 1 | site.")
+        saviStop("For paired data use Pair(outcome, outcome2) ~ 1 | site.")
 
       outcome <- lhs[[2]]
       outcome2 <- lhs[[3]]
@@ -1178,7 +1253,7 @@ parseIpdMaFormula <- function(formula) {
   }, logical(1))
 
   if (any(isBad))
-    stop("The right-hand side of the formula should be 1, or terms that are ",
+    saviStop("The right-hand side of the formula should be 1, or terms that are ",
          "joined by +, followed by | site. Interactions are not available.")
 
   list("outcome"=outcome, "outcome2"=outcome2, "terms"=termList, "site"=site)
@@ -1216,7 +1291,7 @@ expandIpdMaPaths <- function(x, type=c("eValue", "eRelevance"), wantMeta=TRUE) {
   paths <- x[["paths"]]
 
   if (is.null(paths))
-    stop("No paths available. Please run saviIpdMa() with wantPaths=TRUE.")
+    saviStop("No paths available. Please run saviIpdMa() with wantPaths=TRUE.")
 
   sites <- x[["settings"]][["sites"]]
   nTotal <- x[["settings"]][["nTotal"]]

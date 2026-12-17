@@ -1,9 +1,9 @@
 ---
-title: "VII. Time-to-event data: The safe anytime-valid logrank test"
+title: "VI. Time-to-event data: The safe anytime-valid logrank test"
 author: "Judith ter Schure, Alexander Ly and Peter Grünwald"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{VII. Time-to-event data: The safe anytime-valid logrank test}
+  %\VignetteIndexEntry{VI. Time-to-event data: The safe anytime-valid logrank test}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

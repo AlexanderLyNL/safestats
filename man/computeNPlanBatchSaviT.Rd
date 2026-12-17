@@ -40,7 +40,10 @@ of "twoSided" (default), "greater" or "less".}
 
 \item{eType}{character one of "mom", "grow", "eGauss", and "eCauchy". "mom" is default
 and uses a non-local moment prior with bump(s) at meanDiffMin, "grow" uses point prior(s) at
-meanDiffMin, "eGauss" a zero-centred normal prior, "eCauchy" a zero centred Cauchy prior.}
+meanDiffMin, "eGauss" a zero-centred normal prior, "eCauchy" a zero centred Cauchy prior.
+"imom" uses an inverse moment prior, which is zero at the null and has its
+modes at plus and minus deltaMin (parameter tau = deltaMin^2); designs with
+"imom" take longer to simulate.}
 
 \item{sigma}{numeric > 0 representing the population standard deviation used for the test.}
 

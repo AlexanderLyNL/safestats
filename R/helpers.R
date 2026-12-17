@@ -490,7 +490,7 @@ makeRunningIntersection <- function(x, upper=TRUE) {
   m <- length(x)
 
   if (m < 2)
-    stop("No running intersection for sequence of length less than 2")
+    saviStop("No running intersection for sequence of length less than 2")
 
   res <- numeric(m)
 
@@ -531,7 +531,7 @@ lcosh <- function(x) {
     res <- -log(2)+x+exp(-2*x)
 
   if (is.infinite(res))
-    stop("log cosh infinite")
+    saviStop("log cosh infinite")
 
   return(res)
 }

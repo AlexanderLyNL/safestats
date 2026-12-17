@@ -9,6 +9,162 @@
 # Needed from the rest of the package: designSaviAnova() for the design, and
 # plot.saviMa() from saviMa.R, which also plots objects of class "saviNma".
 
+#' Helper functions: Check the input of saviNma
+#'
+#' The checks of \code{\link{saviNma}}, apart from its computations.
+#' \code{checkSaviNmaSettings} checks the design object and the levels, and
+#' \code{checkSaviNmaData} checks the data once these are read from the
+#' arguments or the data frame: the format (arm-based or contrast-based),
+#' the lengths, the reference, the number of treatments, and per study that
+#' it has at least two different arms. Problems are signalled as errors of
+#' class "saviInputError".
+#'
+#' @inheritParams saviNma
+#' @param y,v,se numeric vectors, the estimates, their variances and
+#' (instead of the variances) their standard errors.
+#' @param arms the treatment per row (arm-based format).
+#' @param arms1,arms2 the two treatments per row (contrast-based format).
+#' @param studyVec the study per row.
+#' @param n the sample size per row, or \code{NULL}.
+#'
+#' @return \code{checkSaviNmaSettings} returns the parameter g of the design
+#' object. \code{checkSaviNmaData} returns a list with v, studyVec,
+#' reference, nRows, contrastBased, treatLevels (the reference first), good
+#' (the rows that are used), K, studyLabels and nStudies.
+#' @export
+#'
+#' @examples
+#' checked <- checkSaviNmaData(
+#'   y=c(0, 0.3, 0, 0.5), v=rep(0.02, 4), arms=c("A", "B", "A", "C"),
+#'   studyVec=c(1, 1, 2, 2), reference="A")
+#' checked$treatLevels
+checkSaviNmaData <- function(y, v=NULL, se=NULL, arms=NULL, arms1=NULL,
+                             arms2=NULL, studyVec=NULL, n=NULL,
+                             reference=NULL, designObj=NULL) {
+  if (is.null(v) && !is.null(se))
+    v <- se^2
+
+  if (is.null(y) || is.null(v))
+    saviStop("Please provide yi and vi (or sei).")
+
+  nRows <- length(y)
+
+  if (length(v) != nRows)
+    saviStop("yi and vi are not of the same length.")
+
+  contrastBased <- !is.null(arms1) || !is.null(arms2)
+
+  if (contrastBased) {
+    if (is.null(arms1) || is.null(arms2) || !is.null(arms))
+      saviStop("Please provide either treat (arm-based), or treat1 and treat2 ",
+           "(contrast-based).")
+
+    if (is.null(studyVec))
+      studyVec <- paste("Study", seq_len(nRows))
+
+    if (anyDuplicated(studyVec))
+      saviStop("The contrast-based format allows one row per study. Use the ",
+           "arm-based format for studies with more than two arms.")
+
+    treatValues <- c(as.character(arms1), as.character(arms2))
+    treatLevels <- if (is.factor(arms1)) union(levels(arms1), treatValues) else
+      sort(unique(treatValues))
+  } else {
+    if (is.null(arms) || is.null(studyVec))
+      saviStop("The arm-based format needs treat and study.")
+
+    treatLevels <- if (is.factor(arms)) levels(droplevels(arms)) else
+      sort(unique(as.character(arms)))
+  }
+
+  for (someVar in list(arms, arms1, arms2, studyVec, n)) {
+    if (!is.null(someVar) && length(someVar) != nRows)
+      saviStop("The variables are not all of the same length as yi.")
+  }
+
+  ## Filter: rows that can't be used ----
+  #
+  good <- is.finite(y) & is.finite(v) & v > 0 & !is.na(studyVec)
+  good <- good & if (contrastBased) !is.na(arms1) & !is.na(arms2) else !is.na(arms)
+
+  if (!all(good))
+    warning(sum(!good), " rows with missing or non-positive values omitted.")
+
+  ## Treatments ----
+  #
+  treatLevels <- as.character(treatLevels)
+
+  if (!is.null(reference)) {
+    reference <- as.character(reference)
+
+    if (!(reference %in% treatLevels))
+      saviStop("The reference is not one of the treatments.")
+
+    treatLevels <- c(reference, setdiff(treatLevels, reference))
+  }
+
+  K <- length(treatLevels)
+
+  if (K < 2)
+    saviStop("At least two treatments are needed.")
+
+  if (!is.null(designObj[["K"]]) && designObj[["K"]] != K)
+    warning("The designObj is made for ", designObj[["K"]],
+            " groups, but there are ", K, " treatments.")
+
+  studyLabels <- unique(as.character(studyVec[good]))
+  nStudies <- length(studyLabels)
+
+  # Per study: at least two arms with different treatments
+  for (i in seq_len(nStudies)) {
+    rows <- which(good & as.character(studyVec)==studyLabels[i])
+
+    if (contrastBased) {
+      someTreat <- c(as.character(arms1[rows]), as.character(arms2[rows]))
+
+      if (someTreat[1]==someTreat[2])
+        saviStop("Study ", studyLabels[i], " compares a treatment with itself.")
+    } else {
+      someTreat <- as.character(arms[rows])
+
+      if (length(rows) < 2)
+        saviStop("Study ", studyLabels[i], " has one arm. A study needs at least ",
+                 "two arms; otherwise use subset to leave it out.")
+
+      if (anyDuplicated(someTreat))
+        saviStop("Study ", studyLabels[i], " has two arms with the same ",
+                 "treatment. Please combine them first.")
+    }
+  }
+
+  result <- list("v"=v, "studyVec"=studyVec, "reference"=reference,
+                 "nRows"=nRows, "contrastBased"=contrastBased,
+                 "treatLevels"=treatLevels, "good"=good, "K"=K,
+                 "studyLabels"=studyLabels, "nStudies"=nStudies)
+  return(result)
+}
+
+#' @rdname checkSaviNmaData
+#' @export
+checkSaviNmaSettings <- function(designObj=NULL, alphaMeta=0.05,
+                                 ciValue=1-alphaMeta, sigma=1) {
+  if (is.null(designObj))
+    saviStop("Please provide a designObj, made with ",
+             "designSaviAnova(..., sigmaKnown=TRUE).")
+
+  checkSaviInput(alphaMeta > 0, alphaMeta < 1, ciValue > 0, ciValue < 1, sigma > 0)
+
+  g <- unname(designObj[["parameter"]])
+
+  if (is.null(g) || !is.numeric(g) || length(g) != 1 || g <= 0)
+    saviStop("The designObj should have a single positive parameter g.")
+
+  if (!identical(designObj[["testType"]], "oneWay"))
+    warning("The designObj is not made with designSaviAnova().")
+
+  return(g)
+}
+
 #' Savi Network Meta-Analysis Based on Summary Statistics
 #'
 #' Tests whether all treatments in a network of studies have the same effect,
@@ -235,24 +391,16 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
                     method=c("CE", "product", "FE", "EE"), sigma=1,
                     reference=NULL, alphaMeta=0.05, ciValue=1-alphaMeta) {
 
-  if (missing(designObj) || is.null(designObj))
-    stop("Please provide a designObj, made with ",
-         "designSaviAnova(..., sigmaKnown=TRUE).")
+  g <- checkSaviNmaSettings(if (missing(designObj)) NULL else designObj,
+                            "alphaMeta"=alphaMeta, "ciValue"=ciValue,
+                            "sigma"=sigma)
 
   method <- match.arg(method)
 
   if (method %in% c("FE", "EE"))
     method <- "CE"
 
-  stopifnot(alphaMeta > 0, alphaMeta < 1, ciValue > 0, ciValue < 1, sigma > 0)
 
-  g <- unname(designObj[["parameter"]])
-
-  if (is.null(g) || !is.numeric(g) || length(g) != 1 || g <= 0)
-    stop("The designObj should have a single positive parameter g.")
-
-  if (!identical(designObj[["testType"]], "oneWay"))
-    warning("The designObj is not made with designSaviAnova().")
 
   ## Data: evaluated in data first, as in saviMa ----
   #
@@ -284,79 +432,20 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
   studyVec <- getVar("study")
   n <- getVar("ni")
 
-  if (is.null(v) && !is.null(se))
-    v <- se^2
-
-  if (is.null(y) || is.null(v))
-    stop("Please provide yi and vi (or sei).")
-
-  nRows <- length(y)
-
-  if (length(v) != nRows)
-    stop("yi and vi are not of the same length.")
-
-  contrastBased <- !is.null(arms1) || !is.null(arms2)
-
-  if (contrastBased) {
-    if (is.null(arms1) || is.null(arms2) || !is.null(arms))
-      stop("Please provide either treat (arm-based), or treat1 and treat2 ",
-           "(contrast-based).")
-
-    if (is.null(studyVec))
-      studyVec <- paste("Study", seq_len(nRows))
-
-    if (anyDuplicated(studyVec))
-      stop("The contrast-based format allows one row per study. Use the ",
-           "arm-based format for studies with more than two arms.")
-
-    treatValues <- c(as.character(arms1), as.character(arms2))
-    treatLevels <- if (is.factor(arms1)) union(levels(arms1), treatValues) else
-      sort(unique(treatValues))
-  } else {
-    if (is.null(arms) || is.null(studyVec))
-      stop("The arm-based format needs treat and study.")
-
-    treatLevels <- if (is.factor(arms)) levels(droplevels(arms)) else
-      sort(unique(as.character(arms)))
-  }
-
-  for (someVar in list(arms, arms1, arms2, studyVec, n)) {
-    if (!is.null(someVar) && length(someVar) != nRows)
-      stop("The variables are not all of the same length as yi.")
-  }
-
-  ## Filter: rows that can't be used ----
-  #
-  good <- is.finite(y) & is.finite(v) & v > 0 & !is.na(studyVec)
-  good <- good & if (contrastBased) !is.na(arms1) & !is.na(arms2) else !is.na(arms)
-
-  if (!all(good))
-    warning(sum(!good), " rows with missing or non-positive values omitted.")
-
-  ## Treatments ----
-  #
-  treatLevels <- as.character(treatLevels)
-
-  if (!is.null(reference)) {
-    reference <- as.character(reference)
-
-    if (!(reference %in% treatLevels))
-      stop("The reference is not one of the treatments.")
-
-    treatLevels <- c(reference, setdiff(treatLevels, reference))
-  }
-
-  K <- length(treatLevels)
-
-  if (K < 2)
-    stop("At least two treatments are needed.")
-
-  if (!is.null(designObj[["K"]]) && designObj[["K"]] != K)
-    warning("The designObj is made for ", designObj[["K"]],
-            " groups, but there are ", K, " treatments.")
-
-  studyLabels <- unique(as.character(studyVec[good]))
-  nStudies <- length(studyLabels)
+  # Note: Checking the data is separate from the computations
+  checkedData <- checkSaviNmaData(
+    "y"=y, "v"=v, "se"=se, "arms"=arms, "arms1"=arms1, "arms2"=arms2,
+    "studyVec"=studyVec, "n"=n, "reference"=reference, "designObj"=designObj)
+  v <- checkedData[["v"]]
+  studyVec <- checkedData[["studyVec"]]
+  reference <- checkedData[["reference"]]
+  nRows <- checkedData[["nRows"]]
+  contrastBased <- checkedData[["contrastBased"]]
+  treatLevels <- checkedData[["treatLevels"]]
+  good <- checkedData[["good"]]
+  K <- checkedData[["K"]]
+  studyLabels <- checkedData[["studyLabels"]]
+  nStudies <- checkedData[["nStudies"]]
 
   # Prior covariance of the effects relative to the reference
   jMat <- matrix(1/2, nrow=K-1, ncol=K-1)
@@ -378,8 +467,6 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     if (contrastBased) {
       someTreat <- c(as.character(arms1[rows]), as.character(arms2[rows]))
 
-      if (someTreat[1]==someTreat[2])
-        stop("Study ", studyLabels[i], " compares a treatment with itself.")
 
       # A difference with variance v: weight 1/v on the contrast
       contrast <- (treatLevels==someTreat[1])-(treatLevels==someTreat[2])
@@ -389,13 +476,7 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     } else {
       someTreat <- as.character(arms[rows])
 
-      if (length(rows) < 2)
-        stop("Study ", studyLabels[i], " has one arm. A study needs at least ",
-             "two arms; otherwise use subset to leave it out.")
 
-      if (anyDuplicated(someTreat))
-        stop("Study ", studyLabels[i], " has two arms with the same ",
-             "treatment. Please combine them first.")
 
       # Arms as columns, treatments as rows. The weights remove the level
       labelMat <- outer(treatLevels, someTreat, "==")+0
@@ -564,19 +645,21 @@ computeSaviNmaLogE <- function(precision, score, priorCov) {
 #'                 studyDesigns=list(c("A", "B"), c("B", "C"), c("A", "B")))
 generateNmaData <- function(effects, studyDesigns=NULL, n=50, sigma=1, tau=0,
                             levelSd=1, seed=NULL) {
+  preserveSeedOnExit(seed)
+
   if (is.null(names(effects)) || anyDuplicated(names(effects)))
-    stop("effects should be a named vector with one entry per treatment.")
+    saviStop("effects should be a named vector with one entry per treatment.")
 
   if (is.null(studyDesigns))
     studyDesigns <- utils::combn(names(effects), 2, simplify=FALSE)
 
   nStudies <- length(studyDesigns)
 
-  stopifnot(sigma > 0, tau >= 0, levelSd >= 0, all(n >= 2),
+  checkSaviInput(sigma > 0, tau >= 0, levelSd >= 0, all(n >= 2),
             length(n) %in% c(1, nStudies))
 
   if (!all(unlist(studyDesigns) %in% names(effects)))
-    stop("studyDesigns contains treatments that are not in effects.")
+    saviStop("studyDesigns contains treatments that are not in effects.")
 
   if (!is.null(seed))
     set.seed(seed)

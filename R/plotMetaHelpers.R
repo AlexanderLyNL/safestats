@@ -11,7 +11,12 @@
 #' \code{\link{plot.saviMa}()}, which also plots the result of
 #' \code{\link{saviNma}()}. The style can be given to a single plot with its
 #' argument \code{style}, or set for all these plots at once with
-#' \code{options(safestats.metaPlotStyle=saviMetaPlotStyle(...))}.
+#' \code{options(safestats.plotStyle=saviPlotStyle(...))}.
+#'
+#' \code{saviPlotStyle()} is the same function under a general name: the
+#' style is shared by the plots of the meta-analyses and by the plots of
+#' 'saviTest' and 'saviDesign' objects, of which it sets the colours. The
+#' option \code{safestats.metaPlotStyle} is still honoured.
 #'
 #' In these plots the colour of a path shows its outcome: a path that does
 #' not reach its threshold has the continue colour, an e-value that reaches
@@ -95,6 +100,14 @@ saviMetaPlotStyle <- function(
   return(result)
 }
 
+#' @rdname saviMetaPlotStyle
+#' @param ... for \code{saviPlotStyle()}: the arguments of
+#' \code{saviMetaPlotStyle()}.
+#' @export
+saviPlotStyle <- function(...) {
+  saviMetaPlotStyle(...)
+}
+
 #' Helper function: the style of a plot of a savi meta-analysis
 #'
 #' The style given to the plot, otherwise that of
@@ -112,12 +125,13 @@ saviMetaPlotStyle <- function(
 resolveSaviMetaPlotStyle <- function(style=NULL, ...) {
   result <- saviMetaPlotStyle()
 
-  for (someStyle in list(getOption("safestats.metaPlotStyle"), style)) {
+  for (someStyle in list(getOption("safestats.metaPlotStyle"),
+                         getOption("safestats.plotStyle"), style)) {
     if (is.null(someStyle))
       next()
 
     if (!is.list(someStyle))
-      stop("style should be a list as returned by saviMetaPlotStyle()")
+      saviStop("style should be a list as returned by saviMetaPlotStyle()")
 
     knownNames <- intersect(names(someStyle), names(result))
     result[knownNames] <- someStyle[knownNames]
@@ -138,7 +152,7 @@ resolveSaviMetaPlotStyle <- function(style=NULL, ...) {
 checkSaviMetaPlotLog <- function(log) {
   if (!is.character(log) || length(log) != 1L ||
       !(log %in% c("", "x", "y", "xy", "yx")))
-    stop('log should be one of "", "x", "y", "xy" or "yx", as in plot.default()')
+    saviStop('log should be one of "", "x", "y", "xy" or "yx", as in plot.default()')
 
   list("logX"=grepl("x", log, fixed=TRUE), "logY"=grepl("y", log, fixed=TRUE))
 }
@@ -181,6 +195,8 @@ logEToPlotValue <- function(logValues) {
 #' @param xEnd numeric, the horizontal position at which the paths end.
 #' @param unitDisplay "auto", "lines", "band" or "none": how units of type
 #' "paths" are shown.
+#' @param afterPanels either \code{NULL} or a function without arguments
+#' that is called after the last panel is drawn, to add to that panel.
 #' @param wantUnitThresholds,wantUnitLabels as wantSiteThresholds and
 #' wantSiteLabels of \code{\link{plot.saviIpdMa}()}.
 #' @param verticalLines numeric vector, positions of light vertical lines, or
@@ -196,7 +212,7 @@ plotSaviMetaPanels <- function(
     unitDisplay=c("auto", "lines", "band", "none"),
     wantUnitThresholds=TRUE, wantUnitLabels=NULL, wantRegions=TRUE,
     wantLegend=TRUE, legendCexFactor=0.85,
-    verticalLines=NULL, topLabels=NULL, ...) {
+    verticalLines=NULL, topLabels=NULL, afterPanels=NULL, ...) {
 
   unitDisplay <- match.arg(unitDisplay)
   style <- resolveSaviMetaPlotStyle(style)
@@ -699,6 +715,10 @@ plotSaviMetaPanels <- function(
 
   for (i in seq_len(nPanels))
     drawPanel(panels[[i]], isFirst=i==1, isLast=i==nPanels)
+
+  # Note: Additions to the last panel, such as the order of arrival
+  if (is.function(afterPanels))
+    afterPanels()
 
   return(invisible(NULL))
 }

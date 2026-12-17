@@ -1,3 +1,75 @@
+#' Helper functions: Check the input of the savi logrank test
+#'
+#' The checks of \code{\link{saviLogrankTest}}, apart from its computations:
+#' \code{checkSaviLogrankDesign} checks the design object,
+#' \code{checkSaviLogrankData} the survival times and the grouping variable
+#' once these are extracted from the formula or the data, and
+#' \code{checkSaviLogrankTestInput} does both. Problems are signalled as
+#' errors of class "saviInputError".
+#'
+#' @inheritParams saviLogrankTest
+#'
+#' @return \code{checkSaviLogrankDesign} returns \code{invisible(TRUE)}. The
+#' other two return a list with survTime, group (as a factor) and
+#' groupLevels.
+#' @export
+#'
+#' @examples
+#' survData <- generateSurvData(nP=20, nT=20, lambdaP=0.02, lambdaT=0.01,
+#'                              seed=1)
+#' checked <- checkSaviLogrankTestInput(
+#'   survTime=survival::Surv(survData$time, survData$status),
+#'   group=survData$group, pilot=TRUE)
+#' checked$groupLevels
+checkSaviLogrankTestInput <- function(survTime, group, designObj=NULL,
+                                      pilot=FALSE) {
+  checkSaviLogrankDesign("designObj"=designObj, "pilot"=pilot)
+  result <- checkSaviLogrankData("survTime"=survTime, "group"=group)
+  return(result)
+}
+
+#' @rdname checkSaviLogrankTestInput
+#' @export
+checkSaviLogrankDesign <- function(designObj=NULL, pilot=FALSE) {
+  if (base::isFALSE(pilot) && is.null(designObj))
+    saviStop("Please provide a savi logrank design object, or run the function with pilot=TRUE. ",
+         "A design object can be obtained by running designSaviLogrank().")
+
+  if (!is.null(designObj)) {
+    if (names(designObj[["parameter"]]) != "log(thetaS)" && names(designObj[["parameter"]]) != "thetaS")
+      warning("The provided design is not constructed for the logrank test,",
+              "please use designSaviLogrank() instead. The test results might be invalid.")
+  }
+
+  return(invisible(TRUE))
+}
+
+#' @rdname checkSaviLogrankTestInput
+#' @export
+checkSaviLogrankData <- function(survTime, group) {
+  if (is.null(survTime))
+    saviStop("Can't extract survTime from the given input (formula or survTime)")
+
+  if (is.null(group))
+    saviStop("Can't extract group from the given input (formula or survTime)")
+
+  if (!is.factor(group))
+    group <- as.factor(group)
+
+  if (!inherits(survTime, "Surv"))
+    saviStop("Provided variable 'survTime' is not of class 'Surv'.",
+         "Please preprocess this variable with the Surv function from the survival package.")
+
+  groupLevels <- levels(group)
+
+  if (length(groupLevels) > 2)
+    saviStop("K-sample log rank test not yet implemented")
+
+  result <- list("survTime"=survTime, "group"=group,
+                 "groupLevels"=groupLevels)
+  return(result)
+}
+
 #' Safe Anytime-Valid Logrank Test
 #'
 #' A savi test to test whether there is a difference between two survival curves. This function
@@ -156,15 +228,7 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
 
   # Check inputs  ----
   #
-  if (base::isFALSE(pilot) && is.null(designObj))
-    stop("Please provide a savi logrank design object, or run the function with pilot=TRUE. ",
-         "A design object can be obtained by running designSaviLogrank().")
-
-  if (!is.null(designObj)) {
-    if (names(designObj[["parameter"]]) != "log(thetaS)" && names(designObj[["parameter"]]) != "thetaS")
-      warning("The provided design is not constructed for the logrank test,",
-              "please use designSaviLogrank() instead. The test results might be invalid.")
-  }
+  checkSaviLogrankDesign("designObj"=designObj, "pilot"=pilot)
 
   argumentNames <- getArgs()
 
@@ -172,12 +236,12 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     formulaTerms <- stats::terms(formula)
 
     if (length(attributes(formulaTerms)[["term.labels"]]) > 1)
-      stop("Savi log rank test with covariates not yet supported")
+      saviStop("Savi log rank test with covariates not yet supported")
 
     theData <- try(stats::model.frame(formula, data=data, ...))
 
     if (isTryError(theData))
-      stop("Formula could not be converted into a model.frame.")
+      saviStop("Formula could not be converted into a model.frame.")
 
     if (!is.null(survTime))
       warning("Both a formula and survTime specified. survTime is overwritten")
@@ -189,10 +253,10 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     group <- theData[, 2]
 
     if (is.null(survTime))
-      stop("Could not extract the survival times from the formula")
+      saviStop("Could not extract the survival times from the formula")
 
     if (is.null(group))
-      stop("Could not extract the grouping variable from the formula")
+      saviStop("Could not extract the grouping variable from the formula")
 
     yLabel <- names(theData)[1]
     groupLabel <- names(theData)[2]
@@ -203,10 +267,10 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     }
 
     if (is.null(survTime))
-      stop("Could not extract the provided survTime variable.")
+      saviStop("Could not extract the provided survTime variable.")
 
     if (is.null(group))
-      stop("Could not extract the provided group variable.")
+      saviStop("Could not extract the provided group variable.")
 
     yLabel <- extractNameFromArgs(argumentNames, "survTime")
     groupLabel <- extractNameFromArgs(argumentNames, "group")
@@ -214,23 +278,10 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
 
   # Check data survTime----
   #
-  if (is.null(survTime))
-    stop("Can't extract survTime from the given input (formula or survTime)")
-
-  if (is.null(group))
-    stop("Can't extract group from the given input (formula or survTime)")
-
-  if (!is.factor(group))
-    group <- as.factor(group)
-
-  if (!inherits(survTime, "Surv"))
-    stop("Provided variable 'survTime' is not of class 'Surv'.",
-         "Please preprocess this variable with the Surv function from the survival package.")
-
-  groupLevels <- levels(group)
-
-  if (length(groupLevels) > 2)
-    stop("K-sample log rank test not yet implemented")
+  # Note: Checking the data is separate from the computations
+  checkedData <- checkSaviLogrankData("survTime"=survTime, "group"=group)
+  group <- checkedData[["group"]]
+  groupLevels <- checkedData[["groupLevels"]]
 
   dataSetName <- argumentNames[["data"]]
 
@@ -440,6 +491,7 @@ saviLogrankTest <- function(formula, designObj=NULL, ciValue=NULL, data=NULL, su
     )
   }
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -464,7 +516,7 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
                                 dataNull=1, sigma=1) {
 
   if (length(z) != length(nEvents))
-    stop("The provided number of z-scores and number of events not equal.")
+    saviStop("The provided number of z-scores and number of events not equal.")
 
   names(nEvents) <- "nEvents"
 
@@ -527,6 +579,7 @@ saviLogrankTestStat <- function(z, nEvents, designObj, ciValue=NULL,
 
   names(result[["statistic"]]) <- "z"
   class(result) <- "saviTest"
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -651,7 +704,9 @@ designSaviLogrank <- function(
     beta=NULL, relevanceTest=FALSE, relevanceSize=NULL,
     wantEValuesAtNMax=NULL, wantSimData=FALSE,
     hrTrue=NULL, nPlan=NULL, wantSampling=TRUE, ...) {
-  stopifnot(0 < alpha, alpha < 1)
+  preserveSeedOnExit(seed)
+
+  checkSaviInput(0 < alpha, alpha < 1)
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -864,7 +919,7 @@ designSaviLogrank <- function(
   }
 
   if (is.null(designScenario)) {
-    stop("Can't design: Please provide this function with either: \n",
+    saviStop("Can't design: Please provide this function with either: \n",
          "(1.a) non-null hrMin, non-null power and NULL nEvents, or \n",
          "(1.b) non-null hrMin, NULL power, and NULL nEvents, or \n",
          "(2) non-null hrMin, NULL power and non-null nEvents.")
@@ -900,6 +955,7 @@ designSaviLogrank <- function(
   result <- Filter(Negate(is.null), result)
   class(result) <- "saviDesign"
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -931,6 +987,8 @@ designSaviLogrank2WantBeta <- function(
     wantSamplePaths=TRUE,
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
@@ -946,7 +1004,6 @@ designSaviLogrank2WantBeta <- function(
     "pb"=pb, "seed"=seed, "nSim"=nSim, "nBoot"=nBoot)
 
   #
-  print("TODO")
 
   beta <- samplingResult[["beta"]]
   bootObjBeta <- samplingResult[["bootObjBeta"]]
@@ -1197,7 +1254,7 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
   #
   if (computeExactE)
     if (is.null(thetaS))
-      stop("Can't compute exact E-value without a designed alternative.",
+      saviStop("Can't compute exact E-value without a designed alternative.",
            "Please check designSaviLogrank.")
 
   # Get group label info -----
@@ -1205,10 +1262,10 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
   groupElements <- unique(group)
 
   if (length(groupElements) > 2)
-    stop("Logrank with more than 2 groups not yet implemented")
+    saviStop("Logrank with more than 2 groups not yet implemented")
 
   if (length(groupElements) < 2)
-    stop("Only data of one of the groups")
+    saviStop("Only data of one of the groups")
 
   groupElementsOrdered <- groupElements[order(groupElements)]
 
@@ -1328,7 +1385,7 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
       }
     }
   } else {
-    stop("Currently, only Surv type of 'right', and 'counting' (left truncated and right censored) supported")
+    saviStop("Currently, only Surv type of 'right', and 'counting' (left truncated and right censored) supported")
   }
 
   # Return results -----
@@ -1391,8 +1448,14 @@ computeLogrankZ <- function(survObj, group, computeZ=TRUE, computeExactE=FALSE,
 #' generateSurvData(800, 800, alpha=1, lambdaP=0.008, lambdaT=0.008/2)
 generateSurvData <- function(nP, nT, alpha=1, lambdaP, lambdaT, seed=NULL, nDigits=0,
                              startTime=1, endTime=180, orderTime=TRUE, competeRatio=0) {
-  stopifnot(competeRatio >=0, competeRatio < 1, is.numeric(startTime), is.numeric(endTime))
-  set.seed(seed)
+  preserveSeedOnExit(seed)
+
+  checkSaviInput(competeRatio >=0, competeRatio < 1, is.numeric(startTime), is.numeric(endTime))
+
+  # Note: set.seed(NULL) would re-initialise the random number generator,
+  # and thereby undo a set.seed() by the user
+  if (!is.null(seed))
+    set.seed(seed)
   data <- list()
 
   if (competeRatio==0) {
@@ -1481,8 +1544,10 @@ sampleLogrankStoppingTimes <- function(
     wantEValuesAtNMax=FALSE,
     wantSamplePaths=TRUE, wantSimData=FALSE,
     parameter=NULL, nMax=Inf, pb=TRUE, hrMin=NULL, ...) {
+  preserveSeedOnExit(seed)
 
-  stopifnot(is.null(parameter) || parameter > 0, alpha > 0, alpha <= 1,
+
+  checkSaviInput(is.null(parameter) || parameter > 0, alpha > 0, alpha <= 1,
             hrTrue > 0)
 
   if (isTRUE(relevanceTest))
@@ -1557,8 +1622,7 @@ sampleLogrankStoppingTimes <- function(
   if (!is.null(seed))
     set.seed(seed)
 
-  if (pb)
-    pbSavi <- utils::txtProgressBar(style=3, title="Savi test threshold crossing")
+  pbSavi <- createSaviProgressBar(pb, title="Savi test threshold crossing")
 
   ## Cycle through simulations
   #
@@ -1685,12 +1749,10 @@ sampleLogrankStoppingTimes <- function(
       }
     }
 
-    if (pb)
-      utils::setTxtProgressBar(pbSavi, value=sim/nSim, title="Trials")
+    pbSavi[["update"]](sim/nSim)
   }
 
-  if (pb)
-    close(pbSavi)
+  pbSavi[["close"]]()
 
   result[["stoppingTimes"]] <- stoppingTimes
   breakIndex <- which(breakVector == 1L)
@@ -1743,6 +1805,8 @@ computeLogrankBetaFrom <- function(
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, hrTrue=NULL, wantSimData=FALSE, ...) {
+  preserveSeedOnExit(seed)
+
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1818,6 +1882,8 @@ computeLogrankNEvents <- function(hrMin, beta=NULL, m0=50000, m1=50000, alpha=0.
                                   nMax=NULL, parameter=NULL, digits = getOption("digits"), pb=TRUE,
                                   power=NULL, hrTrue=NULL, seed=NULL,
                                   wantSamplePaths=TRUE, wantSimData=FALSE, ...) {
+  preserveSeedOnExit(seed)
+
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1832,7 +1898,7 @@ computeLogrankNEvents <- function(hrMin, beta=NULL, m0=50000, m1=50000, alpha=0.
   power <- matchPowerWith("power"=power, "beta"=beta)
 
   if (is.null(power) || power <= 0 || power >= 1)
-    stop("Please provide a targeted power (or beta) in (0, 1)")
+    saviStop("Please provide a targeted power (or beta) in (0, 1)")
 
   if (is.null(hrTrue))
     hrTrue <- hrMin

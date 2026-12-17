@@ -10,7 +10,8 @@ computeZTSumStats(
   sequential = NULL,
   paired = FALSE,
   varEqual = TRUE,
-  testType = NULL
+  testType = NULL,
+  groupOrder = NULL
 )
 }
 \arguments{
@@ -27,6 +28,19 @@ analysis should be performed.}
 the two variances as being equal. Default varEqual=TRUE.}
 
 \item{testType}{either one of "oneSample", "paired", "twoSample".}
+
+\item{groupOrder}{for a two-sample test, the order in which the
+observations came in, which is used for the sequential analysis: either a
+vector with one entry per observation, equal to 1 for an observation of
+\code{x} and equal to 2 for an observation of \code{y}, or "interleaved".
+Default \code{NULL}: with \code{x} and \code{y} the order is not known
+and the two groups are interleaved proportionally, see
+\code{\link{computeGroupOrder}}; with a formula the rows of the data are
+taken as the order of arrival. The test is run after each observation, in
+this order, and there is no evidence (e-value 1) as long as one of the
+groups is empty. The order only affects the sequence of e-values and the
+confidence sequence, the e-value based on all data does not depend on it.
+Ignored for one-sample and paired tests.}
 }
 \value{
 a list of summary statistics

@@ -1,3 +1,90 @@
+#' Helper functions: Check the input of the savi anova and ancova tests
+#'
+#' The checks of \code{\link{saviAnovaOneB}} and \code{\link{saviAncovaOneB}},
+#' apart from their computations. \code{checkSaviOneWayFormula} checks the
+#' formula before the data are read, and \code{checkSaviOneWayModelFrame}
+#' checks the model frame that results: which term is the grouping factor,
+#' that it does not interact with the covariates, and that it has at least
+#' two levels. Problems are signalled as errors of class "saviInputError".
+#'
+#' @param formula a formula of the form \code{response ~ group} (anova) or
+#' \code{response ~ group + covariates} (ancova), or \code{NULL} if missing.
+#' @param modelFrame the model frame of the formula, as made by
+#' \code{\link[stats]{model.frame}}.
+#' @param group character, the name of the grouping factor. By default the
+#' first term on the right-hand side of the formula.
+#' @param wantCovariates logical, \code{TRUE} for the ancova, in which terms
+#' other than the grouping factor are covariates, and \code{FALSE} for the
+#' anova, which allows a single term.
+#'
+#' @return \code{checkSaviOneWayFormula} returns \code{invisible(TRUE)}, and
+#' \code{checkSaviOneWayModelFrame} a list with response, groupingFactor (a
+#' factor), group, termLabels and covariateLabels.
+#' @export
+#'
+#' @examples
+#' dat <- data.frame(y=rnorm(30), arm=gl(3, 10), age=rnorm(30))
+#' checkSaviOneWayFormula(y ~ arm + age, wantCovariates=TRUE)
+#' checked <- checkSaviOneWayModelFrame(
+#'   stats::model.frame(y ~ arm + age, data=dat), wantCovariates=TRUE)
+#' checked$covariateLabels
+checkSaviOneWayModelFrame <- function(modelFrame, group=NULL,
+                                      wantCovariates=FALSE) {
+  modelTerms <- attr(modelFrame, "terms")
+  termLabels <- attr(modelTerms, "term.labels")
+
+  if (isTRUE(wantCovariates)) {
+    if (length(termLabels) < 1L)
+      saviStop("'formula' needs a grouping factor on the right-hand side")
+
+    if (is.null(group))
+      group <- termLabels[1L]
+
+    if (!(group %in% termLabels))
+      saviStop("The grouping factor '", group, "' is not a term on the ",
+               "right-hand side of 'formula'")
+
+    termFactors <- attr(modelTerms, "factors")
+
+    if (any(termFactors[group, colnames(termFactors) != group] > 0))
+      saviStop("Interactions between the grouping factor and the covariates ",
+               "are not supported")
+
+    groupingFactor <- modelFrame[[group]]
+  } else {
+    # The anova has one term: the second column of the model frame
+    group <- names(modelFrame)[2L]
+    groupingFactor <- modelFrame[[2L]]
+  }
+
+  response <- stats::model.response(modelFrame, "numeric")
+
+  if (!is.factor(groupingFactor))
+    groupingFactor <- factor(groupingFactor)
+
+  if (nlevels(groupingFactor) < 2L)
+    saviStop("grouping factor must have at least 2 levels")
+
+  result <- list("response"=response, "groupingFactor"=groupingFactor,
+                 "group"=group, "termLabels"=termLabels,
+                 "covariateLabels"=setdiff(termLabels, group))
+  return(result)
+}
+
+#' @rdname checkSaviOneWayModelFrame
+#' @export
+checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
+  if (is.null(formula) || (length(formula) != 3L))
+    saviStop("'formula' missing or incorrect")
+
+  if (!isTRUE(wantCovariates) &&
+      length(attr(stats::terms(formula[-2L]), "term.labels")) != 1L)
+    saviStop("'formula' missing or incorrect: one grouping factor is needed ",
+             "on the right-hand side. For covariates see saviAncovaOneB()")
+
+  return(invisible(TRUE))
+}
+
 #' Safe Anytime-Valid One-Way Ancova
 #'
 #' To test equality of all means in K groups in the presence of nuisance
@@ -74,8 +161,8 @@ saviAncovaOneB <- function(formula, data, subset, na.action,
                            designObj=NULL, sigma=NULL,
                            group=NULL, sequential=NULL, ...) {
 
-  if (missing(formula) || (length(formula) != 3L))
-    stop("'formula' missing or incorrect")
+  checkSaviOneWayFormula(if (missing(formula)) NULL else formula,
+                         "wantCovariates"=TRUE)
 
   # Note: Prepare calling stats::model.frame, as in stats::lm
   #
@@ -90,40 +177,14 @@ saviAncovaOneB <- function(formula, data, subset, na.action,
   matchedCall[[1L]] <- quote(stats::model.frame)
 
   modelFrame <- eval(matchedCall, parent.frame())
-  modelTerms <- attr(modelFrame, "terms")
-
-  termLabels <- attr(modelTerms, "term.labels")
-
-  if (length(termLabels) < 1L)
-    stop("'formula' needs a grouping factor on the right-hand side")
-
-  if (is.null(group))
-    group <- termLabels[1L]
-
-  if (!(group %in% termLabels))
-    stop("The grouping factor '", group, "' is not a term on the ",
-         "right-hand side of 'formula'")
-
-  # Note: An interaction with the grouping factor is a different model
-  #
-  termFactors <- attr(modelTerms, "factors")
-
-  if (any(termFactors[group, colnames(termFactors) != group] > 0))
-    stop("Interactions between the grouping factor and the covariates ",
-         "are not supported")
-
-  response <- stats::model.response(modelFrame, "numeric")
-
-  # Note: Unused levels of the grouping factor are kept, so K is the number
-  # of declared groups, also when some of them are not yet observed
-  #
-  groupingFactor <- modelFrame[[group]]
-
-  if (!is.factor(groupingFactor))
-    groupingFactor <- factor(groupingFactor)
-
-  if (nlevels(groupingFactor) < 2L)
-    stop("grouping factor must have at least 2 levels")
+  # Note: Checking the model frame is separate from the computations, and
+  # shared with saviAnovaOneB()
+  checkedFrame <- checkSaviOneWayModelFrame(modelFrame, "group"=group,
+                                            "wantCovariates"=TRUE)
+  response <- checkedFrame[["response"]]
+  groupingFactor <- checkedFrame[["groupingFactor"]]
+  group <- checkedFrame[["group"]]
+  termLabels <- checkedFrame[["termLabels"]]
 
   # Naming
   #
@@ -190,7 +251,7 @@ saviOneWayHelper <- function(response, groupingFactor, nuisanceMatrix,
             "mean square pairwise standardised mean difference of 1/2.")
   } else {
     if (!inherits(designObj, "saviDesign"))
-      stop("designObj should be of class 'saviDesign', see designSavi",
+      saviStop("designObj should be of class 'saviDesign', see designSavi",
            testName, "()")
 
     if (!(designObj[["testName"]] %in% c("Anova", "Ancova")))
@@ -256,28 +317,32 @@ saviOneWayHelper <- function(response, groupingFactor, nuisanceMatrix,
     n1Vec <- seq_len(n)
     eValueVec <- rep(1, n)
 
+    # Note: Each observation adds one row to the running sums of squares
+    # and cross-products of (1, covariates, group indicators, response),
+    # from which the e-value follows, as in saviIpdMa(). The covariates and
+    # the response are shifted by their first value, which leaves the
+    # e-value as is, and keeps the cross-products small.
+    #
+    labelMatrix <- outer(as.integer(groupingFactor), 2:K, "==") + 0
+
+    rowMatrix <- cbind(
+      1,
+      sweep(nuisanceMatrix[, -1L, drop=FALSE], 2L,
+            nuisanceMatrix[1L, -1L, drop=TRUE]),
+      labelMatrix, response-response[1L])
+
+    crossMat <- matrix(0, nrow=ncol(rowMatrix), ncol=ncol(rowMatrix))
+
     for (i in n1Vec) {
-      # Note: The filtration is trivial for i <= p + 1
+      crossMat <- crossMat+tcrossprod(rowMatrix[i, ])
+
+      # Note: The filtration is trivial for i <= p + 1, and the e-value is
+      # one as long as the covariates (with a constant) are not of full rank
       #
-      if (i < p + 2L)
-        next()
-
-      tempStats <- tryCatch(
-        computeAncovaProjections(
-          "y"=response[1:i], "groupingFactor"=groupingFactor[1:i],
-          "nuisanceMatrix"=nuisanceMatrix[1:i, , drop=FALSE]),
-        error=function(cnd) NULL)
-
-      # Note: Covariates (with a constant) not yet of full rank
-      #
-      if (is.null(tempStats))
-        next()
-
       eValueVec[i] <- suppressWarnings(
-        saviAncovaStat(
-          "rss0"=tempStats[["rss0"]], "nQZ"=tempStats[["nQZ"]],
-          "nQRZ"=tempStats[["nQRZ"]], "n"=i, "p"=p,
-          "parameter"=g, "sigma"=sigma)[["eValue"]]
+        computeIpdMaAncovaEValue(
+          "crossMat"=crossMat, "nCovariates"=p, "parameter"=g,
+          "sigma"=sigma)[["eValue"]]
       )
     }
 
@@ -308,6 +373,7 @@ saviOneWayHelper <- function(response, groupingFactor, nuisanceMatrix,
   result[["n1Vec"]] <- n1Vec
   result[["fpt"]] <- fpt
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -347,10 +413,10 @@ computeAncovaProjections <- function(y, groupingFactor, nuisanceMatrix=NULL) {
   K <- nlevels(groupingFactor)
 
   if (K < 2L)
-    stop("grouping factor must have at least 2 levels")
+    saviStop("grouping factor must have at least 2 levels")
 
   if (length(groupingFactor) != n)
-    stop("There are n=", n, " observations, but ",
+    saviStop("There are n=", n, " observations, but ",
          length(groupingFactor), " group labels.")
 
   if (is.null(nuisanceMatrix))
@@ -359,7 +425,7 @@ computeAncovaProjections <- function(y, groupingFactor, nuisanceMatrix=NULL) {
   nuisanceMatrix <- as.matrix(nuisanceMatrix)
 
   if (nrow(nuisanceMatrix) != n)
-    stop("There are n=", n, " observations, but ",
+    saviStop("There are n=", n, " observations, but ",
          nrow(nuisanceMatrix), " rows of covariates.")
 
   # L_n: rows e_{k_t}, the first group is the reference
@@ -369,7 +435,7 @@ computeAncovaProjections <- function(y, groupingFactor, nuisanceMatrix=NULL) {
   qrObj <- qr(nuisanceMatrix)
 
   if (qrObj[["rank"]] < ncol(nuisanceMatrix))
-    stop("The covariates (with a constant) are collinear. ",
+    saviStop("The covariates (with a constant) are collinear. ",
          "Please remove the redundant covariates.")
 
   p <- ncol(nuisanceMatrix) - 1L
@@ -429,11 +495,11 @@ saviAncovaStat <- function(rss0, nQZ, nQRZ, n, p=0L,
   kMinOne <- length(nQRZ)
 
   if (nrow(nQZ) != kMinOne || ncol(nQZ) != kMinOne)
-    stop("nQRZ has length K-1=", kMinOne, ", but nQZ is a ",
+    saviStop("nQRZ has length K-1=", kMinOne, ", but nQZ is a ",
          nrow(nQZ), " by ", ncol(nQZ), " matrix.")
 
   if (parameter <= 0)
-    stop("Given parameter non-positive.")
+    saviStop("Given parameter non-positive.")
 
   g <- parameter
   names(g) <- "g"
@@ -471,7 +537,7 @@ saviAncovaStat <- function(rss0, nQZ, nQRZ, n, p=0L,
     logEValue <- logDet + (n-p-1)/2*(log(rss0) - log(rss0 - quadForm))
   } else {
     if (sigma <= 0)
-      stop("Given sigma non-positive.")
+      saviStop("Given sigma non-positive.")
 
     logEValue <- logDet + quadForm/(2*sigma^2)
   }

@@ -38,10 +38,10 @@ browseVignettes("safestats")
 
 ## Funding
 The contribution of Alexander Ly to this software package is part of the project 
-``Increasing Scientific Efficiency with Sequential Methods'' with file number VI.Veni.211G.040 of the NWO Talent 
-Programme Veni, which is (partly) finance by the Dutch Research Council (NWO) under the grant 
+"Increasing Scientific Efficiency with Sequential Methods" with file number VI.Veni.211G.040 of the NWO Talent 
+Programme Veni. This project is (partly) financed by the Dutch Research Council (NWO) under grant 
 [https://doi.org/10.61686/SBVXT25071](https://doi.org/10.61686/SBVXT25071). It is also partially supported by the 
 [PROACT EU-Response consortium](https://proact-response.eu/), which received funding from the European Union's Horizon 
 Europe research and innovation programme under grant agreement No 101156304. Views and opinioins expressed are those of 
-the author(s) only and do not necessarily reflect those of the European Union or the Health and Digital Exercutive 
-Agency. Neither the European Union nor the granting authoriy can be held responsible for them. 
+the author(s) only and do not necessarily reflect those of the European Union or the Health and Digital Executive 
+Agency. Neither the European Union nor the granting authority can be held responsible for them. 

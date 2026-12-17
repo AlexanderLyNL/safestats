@@ -526,6 +526,98 @@ print.saviDesign <- function(x, digits = getOption("digits"), prefix = "\t", ...
 }
 
 
+#' Helper function: What the plots of a design need from the design object
+#'
+#' Derives, for the base and the ggplot2 plot of a 'saviDesign' object alike,
+#' the horizontal scale, the stopping time and the outcome of each simulated
+#' experiment. For two-sample designs that were simulated with an analysis
+#' after each observation these are in terms of the total sample size, for
+#' objects of earlier versions in terms of n1.
+#'
+#' @param x an object of class 'saviDesign'.
+#'
+#' @return \code{NULL} if the design has no simulations to plot (only the
+#' design scenarios "1a" and "2" have). Otherwise a list with the (possibly
+#' adjusted) object x, designScenario, alpha, nPlan and nPlanBatch on the
+#' scale of the plot, allocation, isTotalScale, and per simulated experiment
+#' the stoppingTimes and the breakVector: 0 if the null was rejected, -1 if
+#' relevance was rejected, and 1 if the experiment did not stop.
+#' @export
+#'
+#' @examples
+#' designObj <- designSaviT(deltaMin=0.7, power=0.8, nSim=30, seed=1,
+#'                          pb=FALSE)
+#' plotSetup <- computeSaviDesignPlotSetup(designObj)
+#' table(as.numeric(plotSetup$breakVector))
+computeSaviDesignPlotSetup <- function(x) {
+  designScenario <- x[["designScenario"]]
+
+  if (is.null(designScenario) || !(designScenario %in% c("1a", "2")))
+    return(NULL)
+
+  alpha <- x[["alpha"]]
+  nPlan <- x[["nPlan"]][1]
+
+  # Note: Two-sample designs that were simulated with an analysis after each
+  # observation carry an allocation. Their sample paths and stopping times
+  # are in terms of the total sample size n1+n2. Objects without it, such as
+  # those made with earlier versions, are plotted against n1 as before.
+  #
+  allocation <- x[["allocation"]]
+  isTotalScale <- !is.null(allocation)
+
+  if (isTotalScale) {
+    nPlan <- sum(x[["nPlan"]])
+
+    if (!is.null(x[["relevanceTestSim"]]))
+      x[["relevanceTestSim"]][["stoppingTimes"]] <-
+        allocation[["relevanceStoppingTimes"]]
+  }
+
+  if (designScenario=="1a") {
+    nPlanBatch <- x[["nPlanBatch"]][1]
+    breakVector <- x[["breakVector"]]
+    stoppingTimes <- x[["bootObjN1Plan"]][["data"]]
+
+    if (isTotalScale) {
+      nPlanBatch <- length(allocation[["groupOrder"]])
+      stoppingTimes <- allocation[["stoppingTimes"]]
+    }
+  }
+
+  if (designScenario=="2") {
+
+    if (is.null(x[["nPlanBatch"]]))
+      x[["nPlanBatch"]] <- nPlan
+
+    nPlanBatch <- x[["nPlanBatch"]]
+    samplePaths <- x[["samplePaths"]]
+
+    if (isTotalScale)
+      nPlanBatch <- dim(samplePaths)[2]
+    mIter <- dim(samplePaths)[1]
+
+    firstPassageTimes <- breakVector <- integer(mIter)
+
+    for (j in 1:mIter) {
+      firstPassageTimes[j] <- suppressWarnings(
+        min(which(samplePaths[j, ] >= 1/alpha))
+      )
+    }
+
+    stoppingTimes <- firstPassageTimes
+    stoppingTimes[is.infinite(firstPassageTimes)] <- nPlanBatch
+    breakVector[is.infinite(firstPassageTimes)] <- 1
+    breakVector[Matrix::which(x[["breakVector"]]==-1)] <- -1
+  }
+
+  result <- list("x"=x, "designScenario"=designScenario, "alpha"=alpha,
+                 "nPlan"=nPlan, "allocation"=allocation,
+                 "isTotalScale"=isTotalScale, "nPlanBatch"=nPlanBatch,
+                 "breakVector"=breakVector, "stoppingTimes"=stoppingTimes)
+  return(result)
+}
+
 #' Plots the saviDesign object for designs with sample paths
 #'
 #' @param x designObj
@@ -557,6 +649,10 @@ print.saviDesign <- function(x, digits = getOption("digits"), prefix = "\t", ...
 #' @param density the density of shading lines, in lines per inch.
 #' The default value of NULL means that no shading lines are drawn.
 #' Non-positive values of density also inhibit the drawing of shading lines.
+#' @param style either \code{NULL} or a list as returned by
+#' \code{\link{saviPlotStyle}}, the shared style of the savi plots, which
+#' sets the colours below unless they are given. The style can also be set
+#' for all plots with \code{options(safestats.plotStyle=saviPlotStyle(...))}.
 #' @param overColour colour of an e-value sequence that cross the
 #' upper boundary of 1/alpha
 #' @param overColourBorder colour for the border of a rectangle in the histogram
@@ -595,12 +691,13 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                             wantQuantiles=NULL,
                             breaks=NULL, lwd=2, pch=15,
                             colQuant="#AA0000",
-                            overColour="#8FC6E3",
-                            overColourBorder="#1F78B4E6",
-                            underColour="#E7A72199",
-                            underColourBorder="#BD8E17FF",
-                            continueColour="#8CA252E6",
-                            continueColourBorder="#637939E6",
+                            overColour=NULL,
+                            overColourBorder=NULL,
+                            underColour=NULL,
+                            underColourBorder=NULL,
+                            continueColour=NULL,
+                            continueColourBorder=NULL,
+                            style=NULL,
                             histInnerColour=col,
                             col=overColour,
                             border=overColourBorder,
@@ -613,56 +710,54 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                             legendCexFactor=0.85,
                             histFewestAtTop=FALSE,
                             density=NULL, wantTitle=TRUE, ...) {
+  # Note: The colours follow the shared style of the savi plots, see
+  # saviPlotStyle(), unless they are given
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
 
-  designScenario <- x[["designScenario"]]
+  overColour <- style[["overColour"]]
+  overColourBorder <- style[["overColourBorder"]]
+  underColour <- style[["underColour"]]
+  underColourBorder <- style[["underColourBorder"]]
+  continueColour <- style[["continueColour"]]
+  continueColourBorder <- style[["continueColourBorder"]]
 
-  if (is.null(designScenario) || !(designScenario %in% c("1a", "2")))
+
+  # Note: What the plot needs from the design object is derived in one
+  # place, for the base and the ggplot2 version alike
+  plotSetup <- computeSaviDesignPlotSetup(x)
+
+  if (is.null(plotSetup))
     return()
 
-  alpha <- x[["alpha"]]
-  nPlan <- x[["nPlan"]][1]
+  x <- plotSetup[["x"]]
+  designScenario <- plotSetup[["designScenario"]]
+  alpha <- plotSetup[["alpha"]]
+  nPlan <- plotSetup[["nPlan"]]
+  allocation <- plotSetup[["allocation"]]
+  isTotalScale <- plotSetup[["isTotalScale"]]
+  nPlanBatch <- plotSetup[["nPlanBatch"]]
+  breakVector <- plotSetup[["breakVector"]]
+  stoppingTimes <- plotSetup[["stoppingTimes"]]
 
-  if (designScenario=="1a") {
-    nPlanBatch <- x[["nPlanBatch"]][1]
-    breakVector <- x[["breakVector"]]
-    stoppingTimes <- x[["bootObjN1Plan"]][["data"]]
-  }
+  # Note: What is shown is computed apart from how it is drawn, and shared
+  # with the ggplot2 version of this plot
+  plotData <- computeSaviDesignPlotData(
+    x, "numSamplePaths"=numSamplePaths, "breaks"=breaks,
+    "maxNBins"=maxNBins, "ylim"=ylim, "wantQuantiles"=wantQuantiles,
+    "wantNotStoppedHist"=wantNotStoppedHist,
+    "wantNotStoppedSamplePaths"=wantNotStoppedSamplePaths,
+    "histFewestAtTop"=histFewestAtTop, "wantStepLines"=wantStepLines,
+    "plotSetup"=plotSetup)
 
-  if (designScenario=="2") {
-
-    if (is.null(x[["nPlanBatch"]]))
-      x[["nPlanBatch"]] <- nPlan
-
-    nPlanBatch <- x[["nPlanBatch"]]
-    samplePaths <- x[["samplePaths"]]
-    mIter <- dim(samplePaths)[1]
-
-    firstPassageTimes <- breakVector <- integer(mIter)
-
-    for (j in 1:mIter) {
-      firstPassageTimes[j] <- suppressWarnings(
-        min(which(samplePaths[j, ] >= 1/alpha))
-      )
-    }
-
-    stoppingTimes <- firstPassageTimes
-    stoppingTimes[is.infinite(firstPassageTimes)] <- nPlanBatch
-    breakVector[is.infinite(firstPassageTimes)] <- 1
-    breakVector[Matrix::which(x[["breakVector"]]==-1)] <- -1
-  }
 
   if (numSamplePaths==0) {
     oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
 
-    maxStoppingTimes <- max(stoppingTimes)
-    minStoppingTimes <- min(stoppingTimes)
-
-    if (is.null(breaks)) {
-      breaks <- if (maxStoppingTimes-minStoppingTimes+1 > maxNBins)
-        maxNBins
-      else
-        (minStoppingTimes-1):nPlanBatch
-    }
+    breaks <- plotData[["breaksArgument"]]
 
     stopHist <- graphics::hist(
       stoppingTimes, freq=FALSE,
@@ -684,30 +779,13 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     graphics::mtext(ylab, side = 2, line = 4, las = 0, cex = cex, adj=0.5)
     graphics::mtext(xlab, side = 1, line = 2.5, las = 1, cex = cex)
 
-    if (maxStoppingTimes-minStoppingTimes > maxNBins) {
-      firstPassageTimes <- stoppingTimes[!breakVector]
-      fptHist <- graphics::hist(
-        firstPassageTimes, breaks=stopHist[["breaks"]],
-        plot=FALSE)
+    # The part of the last bin of experiments that did not stop
+    lastIndex <- plotData[["lastIndex"]]
 
-      lastIndex <- length(stopHist[["counts"]])
-
-      graphics::rect(xleft=stopHist[["breaks"]][lastIndex], ybottom=fptHist[["density"]][lastIndex],
-           xright=stopHist[["breaks"]][lastIndex+1],
-           ytop=stopHist[["density"]][lastIndex],
-           col=col, border=border)
-    } else {
-      lastIndex <- length(stopHist[["counts"]])
-      rejectedAtNBatch <- stopHist[["counts"]][lastIndex]-sum(breakVector)
-
-      totalCount <- sum(stopHist[["counts"]])
-
-      graphics::rect(xleft=stopHist[["breaks"]][lastIndex], ybottom=rejectedAtNBatch/totalCount,
-           xright=stopHist[["breaks"]][lastIndex+1],
-           ytop=stopHist[["density"]][lastIndex],
-           col=col,
-           border=border)
-    }
+    graphics::rect(xleft=stopHist[["breaks"]][lastIndex], ybottom=plotData[["lastBottom"]],
+         xright=stopHist[["breaks"]][lastIndex+1],
+         ytop=plotData[["lastTop"]],
+         col=col, border=border)
 
     graphics::lines(c(nPlan, nPlan), c(0, max(stopHist[["counts"]])), lwd=lwd, lty=2)
   }
@@ -718,77 +796,16 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
   relevanceTest <- x[["relevanceTest"]]
 
   if (numSamplePaths > 0) {
-    fptAll <- stoppingTimes
+    relevanceTest <- plotData[["relevanceTest"]]
+    alphaRelevance <- plotData[["alphaRelevance"]]
 
-    # Stop indexes ----
-    #
-    indexStopAlt <- Matrix::which(breakVector==0)
-    indexStopFut <- Matrix::which(breakVector==-1)
-    indexStopNot <- Matrix::which(breakVector==1)
+    nAlt <- plotData[["counts"]][["alt"]]
+    nFut <- plotData[["counts"]][["fut"]]
+    nNotStopped <- plotData[["counts"]][["not"]]
+    nAll <- plotData[["counts"]][["all"]]
 
-    nAlt <- length(indexStopAlt)
-    nFut <- length(indexStopFut)
-    nNotStopped <- length(indexStopNot)
-
-    nAll <- length(stoppingTimes)
-
-    fptAlt <- stoppingTimes[indexStopAlt]
-    fptNot <- stoppingTimes[indexStopNot]
-
-    if (relevanceTest) {
-      fptFut <- as.integer(relevanceTestSim[["stoppingTimes"]][indexStopFut])
-      alphaRelevance <- relevanceTestSim[["alpha"]]
-
-      fptAll[indexStopFut] <- fptFut
-    }
-
-    fptAllFinite <- fptAll
-
-    # fptStopped <- fptAll
-    # fptStopped[indexStopNot] <- Inf
-    #
-    # if (isFALSE(wantNotStoppedHist))
-    #   fptAll <- fptStopped
-
-    # Compute hist  ----
-    #
-    breaksMin <- min(fptAll)
-
-    nMax <- min(nPlanBatch, max(fptAllFinite))
-
-    if (is.null(breaks)) {
-      breaks <- if (nMax-breaksMin+1 > maxNBins) {
-        seq(breaksMin-1, nMax, length=maxNBins)
-      } else {
-        (breaksMin-1):nMax
-      }
-    }
-
-    histAlt <- if (nAlt > 0) graphics::hist(fptAlt, plot=FALSE, breaks=breaks) else
-      list(counts=rep(0, length=length(breaks)-1))
-
-    histFut <- if (isTRUE(relevanceTest) && nFut > 0) graphics::hist(fptFut, plot=FALSE, breaks=breaks) else
-      list(counts=rep(0, length=length(breaks)-1))
-
-    histNot <- if (isTRUE(wantNotStoppedHist) && nNotStopped > 0) graphics::hist(fptNot, plot=FALSE, breaks=breaks) else
-      list(counts=rep(0, length=length(breaks)-1))
-
-    nHistTotal <- sum(histAlt[["counts"]], histFut[["counts"]], histNot[["counts"]])
-
-    breaks <- histAlt[["breaks"]]
-
-    yMaxHist <- max(histAlt[["counts"]], histFut[["counts"]])/nHistTotal
-
-    yMin <- -1*log(3/(2*alpha))
-
-    if (isTRUE(relevanceTest))
-      yMin <- min(c(yMin, -1*log(3/(2*alphaRelevance))))
-
-    if (is.null(ylim))
-      ylim <- c(yMin, 2.75*log(1/alpha))
-
-    someConstant <- 0.8*(ylim[2]+log(alpha))/yMaxHist
-    textHeightQuant <- (ylim[2]+log(alpha))+log(1/alpha)
+    ylim <- plotData[["ylim"]]
+    textHeightQuant <- plotData[["textHeightQuant"]]
 
     if (is.null(xlim))
       xlim <- c(0, nPlanBatch)
@@ -828,172 +845,73 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     graphics::mtext(ylab, side = 2, line = 2.5, las = 0, cex = cex, adj=0.25, padj=yLabPAdj)
 
     if (is.null(xlab))
-      xlab <- if (identical(x[["testName"]], "Logrank")) "Number of events" else "Sample size"
+      xlab <- getSaviLabels(x)[["sampleSizeLong"]]
 
     graphics::mtext(xlab, side = 1, line = 2.5, las = 1, cex = cex)
 
     # Draw hist -----
     #
-    histOrder <- if (nAlt >= nFut) c(2, 1, 3) else 1:3
+    outcomes <- c("alt", "fut", "not")
+    lineColours <- stats::setNames(c(col, underColour, continueColour),
+                                   outcomes)
+    borderColours <- stats::setNames(
+      c(border, underColourBorder, continueColourBorder), outcomes)
 
-    if (histFewestAtTop)
-      histOrder <- if (nAlt >= nFut) 1:3 else c(2, 1, 3)
+    # The histogram of the stopping times, stacked by outcome
+    histRects <- plotData[["histRects"]]
 
-    # histOrder <- order(c(nAlt, nFut, nNotStopped), decreasing=decreasingHist)
-    lineColours <- c(col, underColour, continueColour)
-    borderColours <- c(border, underColourBorder, continueColourBorder)
+    for (i in seq_len(NROW(histRects))) {
+      someOutcome <- histRects[["outcome"]][i]
 
-    countMat <- matrix(c(histAlt[["counts"]],
-                         histFut[["counts"]],
-                         histNot[["counts"]]), nrow=3, byrow=TRUE)
-
-    countMat <- countMat[histOrder, ]
-
-    cumsumCountMat <- apply(countMat, 2, cumsum)
-
-    for (i in 1:3) {
-      someRow <- countMat[i, ]
-      tempIndex <- which(countMat[i, ]!=0)
-
-      if (i==1) {
-        tempHeightLower <- rep(0, length(breaks)-1)
-      } else {
-        tempHeightLower <- cumsumCountMat[i-1, ]/nHistTotal
-      }
-
-      tempHeightUpper <- cumsumCountMat[i, ]/nHistTotal
-
-      tempColour <- lineColours[histOrder[i]]
-      tempColourBorder <- borderColours[histOrder[i]]
-
-      for (j in seq_along(tempIndex)) {
-        leftCornerIndex <- tempIndex[j]
-
-        leftCorner <- breaks[leftCornerIndex]+0.5
-        rightCorner <- breaks[leftCornerIndex+1]+0.5
-
-        graphics::rect(leftCorner, someConstant*tempHeightLower[leftCornerIndex] + log(1/alpha),
-             rightCorner, someConstant*tempHeightUpper[leftCornerIndex] + log(1/alpha),
-             col = tempColour, border = tempColourBorder, lwd=2,
-             angle = 45, density = density, lty = NULL)
-      }
+      graphics::rect(histRects[["xmin"]][i], histRects[["ymin"]][i],
+           histRects[["xmax"]][i], histRects[["ymax"]][i],
+           col = unname(lineColours[someOutcome]),
+           border = unname(borderColours[someOutcome]), lwd=2,
+           angle = 45, density = density, lty = NULL)
     }
 
-    # Draw sample paths -----
-    samplePaths <- x[["samplePaths"]]
+    # The sample paths, with a mark where a threshold was crossed
+    pathData <- plotData[["pathData"]]
+    endPointData <- plotData[["endPointData"]]
 
-    # Alexander: Just to avoid a matrix turning into a vector
-    #
-    if (nAlt==1)
-      indexStopAlt <- c(indexStopAlt, indexStopAlt)
+    for (pathId in unique(pathData[["path"]])) {
+      somePath <- pathData[pathData[["path"]]==pathId, ]
+      someOutcome <- somePath[["outcome"]][1]
 
-    if (nFut==1)
-      indexStopFut <- c(indexStopFut, indexStopFut)
+      graphics::lines(somePath[["n"]], somePath[["logEvidence"]],
+                      col=grDevices::adjustcolor(
+                        unname(lineColours[someOutcome]),
+                        alpha.f=plotData[["alphaFactor"]][[someOutcome]]),
+                      lwd=lwd, lty=1)
 
-    if (nNotStopped==1)
-      indexStopNot <- c(indexStopNot, indexStopNot)
+      someEnd <- endPointData[endPointData[["path"]]==pathId, ]
 
-    stoppedPaths <- samplePaths
-
-    if (relevanceTest)
-      stoppedPaths[indexStopFut, ] <- x[["relevanceTestSim"]][["samplePaths"]][indexStopFut, ]
-
-    nLinesNot <- if (isFALSE(wantNotStoppedSamplePaths)) 0 else
-      min(ceil(nNotStopped/nAll*numSamplePaths), nNotStopped)
-
-    if (nAlt >= nFut) {
-      nLinesFut <- min(ceil(nFut/nAll*numSamplePaths), nFut)
-      nLinesAlt <- min(numSamplePaths-nLinesFut-nLinesNot, nAlt)
-    } else {
-      nLinesAlt <- min(ceil(nAlt/nAll*numSamplePaths), nAlt)
-      nLinesFut <- min(numSamplePaths-nLinesAlt-nLinesNot, nFut)
+      if (NROW(someEnd)==1)
+        graphics::points(someEnd[["n"]], someEnd[["logEvidence"]],
+               col=unname(borderColours[someOutcome]), pch=pch, lwd=lwd)
     }
 
-    linesOrder <- order(c(nAlt, nFut, nNotStopped), decreasing=TRUE)
-
-    nLinesToPlot <- c(nLinesAlt, nLinesFut, nLinesNot)[linesOrder]
-
-    lastPoints <- if (!is.null(alphaRelevance)) c(1/alpha, alphaRelevance) else
-      c(1/alpha, NULL)
-
-    lastPoints <- c(lastPoints, NULL)[linesOrder]
-
-    lineIndexes <- list(indexStopAlt, indexStopFut, indexStopNot)[linesOrder]
-
-    for (i in 1:3) {
-      someLineColour <- lineColours[linesOrder[i]]
-      someBorderColour <- borderColours[linesOrder[i]]
-      someNLinesToPlot <- nLinesToPlot[i]
-      someLastPoint <- lastPoints[i]
-      someIndexSet <- lineIndexes[[i]]
-
-      someLineColour <- grDevices::adjustcolor(
-        someLineColour,
-        alpha.f=max(1-someNLinesToPlot/sum(nLinesToPlot), 0.25))
-
-      if (someNLinesToPlot==0)
-        next()
-
-      for (j in 1:someNLinesToPlot) {
-        stoppedTime <- fptAllFinite[someIndexSet[j]]
-
-        evidenceLine <- stoppedPaths[someIndexSet[j], 1:stoppedTime]
-
-        if (!is.null(someLastPoint) && !is.na(someLastPoint))
-          evidenceLine[stoppedTime] <- someLastPoint
-
-        if (isTRUE(wantStepLines)) {
-          xLine <- c(0, rep(1:stoppedTime, each=2))
-          yLine <- c(0, 0, rep(log(evidenceLine), each=2))
-          yLine <- yLine[-length(yLine)]
-        } else {
-          xLine <- 0:stoppedTime
-          yLine <- c(0, log(evidenceLine))
-        }
-
-        graphics::lines(xLine, yLine, col=someLineColour, lwd=lwd, lty=1)
-
-        if (!is.null(someLastPoint) && !is.na(someLastPoint))
-          graphics::points(stoppedTime, log(evidenceLine[stoppedTime]),
-                 col=someBorderColour, pch=pch, lwd=lwd)
-      }
-    }
-
-    if (is.null(wantQuantiles) && !is.null(x[["power"]]))
-      wantQuantiles <- x[["power"]]
+    wantQuantiles <- plotData[["wantQuantiles"]]
 
     if (!is.null(wantQuantiles) && !isFALSE(wantQuantiles)) {
       graphics::mtext("Quantiles [%]", side=2, col=colQuant, cex=cex, adj=0.5, at=textHeightQuant)
 
-      badQuantileIndeces <- which(wantQuantiles > nAlt/nAll)
-
-      if (length(badQuantileIndeces) >= 1) {
-        warning(paste0("The requested quantile(s) ", wantQuantiles[badQuantileIndeces], " cannot be displayed. Max power in this simulation run: ", nAlt/nAll))
-        wantQuantiles <- wantQuantiles[-badQuantileIndeces]
-      }
-
-
-      quants <- round(stats::quantile(stoppingTimes, wantQuantiles), 2)
-
-      quantileNames <- round(wantQuantiles*100, 2)
+      quants <- plotData[["quants"]]
+      quantileNames <- plotData[["quantileNames"]]
+      quantFut <- plotData[["quantFut"]]
 
       for (i in seq_along(quants)) {
-
         if (relevanceTest) {
-          quantFut <- round(sum(fptFut <= quants[i])/nAll*100, 2)
-
           graphics::text(quantileNames[i], x=quants[i], y=textHeightQuant,
                col=overColourBorder, cex=legendCexFactor*cex, pos=2)
           graphics::text("+", x=quants[i],
                y=textHeightQuant, col=colQuant, cex=cex)
-          graphics::text(quantFut, x=quants[i], y=textHeightQuant, col=underColourBorder, cex=legendCexFactor*cex, pos=4)
+          graphics::text(quantFut[i], x=quants[i], y=textHeightQuant, col=underColourBorder, cex=legendCexFactor*cex, pos=4)
         } else {
           graphics::text(quantileNames[i], x=quants[i],
                y=textHeightQuant, col=overColourBorder, cex=cex)
         }
 
-        # TODO(Alexander): perhaps change the lower position as minimum of -log(1/alpha) and log(beta)
-        #
         graphics::segments(x0=quants[i], y0=-0.9*log(1/alpha), y1=0.95*textHeightQuant, col=colQuant)
         graphics::text(quants[i], x=quants[i], y=-log(1/alpha), col=colQuant, cex=cex)
       }
@@ -1092,6 +1010,27 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 #' e-values for relevanceTest. Default \code{wantRelevance==NULL}, if
 #' \code{designObj[["relevanceTest"]]==TRUE} then relevance e-values tests are shown
 #' automatically.
+#' @param wantAllocation logical, whether to show for a two-sample test which
+#' group each observation came from, see \code{\link{drawAllocationRug}}.
+#' Default \code{NULL}: shown if the object holds the order of arrival
+#' (\code{groupOrder}), thus, for two-sample tests that were analysed after
+#' each observation. Set to \code{FALSE} to turn it off. Objects made with
+#' earlier versions do not hold the order of arrival, and are plotted against
+#' n1 as before.
+#' @param type either "joint" (default), the e-values and, if there is a
+#' relevance test, the e-relevance values in one plot; "split", the two in
+#' separate panels above each other; or "eValue" or "eRelevance" for one of
+#' these panels. The panels are drawn in the style of
+#' \code{\link{plot.saviIpdMa}}, see \code{\link{plotSaviTestPanels}}.
+#' Ignored for the plot of the confidence sequence, and by the ggplot2
+#' version.
+#' @param log for the panels of \code{type} "split", "eValue" and
+#' "eRelevance": as in base plot, "y" (default) for a log vertical axis, "x",
+#' "xy" or "". The joint plot uses \code{logScale}.
+#' @param style either \code{NULL} or a list as returned by
+#' \code{\link{saviPlotStyle}}, the shared style of the savi plots. The
+#' colour arguments, if given, overrule the style. The style can also be set
+#' for all plots with \code{options(safestats.plotStyle=saviPlotStyle(...))}.
 #' @param xaxt default NULL. If "n" then suppresses plotting of the x-axis.
 #' @param yaxt default NULL. If "n" then suppresses plotting of the y-axis.
 #'
@@ -1103,97 +1042,90 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                           fillPlot=NULL, switchNFill=1e4,
                           logScale=NULL, switchNLog=30,
                           h0Colour="darkgrey",
-                          overColour="#8FC6E3",
-                          overColourBorder="#1F78B4E6",
-                          underColour="#E7A72199",
-                          underColourBorder="#BD8E17FF",
-                          continueColour="#8CA252E6",
-                          continueColourBorder="#637939E6",
+                          overColour=NULL,
+                          overColourBorder=NULL,
+                          underColour=NULL,
+                          underColourBorder=NULL,
+                          continueColour=NULL,
+                          continueColourBorder=NULL,
+                          style=NULL,
                           col=overColour,
                           border=overColourBorder,
                           wantConfSeqPlot=FALSE, add=FALSE,
                           density=NULL, angle=45,
                           xaxt=NULL, yaxt=NULL,
                           fillOddEven=FALSE, runningIntersection=NULL,
-                          wantRelevance=NULL,
-                          ...) {
-  eValueVec <- x[["eValueVec"]]
-  eRelevanceVec <- x[["eRelevanceVec"]]
+                          wantRelevance=NULL, wantAllocation=NULL,
+                          type=c("joint", "split", "eValue", "eRelevance"),
+                          log=NULL, ...) {
+  # Note: The colours follow the shared style of the savi plots, see
+  # saviPlotStyle(), unless they are given
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
 
-  n1Vec <- x[["n1Vec"]]
+  overColour <- style[["overColour"]]
+  overColourBorder <- style[["overColourBorder"]]
+  underColour <- style[["underColour"]]
+  underColourBorder <- style[["underColourBorder"]]
+  continueColour <- style[["continueColour"]]
+  continueColourBorder <- style[["continueColourBorder"]]
 
+  type <- match.arg(type)
+
+  # Note: What is shown is computed apart from how it is drawn, and shared
+  # with ggplotSaviTest()
+  plotData <- computeSaviTestPlotData(
+    x, "plotType"=if (isTRUE(wantConfSeqPlot)) "confSeq" else
+      if (type != "joint") "setup" else "eValue",
+    "wantRelevance"=wantRelevance,
+    "runningIntersection"=runningIntersection,
+    "wantAllocation"=wantAllocation)
+
+  if (is.null(plotData))
+    return(invisible(NULL))
+
+  n1Vec <- plotData[["xVec"]]
+  eValueVec <- plotData[["eValueVec"]]
+  eRelevanceVec <- plotData[["eRelevanceVec"]]
+  groupOrder <- plotData[["groupOrder"]]
+  isTotalScale <- plotData[["isTotalScale"]]
+  wantAllocation <- plotData[["wantAllocation"]]
+  runningIntersection <- plotData[["runningIntersection"]]
+  relevanceTest <- plotData[["relevanceTest"]]
+  alphaRelevance <- plotData[["alphaRelevance"]]
   designObj <- x[["designObj"]]
 
-  if (is.null(runningIntersection)) {
-    runningIntersection <- designObj[["runningIntersection"]]
 
-    if (is.null(runningIntersection))
-      runningIntersection <- FALSE
-  }
 
-  relevanceTest <- FALSE
-
-  if ((is.null(wantRelevance) || isTRUE(wantRelevance)) && isTRUE(designObj[["relevanceTest"]]) && !is.null(eRelevanceVec)) {
-    relevanceTest <- TRUE
-    alphaRelevance <- designObj[["relevanceTestSim"]][["alpha"]]
-  }
-
-  if (is.null(n1Vec) || is.null(eValueVec)) {
-    warning("Can't plot. No sequential analysis.")
-    return()
-  }
 
   if (is.null(xlab)) {
-    xlab <- switch(x[["testName"]],
-                   "Z-Test"="n1",
-                   "T-Test"="n1",
-                   "Anova"="n",
-                   "Ancova"="n",
-                   "logrank"="Number of events",
-                   "Logrank"="Number of events",
-                   "Two Proportions"="Number of blocks")
+    xlab <- getSaviLabels(x)[["sampleSize"]]
+  }
+
+
+
+  if (type != "joint" && !isTRUE(wantConfSeqPlot)) {
+    plotSaviTestPanels(
+      x, "type"=type, "xVec"=n1Vec, "main"=main, "xlab"=xlab, "ylab"=ylab,
+      "xlim"=xlim, "ylim"=ylim, "log"=if (is.null(log)) "y" else log,
+      "lwd"=lwd, "cex"=cex, "style"=style,
+      "wantRelevance"=relevanceTest,
+      "wantAllocation"=wantAllocation && !isTRUE(add), ...)
+
+    return(invisible(NULL))
   }
 
   if (isTRUE(wantConfSeqPlot)) {
-    confSeqMatrix <- x[["confSeqMatrix"]]
-
-    if (is.null(confSeqMatrix)) {
-      warning("Can't plot. No confidence sequence available for this test.")
-      return(invisible(NULL))
-    }
-    h0 <- designObj[["h0"]]
-
-    upperLine <- confSeqMatrix[, 2]
-    lowerLine <- confSeqMatrix[, 1]
-
-    # Note: The confidence sequence of the logrank test is for the hazard
-    # ratio, which is positive and shown on the log scale
-    isLogrank <- identical(x[["testName"]], "Logrank")
-
-    if (isLogrank) {
-      positiveLower <- lowerLine[is.finite(lowerLine) & lowerLine > 0]
-
-      if (length(positiveLower) > 0)
-        lowerLine[!is.na(lowerLine) & lowerLine <= 0] <- min(positiveLower)/2
-    }
-
-    upperLineFinite <- upperLine[is.finite(upperLine)]
-    lowerLineFinite <- lowerLine[is.finite(lowerLine)]
-
-    maxBound <- max(upperLineFinite, na.rm=TRUE)
-    minBound <- min(lowerLineFinite, na.rm=TRUE)
-
-    if (maxBound > 0)
-      upperLine[is.infinite(upperLine)] <- 2*maxBound
-    else if (maxBound <= 0)
-      upperLine[is.infinite(upperLine)] <- 1/2*maxBound
-
-    if (minBound > 0)
-      lowerLine[is.infinite(lowerLine)] <- 1/2*minBound
-    else if (minBound <= 0)
-      lowerLine[is.infinite(lowerLine)] <- 2*minBound
-
-    maxX <- max(n1Vec, na.rm=TRUE)
+    h0 <- plotData[["h0"]]
+    upperLine <- plotData[["upperLine"]]
+    lowerLine <- plotData[["lowerLine"]]
+    isLogrank <- plotData[["isLogrank"]]
+    maxBound <- plotData[["maxBound"]]
+    minBound <- plotData[["minBound"]]
+    maxX <- plotData[["maxX"]]
 
     if (is.null(fillPlot))
       fillPlot <- if (maxX <= switchNFill) TRUE else FALSE
@@ -1231,12 +1163,7 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
       if (is.null(yaxt) || yaxt!="n") graphics::axis(2)
 
       if (is.null(ylab))
-        ylab <- switch(x[["testName"]],
-                       "Z-Test"="mu",
-                       "T-Test"="mu",
-                       "logrank"="log(hazard ratio)",
-                       "Logrank"="hazard ratio",
-                       "Two Proportions"=if (x[["designObj"]][["eType"]] == "eBeta") "propDiff" else "logOdds")
+        ylab <- getSaviLabels(x)[["estimate"]]
 
       graphics::mtext(ylab, side = 2, line = 4,
                       las = 0, cex = cex, adj=0.5)
@@ -1247,11 +1174,7 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     if (is.null(fillPlot))
       fillPlot <- if (maxX <= switchNFill) TRUE else FALSE
 
-    if (runningIntersection) {
-      upperLine <- makeRunningIntersection(upperLine)
-      lowerLine <- makeRunningIntersection(lowerLine,
-                                           upper=FALSE)
-    }
+
 
     if (fillPlot) {
       graphics::polygon(c(n1Vec, rev(n1Vec)),
@@ -1272,66 +1195,18 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     alpha <- designObj[["alpha"]]
     oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes();
 
-    nInfinite <- sum(is.infinite(eValueVec))
-
-    if (relevanceTest) {
-      nInfinite <- nInfinite+sum(is.infinite(eRelevanceVec))
-    }
-
-    if (nInfinite >= 1) {
-      warning("Overflow: E-values infinite, removed for plotting")
-
-      finiteIndex <- which(is.finite(eValueVec))
-
-      if (relevanceTest) {
-        finiteIndex <- intersect(finiteIndex, which(is.finite(eRelevanceVec)))
-        eRelevanceVec <- eRelevanceVec[finiteIndex]
-      }
-
-      eValueVec <- eValueVec[finiteIndex]
-      n1Vec <- n1Vec[finiteIndex]
-    }
-
-    maxEValue <- max(eValueVec, na.rm=TRUE)
-    minEValue <- min(eValueVec, na.rm=TRUE)
-
-    if (relevanceTest) {
-      maxEValue <- max(eRelevanceVec, maxEValue, na.rm=TRUE)
-      minEValue <- min(eRelevanceVec, minEValue, na.rm=TRUE)
-    }
-
-    if (minEValue <= .Machine[["double.xmin"]])
-      minEValue <- 1e-300
-
-    if (maxEValue >= .Machine[["double.xmax"]])
-      maxEValue <- 1e300
+    maxEValue <- plotData[["maxEValue"]]
+    minEValue <- plotData[["minEValue"]]
 
     if (!isTRUE(add)) {
-      rangeEValue <- maxEValue-minEValue
-
-      if (is.null(logScale)) {
-        logScale <- FALSE
-
-        logScale <- if (rangeEValue/(1/alpha-1) > 5) TRUE else FALSE
-
-        if (abs(log(minEValue)) > abs(log(maxEValue)))
-          logScale <- TRUE
-      }
+      if (is.null(logScale))
+        logScale <- plotData[["logScaleDefault"]]
 
       logPlot <- if (isTRUE(logScale)) "y" else ""
 
-      maxY <- ceil(max(maxEValue, 1/alpha))
-
-      minY <- minEValue
-
-      if (relevanceTest)
-        minY <- min(minY, alphaRelevance)
-
-      if (isFALSE(logScale))
-        minY <- 0
-
-      lastIndex <- length(n1Vec)
-      maxX <- n1Vec[lastIndex]
+      maxY <- plotData[["maxY"]]
+      minY <- if (isFALSE(logScale)) 0 else plotData[["minY"]]
+      maxX <- plotData[["maxX"]]
 
       if (is.null(xlim))
         xlim <- c(min(n1Vec), maxX)
@@ -1371,12 +1246,8 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     # thinner if the other one does reach its threshold. If neither does, or
     # both do, both are drawn in full.
     #
-    crossedE <- any(eValueVec >= 1/alpha, na.rm=TRUE)
-    crossedRelevance <- relevanceTest &&
-      any(eRelevanceVec <= alphaRelevance, na.rm=TRUE)
-
-    subdueE <- crossedRelevance && !crossedE
-    subdueRelevance <- relevanceTest && crossedE && !crossedRelevance
+    subdueE <- plotData[["subdueE"]]
+    subdueRelevance <- plotData[["subdueRelevance"]]
 
     graphics::lines(n1Vec, eValueVec, col=overColour,
                     lwd=if (subdueE) lwd/2 else lwd,
@@ -1387,6 +1258,161 @@ plot.saviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                       lwd=if (subdueRelevance) lwd/2 else lwd,
                       lty=if (subdueRelevance) 2 else 1)
   }
+
+  if (wantAllocation && !isTRUE(add))
+    drawAllocationRug(x[["nVec"]], groupOrder, cex=cex)
+}
+
+#' Helper function: Plots a savi test with the panels of the meta-analyses
+#'
+#' Draws the e-values and the e-relevance values of a 'saviTest' object in
+#' separate panels, in the style of \code{\link{plot.saviIpdMa}}: step
+#' functions on a log axis, the region in which the threshold is reached
+#' shaded, a square at the first crossing, and coloured by outcome. Called by
+#' \code{\link{plot.saviTest}} with \code{type} "split", "eValue" or
+#' "eRelevance".
+#'
+#' @inheritParams plot.saviTest
+#' @inheritParams plotSaviMetaPanels
+#' @param xVec numeric vector, the sample sizes on the horizontal axis.
+#' @param wantRelevance logical, whether the object has e-relevance values
+#' that should be shown.
+#' @param wantAllocation logical, whether to show the order of arrival.
+#'
+#' @return Returns nothing, called for its side effect.
+#' @export
+#'
+#' @examples
+#' designObj <- designSaviT(deltaMin=0.5, relevanceTest=TRUE,
+#'                          alphaRelevance=0.05, testType="oneSample")
+#' set.seed(1)
+#' result <- saviTTest(rnorm(60, 0.4), designObj=designObj)
+#' plot(result, type="split")
+plotSaviTestPanels <- function(x, type=c("split", "eValue", "eRelevance"),
+                               xVec, main=NULL, xlab=NULL, ylab=NULL,
+                               xlim=NULL, ylim=NULL, log="y", lwd=3, cex=1.3,
+                               style=NULL, wantRelevance=FALSE,
+                               wantAllocation=FALSE, ...) {
+  type <- match.arg(type)
+  designObj <- x[["designObj"]]
+
+  if (type=="eRelevance" && !wantRelevance) {
+    warning("Can't plot. No e-relevance values available.")
+    return(invisible(NULL))
+  }
+
+  toPlotValue <- function(values) logEToPlotValue(log(values))
+  panels <- list()
+
+  if (type %in% c("split", "eValue")) {
+    panels[["eValue"]] <- list(
+      "metaX"=xVec, "metaY"=toPlotValue(x[["eValueVec"]]), "units"=list(),
+      "metaThreshold"=1/designObj[["alpha"]], "unitThreshold"=NULL,
+      "upper"=TRUE, "metaValue"=unname(x[["eValue"]]),
+      "ylab"=if (is.null(ylab)) "e-value" else ylab, "metaName"="e-value",
+      "thresholdName"="1/alpha", "conclusionLabel"="reject the null")
+  }
+
+  if (type %in% c("split", "eRelevance") && wantRelevance) {
+    panels[["eRelevance"]] <- list(
+      "metaX"=xVec, "metaY"=toPlotValue(x[["eRelevanceVec"]]),
+      "units"=list(),
+      "metaThreshold"=designObj[["relevanceTestSim"]][["alpha"]],
+      "unitThreshold"=NULL, "upper"=FALSE,
+      "metaValue"=unname(x[["eRelevance"]]),
+      "ylab"=if (is.null(ylab) || type=="split") "e-relevance" else ylab,
+      "metaName"="e-relevance", "thresholdName"="alphaRelevance",
+      "conclusionLabel"="not relevant")
+  }
+
+  afterPanels <- NULL
+
+  if (isTRUE(wantAllocation))
+    afterPanels <- function()
+      drawAllocationRug(x[["nVec"]], x[["groupOrder"]], cex=cex,
+                        keyLine=3)
+
+  # Note: The path of the engine is twice as wide as lwd
+  plotSaviMetaPanels(
+    panels, "xEnd"=max(xVec, na.rm=TRUE), "log"=log, "main"=main,
+    "xlab"=xlab, "xlim"=xlim, "ylim"=ylim, "lwd"=lwd/2, "cex"=cex,
+    "style"=style, "unitDisplay"="none", "afterPanels"=afterPanels, ...)
+
+  return(invisible(NULL))
+}
+
+#' Helper function: Shows the order of arrival of two groups in a plot
+#'
+#' Adds to an existing plot of a two-sample savi test which group each
+#' observation came from. Up to maxTicks observations this is a rug along
+#' the horizontal axis: a tick pointing into the plot for an observation of
+#' the first group (x), and a tick pointing out of the plot for an
+#' observation of the second group (y). For more observations the rug would
+#' turn into a bar, and instead a strip of ticks is shown that is darker the
+#' larger the share of the first group among the observations at that point
+#' of the axis.
+#'
+#' The e-value is a function of the data of both groups, and cannot be split
+#' into a part due to each group. The rug therefore only shows when the
+#' observations of each group came in, which explains flat stretches and
+#' jumps of the path.
+#'
+#' @param nVec integer vector, the total sample sizes at which the test was
+#' run.
+#' @param groupOrder integer vector with entries 1 and 2, the group of each
+#' observation in the order of arrival.
+#' @param maxTicks integer, the largest number of observations for which
+#' the rug is drawn.
+#' @param groupColours two colours, for the first and the second group.
+#' @param tickSize positive numeric, the length of a tick as a fraction of
+#' the height of the plot.
+#' @param cex numeric, the character expansion of the plot.
+#' @param wantKey logical, if \code{TRUE} (default) a one-line key is put in
+#' the lower right margin.
+#' @param keyLine numeric, the margin line of the key.
+#'
+#' @return Returns nothing, called for its side effect.
+#' @export
+#'
+#' @examples
+#' plot(1:8, cumsum(c(0, 0, 1, 0, 2, 1, 0, 1)), type="s", bty="n")
+#' drawAllocationRug(1:8, c(2, 2, 1, 2, 1, 1, 2, 1))
+drawAllocationRug <- function(nVec, groupOrder, maxTicks=200,
+                              groupColours=c("grey25", "grey60"),
+                              tickSize=0.025, cex=1, wantKey=TRUE,
+                              keyLine=3.6) {
+  if (is.null(nVec) || is.null(groupOrder) || length(nVec) != length(groupOrder))
+    return(invisible(NULL))
+
+  if (length(nVec) <= maxTicks) {
+    suppressWarnings({
+      graphics::rug(nVec[groupOrder==1], side=1, ticksize=tickSize,
+                    col=groupColours[1], lwd=1.5, quiet=TRUE)
+      graphics::rug(nVec[groupOrder==2], side=1, ticksize=-tickSize,
+                    col=groupColours[2], lwd=1.5, quiet=TRUE)
+    })
+
+    keyText <- "Arrivals: tick up = x, tick down = y"
+  } else {
+    nBins <- 100
+    binIndex <- cut(nVec, breaks=nBins, labels=FALSE)
+    binShare <- tapply(groupOrder==1, binIndex, mean)
+    binMid <- tapply(nVec, binIndex, mean)
+
+    suppressWarnings(
+      graphics::rug(binMid, side=1, ticksize=tickSize,
+                    col=grDevices::grey(0.9-0.75*binShare), lwd=3,
+                    quiet=TRUE)
+    )
+
+    keyText <- "Arrivals: darker = larger share of x"
+  }
+
+  if (wantKey)
+    graphics::mtext(keyText, side=1, line=keyLine, adj=1, cex=0.6*cex,
+                    col="grey40")
+
+  return(invisible(NULL))
 }
 
 # ggplot2 versions -----
@@ -1412,29 +1438,61 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                            fillPlot=NULL, switchNFill=1e4,
                            logScale=NULL, switchNLog=30,
                            h0Colour="darkgrey",
-                           overColour="#8FC6E3",
-                           overColourBorder="#1F78B4E6",
-                           underColour="#E7A72199",
-                           underColourBorder="#BD8E17FF",
-                           continueColour="#8CA252E6",
-                           continueColourBorder="#637939E6",
+                           overColour=NULL,
+                           overColourBorder=NULL,
+                           underColour=NULL,
+                           underColourBorder=NULL,
+                           continueColour=NULL,
+                           continueColourBorder=NULL,
+                           style=NULL,
                            col=overColour,
                            border=overColourBorder,
                            wantConfSeqPlot=FALSE, add=FALSE,
                            density=NULL, angle=45,
                            xaxt=NULL, yaxt=NULL,
                            fillOddEven=FALSE, runningIntersection=NULL,
-                           wantRelevance=NULL,
+                           wantRelevance=NULL, wantAllocation=NULL,
                            ...) {
+  # Note: The colours follow the shared style of the savi plots, see
+  # saviPlotStyle(), unless they are given
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
+
+  overColour <- style[["overColour"]]
+  overColourBorder <- style[["overColourBorder"]]
+  underColour <- style[["underColour"]]
+  underColourBorder <- style[["underColourBorder"]]
+  continueColour <- style[["continueColour"]]
+  continueColourBorder <- style[["continueColourBorder"]]
+
   if (!requireNamespace("ggplot2", quietly=TRUE))
-    stop("Package 'ggplot2' is needed for this function.")
+    saviStop("Package 'ggplot2' is needed for this function.")
 
-  eValueVec <- x[["eValueVec"]]
-  eRelevanceVec <- x[["eRelevanceVec"]]
+  # Note: What is shown is computed apart from how it is drawn, and shared
+  # with plot.saviTest()
+  plotData <- computeSaviTestPlotData(
+    x, "plotType"=if (isTRUE(wantConfSeqPlot)) "confSeq" else "eValue",
+    "wantRelevance"=wantRelevance,
+    "runningIntersection"=runningIntersection,
+    "wantAllocation"=wantAllocation)
 
-  n1Vec <- x[["n1Vec"]]
+  if (is.null(plotData))
+    return(invisible(NULL))
 
+  n1Vec <- plotData[["xVec"]]
+  eValueVec <- plotData[["eValueVec"]]
+  eRelevanceVec <- plotData[["eRelevanceVec"]]
+  groupOrder <- plotData[["groupOrder"]]
+  isTotalScale <- plotData[["isTotalScale"]]
+  wantAllocation <- plotData[["wantAllocation"]]
+  runningIntersection <- plotData[["runningIntersection"]]
+  relevanceTest <- plotData[["relevanceTest"]]
+  alphaRelevance <- plotData[["alphaRelevance"]]
   designObj <- x[["designObj"]]
+
 
   # base lwd is in units of 1/96 inch, ggplot2 linewidth in mm
   lineWidth <- lwd/ggplot2::.pt
@@ -1444,34 +1502,10 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   isNewPlot <- !inherits(add, "ggplot")
 
-  if (is.null(runningIntersection)) {
-    runningIntersection <- designObj[["runningIntersection"]]
 
-    if (is.null(runningIntersection))
-      runningIntersection <- FALSE
-  }
-
-  relevanceTest <- FALSE
-
-  if ((is.null(wantRelevance) || isTRUE(wantRelevance)) && isTRUE(designObj[["relevanceTest"]]) && !is.null(eRelevanceVec)) {
-    relevanceTest <- TRUE
-    alphaRelevance <- designObj[["relevanceTestSim"]][["alpha"]]
-  }
-
-  if (is.null(n1Vec) || is.null(eValueVec)) {
-    warning("Can't plot. No sequential analysis.")
-    return()
-  }
 
   if (is.null(xlab)) {
-    xlab <- switch(x[["testName"]],
-                   "Z-Test"="n1",
-                   "T-Test"="n1",
-                   "Anova"="n",
-                   "Ancova"="n",
-                   "logrank"="Number of events",
-                   "Logrank"="Number of events",
-                   "Two Proportions"="Number of blocks")
+    xlab <- getSaviLabels(x)[["sampleSize"]]
   }
 
   if (isNewPlot) {
@@ -1503,54 +1537,18 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
   }
 
   if (isTRUE(wantConfSeqPlot)) {
-    confSeqMatrix <- x[["confSeqMatrix"]]
-
-    if (is.null(confSeqMatrix)) {
-      warning("Can't plot. No confidence sequence available for this test.")
-      return(invisible(NULL))
-    }
-    h0 <- designObj[["h0"]]
-
-    upperLine <- confSeqMatrix[, 2]
-    lowerLine <- confSeqMatrix[, 1]
-
-    # Note: The confidence sequence of the logrank test is for the hazard
-    # ratio, which is positive and shown on the log scale
-    isLogrank <- identical(x[["testName"]], "Logrank")
-
-    if (isLogrank) {
-      positiveLower <- lowerLine[is.finite(lowerLine) & lowerLine > 0]
-
-      if (length(positiveLower) > 0)
-        lowerLine[!is.na(lowerLine) & lowerLine <= 0] <- min(positiveLower)/2
-    }
-
-    upperLineFinite <- upperLine[is.finite(upperLine)]
-    lowerLineFinite <- lowerLine[is.finite(lowerLine)]
-
-    maxBound <- max(upperLineFinite, na.rm=TRUE)
-    minBound <- min(lowerLineFinite, na.rm=TRUE)
-
-    if (maxBound > 0)
-      upperLine[is.infinite(upperLine)] <- 2*maxBound
-    else if (maxBound <= 0)
-      upperLine[is.infinite(upperLine)] <- 1/2*maxBound
-
-    if (minBound > 0)
-      lowerLine[is.infinite(lowerLine)] <- 1/2*minBound
-    else if (minBound <= 0)
-      lowerLine[is.infinite(lowerLine)] <- 2*minBound
-
-    maxX <- max(n1Vec, na.rm=TRUE)
+    h0 <- plotData[["h0"]]
+    upperLine <- plotData[["upperLine"]]
+    lowerLine <- plotData[["lowerLine"]]
+    isLogrank <- plotData[["isLogrank"]]
+    maxBound <- plotData[["maxBound"]]
+    minBound <- plotData[["minBound"]]
+    maxX <- plotData[["maxX"]]
 
     if (is.null(fillPlot))
       fillPlot <- if (maxX <= switchNFill) TRUE else FALSE
 
-    if (runningIntersection) {
-      upperLine <- makeRunningIntersection(upperLine)
-      lowerLine <- makeRunningIntersection(lowerLine,
-                                           upper=FALSE)
-    }
+
 
     plotData <- data.frame("n1"=n1Vec, "lower"=lowerLine, "upper"=upperLine)
 
@@ -1595,12 +1593,7 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
         p <- p + ggplot2::scale_y_continuous(breaks=yAxis[["breaks"]])
 
       if (is.null(ylab))
-        ylab <- switch(x[["testName"]],
-                       "Z-Test"="mu",
-                       "T-Test"="mu",
-                       "logrank"="log(hazard ratio)",
-                       "Logrank"="hazard ratio",
-                       "Two Proportions"=if (x[["designObj"]][["eType"]] == "eBeta") "propDiff" else "logOdds")
+        ylab <- getSaviLabels(x)[["estimate"]]
 
       # coord_cartesian zooms instead of dropping data outside the limits,
       # which mimics base graphics clipping
@@ -1609,68 +1602,31 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
         ggplot2::labs(x=xlab, y=ylab)
     }
 
+    if (wantAllocation && isNewPlot)
+      p <- p + ggplot2::geom_rug(
+        data=data.frame("n1"=x[["nVec"]],
+                        "group"=factor(groupOrder, levels=1:2, labels=c("x", "y"))),
+        ggplot2::aes(x=.data[["n1"]], colour=.data[["group"]]),
+        sides="b", inherit.aes=FALSE) +
+        ggplot2::scale_colour_manual(values=c("x"="grey25", "y"="grey60"),
+                                     name="Arrivals")
+
     return(p)
   }
 
   # e-value plot
   alpha <- designObj[["alpha"]]
 
-  nInfinite <- sum(is.infinite(eValueVec))
-
-  if (relevanceTest) {
-    nInfinite <- nInfinite+sum(is.infinite(eRelevanceVec))
-  }
-
-  if (nInfinite >= 1) {
-    warning("Overflow: E-values infinite, removed for plotting")
-
-    finiteIndex <- which(is.finite(eValueVec))
-
-    if (relevanceTest) {
-      finiteIndex <- intersect(finiteIndex, which(is.finite(eRelevanceVec)))
-      eRelevanceVec <- eRelevanceVec[finiteIndex]
-    }
-
-    eValueVec <- eValueVec[finiteIndex]
-    n1Vec <- n1Vec[finiteIndex]
-  }
-
-  maxEValue <- max(eValueVec, na.rm=TRUE)
-  minEValue <- min(eValueVec, na.rm=TRUE)
-
-  if (relevanceTest) {
-    maxEValue <- max(eRelevanceVec, maxEValue, na.rm=TRUE)
-    minEValue <- min(eRelevanceVec, minEValue, na.rm=TRUE)
-  }
-
-  if (minEValue <= .Machine[["double.xmin"]])
-    minEValue <- 1e-300
-
-  if (maxEValue >= .Machine[["double.xmax"]])
-    maxEValue <- 1e300
+  maxEValue <- plotData[["maxEValue"]]
+  minEValue <- plotData[["minEValue"]]
 
   if (isNewPlot) {
-    rangeEValue <- maxEValue-minEValue
+    if (is.null(logScale))
+      logScale <- plotData[["logScaleDefault"]]
 
-    if (is.null(logScale)) {
-      logScale <- if (rangeEValue/(1/alpha-1) > 5) TRUE else FALSE
-
-      if (abs(log(minEValue)) > abs(log(maxEValue)))
-        logScale <- TRUE
-    }
-
-    maxY <- ceiling(max(maxEValue, 1/alpha))
-
-    minY <- minEValue
-
-    if (relevanceTest)
-      minY <- min(minY, alphaRelevance)
-
-    if (isFALSE(logScale))
-      minY <- 0
-
-    lastIndex <- length(n1Vec)
-    maxX <- n1Vec[lastIndex]
+    maxY <- plotData[["maxY"]]
+    minY <- if (isFALSE(logScale)) 0 else plotData[["minY"]]
+    maxX <- plotData[["maxX"]]
 
     xAxis <- makeAxisLimitsAndBreaks(xlim, defaultLim=c(NA, maxX), start=xStart)
     yAxis <- makeAxisLimitsAndBreaks(ylim, defaultLim=c(minY, maxY),
@@ -1722,6 +1678,15 @@ ggplotSaviTest <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                                 ggplot2::aes(x=.data[["n1"]], y=.data[["eValue"]]),
                                 linewidth=lineWidth, colour=underColour)
   }
+
+  if (wantAllocation && isNewPlot)
+    p <- p + ggplot2::geom_rug(
+      data=data.frame("n1"=x[["nVec"]],
+                      "group"=factor(groupOrder, levels=1:2, labels=c("x", "y"))),
+      ggplot2::aes(x=.data[["n1"]], colour=.data[["group"]]),
+      sides="b", inherit.aes=FALSE) +
+      ggplot2::scale_colour_manual(values=c("x"="grey25", "y"="grey60"),
+                                   name="Arrivals")
 
   return(p)
 }
@@ -1818,12 +1783,13 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                              wantQuantiles=NULL,
                              breaks=NULL, lwd=2, pch=15,
                              colQuant="#AA0000",
-                             overColour="#8FC6E3",
-                             overColourBorder="#1F78B4E6",
-                             underColour="#E7A72199",
-                             underColourBorder="#BD8E17FF",
-                             continueColour="#8CA252E6",
-                             continueColourBorder="#637939E6",
+                             overColour=NULL,
+                             overColourBorder=NULL,
+                             underColour=NULL,
+                             underColourBorder=NULL,
+                             continueColour=NULL,
+                             continueColourBorder=NULL,
+                             style=NULL,
                              histInnerColour=col,
                              col=overColour,
                              border=overColourBorder,
@@ -1836,45 +1802,51 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                              legendCexFactor=0.85,
                              histFewestAtTop=FALSE,
                              density=NULL, wantTitle=TRUE, ...) {
+  # Note: The colours follow the shared style of the savi plots, see
+  # saviPlotStyle(), unless they are given
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
+
+  overColour <- style[["overColour"]]
+  overColourBorder <- style[["overColourBorder"]]
+  underColour <- style[["underColour"]]
+  underColourBorder <- style[["underColourBorder"]]
+  continueColour <- style[["continueColour"]]
+  continueColourBorder <- style[["continueColourBorder"]]
+
   if (!requireNamespace("ggplot2", quietly=TRUE))
-    stop("Package 'ggplot2' is needed for this function.")
+    saviStop("Package 'ggplot2' is needed for this function.")
 
-  designScenario <- x[["designScenario"]]
+  # Note: What the plot needs from the design object is derived in one
+  # place, for the base and the ggplot2 version alike
+  plotSetup <- computeSaviDesignPlotSetup(x)
 
-  if (is.null(designScenario) || !(designScenario %in% c("1a", "2")))
+  if (is.null(plotSetup))
     return()
 
-  alpha <- x[["alpha"]]
-  nPlan <- x[["nPlan"]][1]
+  x <- plotSetup[["x"]]
+  designScenario <- plotSetup[["designScenario"]]
+  alpha <- plotSetup[["alpha"]]
+  nPlan <- plotSetup[["nPlan"]]
+  allocation <- plotSetup[["allocation"]]
+  isTotalScale <- plotSetup[["isTotalScale"]]
+  nPlanBatch <- plotSetup[["nPlanBatch"]]
+  breakVector <- plotSetup[["breakVector"]]
+  stoppingTimes <- plotSetup[["stoppingTimes"]]
 
-  if (designScenario=="1a") {
-    nPlanBatch <- x[["nPlanBatch"]][1]
-    breakVector <- x[["breakVector"]]
-    stoppingTimes <- x[["bootObjN1Plan"]][["data"]]
-  }
+  # Note: What is shown is computed apart from how it is drawn, and shared
+  # with the base version of this plot
+  plotData <- computeSaviDesignPlotData(
+    x, "numSamplePaths"=numSamplePaths, "breaks"=breaks,
+    "maxNBins"=maxNBins, "ylim"=ylim, "wantQuantiles"=wantQuantiles,
+    "wantNotStoppedHist"=wantNotStoppedHist,
+    "wantNotStoppedSamplePaths"=wantNotStoppedSamplePaths,
+    "histFewestAtTop"=histFewestAtTop, "wantStepLines"=wantStepLines,
+    "plotSetup"=plotSetup)
 
-  if (designScenario=="2") {
-
-    if (is.null(x[["nPlanBatch"]]))
-      x[["nPlanBatch"]] <- nPlan
-
-    nPlanBatch <- x[["nPlanBatch"]]
-    samplePaths <- x[["samplePaths"]]
-    mIter <- dim(samplePaths)[1]
-
-    firstPassageTimes <- breakVector <- integer(mIter)
-
-    for (j in 1:mIter) {
-      firstPassageTimes[j] <- suppressWarnings(
-        min(which(samplePaths[j, ] >= 1/alpha))
-      )
-    }
-
-    stoppingTimes <- firstPassageTimes
-    stoppingTimes[is.infinite(firstPassageTimes)] <- nPlanBatch
-    breakVector[is.infinite(firstPassageTimes)] <- 1
-    breakVector[Matrix::which(x[["breakVector"]]==-1)] <- -1
-  }
 
   # base lwd is in units of 1/96 inch, ggplot2 linewidth in mm, and base text
   # sizes are relative to the 11pt base_size of the theme
@@ -1890,37 +1862,11 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                    axis.title.y=ggplot2::element_text(margin=ggplot2::margin(r=10)))
 
   if (numSamplePaths==0) {
-    maxStoppingTimes <- max(stoppingTimes)
-    minStoppingTimes <- min(stoppingTimes)
-
-    if (is.null(breaks)) {
-      breaks <- if (maxStoppingTimes-minStoppingTimes+1 > maxNBins)
-        maxNBins
-      else
-        (minStoppingTimes-1):nPlanBatch
-    }
-
-    stopHist <- graphics::hist(stoppingTimes, breaks=breaks, plot=FALSE)
+    stopHist <- plotData[["stopHist"]]
     histBreaks <- stopHist[["breaks"]]
-    lastIndex <- length(stopHist[["counts"]])
-
-    histData <- data.frame("xmin"=histBreaks[-(lastIndex+1)],
-                           "xmax"=histBreaks[-1],
-                           "density"=stopHist[["density"]])
-
-    if (maxStoppingTimes-minStoppingTimes > maxNBins) {
-      firstPassageTimes <- stoppingTimes[!breakVector]
-      fptHist <- graphics::hist(
-        firstPassageTimes, breaks=histBreaks,
-        plot=FALSE)
-
-      lastBottom <- fptHist[["density"]][lastIndex]
-    } else {
-      rejectedAtNBatch <- stopHist[["counts"]][lastIndex]-sum(breakVector)
-      totalCount <- sum(stopHist[["counts"]])
-
-      lastBottom <- rejectedAtNBatch/totalCount
-    }
+    histData <- plotData[["histData"]]
+    lastIndex <- plotData[["lastIndex"]]
+    lastBottom <- plotData[["lastBottom"]]
 
     if (is.null(xlab))
       xlab <- "Stopping times"
@@ -1957,78 +1903,16 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
   if (numSamplePaths < 0)
     return()
 
-  alphaRelevance <- NULL
-  relevanceTestSim <- x[["relevanceTestSim"]]
-  relevanceTest <- isTRUE(x[["relevanceTest"]])
+  relevanceTest <- plotData[["relevanceTest"]]
+  alphaRelevance <- plotData[["alphaRelevance"]]
 
-  fptAll <- stoppingTimes
+  nAlt <- plotData[["counts"]][["alt"]]
+  nFut <- plotData[["counts"]][["fut"]]
+  nNotStopped <- plotData[["counts"]][["not"]]
+  nAll <- plotData[["counts"]][["all"]]
 
-  # Stop indexes ----
-  #
-  indexStopAlt <- Matrix::which(breakVector==0)
-  indexStopFut <- Matrix::which(breakVector==-1)
-  indexStopNot <- Matrix::which(breakVector==1)
-
-  nAlt <- length(indexStopAlt)
-  nFut <- length(indexStopFut)
-  nNotStopped <- length(indexStopNot)
-
-  nAll <- length(stoppingTimes)
-
-  fptAlt <- stoppingTimes[indexStopAlt]
-  fptNot <- stoppingTimes[indexStopNot]
-
-  if (relevanceTest) {
-    fptFut <- as.integer(relevanceTestSim[["stoppingTimes"]][indexStopFut])
-    alphaRelevance <- relevanceTestSim[["alpha"]]
-
-    fptAll[indexStopFut] <- fptFut
-  }
-
-  fptAllFinite <- fptAll
-
-  # Compute hist  ----
-  #
-  breaksMin <- min(fptAll)
-
-  nMax <- min(nPlanBatch, max(fptAllFinite))
-
-  if (is.null(breaks)) {
-    breaks <- if (nMax-breaksMin+1 > maxNBins) {
-      seq(breaksMin-1, nMax, length=maxNBins)
-    } else {
-      (breaksMin-1):nMax
-    }
-  }
-
-  emptyHist <- list(counts=rep(0, length=length(breaks)-1))
-
-  histAlt <- if (nAlt > 0) graphics::hist(fptAlt, plot=FALSE, breaks=breaks) else
-    emptyHist
-
-  histFut <- if (isTRUE(relevanceTest) && nFut > 0) graphics::hist(fptFut, plot=FALSE, breaks=breaks) else
-    emptyHist
-
-  histNot <- if (isTRUE(wantNotStoppedHist) && nNotStopped > 0) graphics::hist(fptNot, plot=FALSE, breaks=breaks) else
-    emptyHist
-
-  nHistTotal <- sum(histAlt[["counts"]], histFut[["counts"]], histNot[["counts"]])
-
-  if (!is.null(histAlt[["breaks"]]))
-    breaks <- histAlt[["breaks"]]
-
-  yMaxHist <- max(histAlt[["counts"]], histFut[["counts"]])/nHistTotal
-
-  yMin <- -1*log(3/(2*alpha))
-
-  if (isTRUE(relevanceTest))
-    yMin <- min(c(yMin, -1*log(3/(2*alphaRelevance))))
-
-  if (is.null(ylim))
-    ylim <- c(yMin, 2.75*log(1/alpha))
-
-  someConstant <- 0.8*(ylim[2]+log(alpha))/yMaxHist
-  textHeightQuant <- (ylim[2]+log(alpha))+log(1/alpha)
+  ylim <- plotData[["ylim"]]
+  textHeightQuant <- plotData[["textHeightQuant"]]
 
   # Reference lines ----
   #
@@ -2045,41 +1929,17 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   # Draw hist -----
   #
-  histOrder <- if (nAlt >= nFut) c(2, 1, 3) else 1:3
-
-  if (histFewestAtTop)
-    histOrder <- if (nAlt >= nFut) 1:3 else c(2, 1, 3)
-
+  outcomes <- c("alt", "fut", "not")
   lineColours <- c(col, underColour, continueColour)
   borderColours <- c(border, underColourBorder, continueColourBorder)
 
-  countMat <- rbind(histAlt[["counts"]],
-                    histFut[["counts"]],
-                    histNot[["counts"]])[histOrder, , drop=FALSE]
+  histRects <- plotData[["histRects"]]
 
-  cumsumCountMat <- apply(countMat, 2, cumsum)
-
-  heightLowerMat <- rbind(0, cumsumCountMat[-3, , drop=FALSE])/nHistTotal
-  heightUpperMat <- cumsumCountMat/nHistTotal
-
-  histRects <- vector("list", 3)
-
-  for (i in 1:3) {
-    tempIndex <- which(countMat[i, ]!=0)
-
-    if (length(tempIndex)==0)
-      next()
-
-    histRects[[i]] <- data.frame(
-      "xmin"=breaks[tempIndex]+0.5,
-      "xmax"=breaks[tempIndex+1]+0.5,
-      "ymin"=someConstant*heightLowerMat[i, tempIndex] + log(1/alpha),
-      "ymax"=someConstant*heightUpperMat[i, tempIndex] + log(1/alpha),
-      "fill"=lineColours[histOrder[i]],
-      "border"=borderColours[histOrder[i]])
+  if (!is.null(histRects)) {
+    histRects[["fill"]] <- lineColours[match(histRects[["outcome"]], outcomes)]
+    histRects[["border"]] <-
+      borderColours[match(histRects[["outcome"]], outcomes)]
   }
-
-  histRects <- do.call(rbind, histRects)
 
   if (!is.null(histRects))
     p <- p + ggplot2::geom_rect(data=histRects,
@@ -2090,96 +1950,27 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   # Draw sample paths -----
   #
-  stoppedPaths <- x[["samplePaths"]]
-
-  if (relevanceTest)
-    stoppedPaths[indexStopFut, ] <- relevanceTestSim[["samplePaths"]][indexStopFut, ]
-
-  nLinesNot <- if (isFALSE(wantNotStoppedSamplePaths)) 0 else
-    min(ceiling(nNotStopped/nAll*numSamplePaths), nNotStopped)
-
-  if (nAlt >= nFut) {
-    nLinesFut <- min(ceiling(nFut/nAll*numSamplePaths), nFut)
-    nLinesAlt <- max(min(numSamplePaths-nLinesFut-nLinesNot, nAlt), 0)
-  } else {
-    nLinesAlt <- min(ceiling(nAlt/nAll*numSamplePaths), nAlt)
-    nLinesFut <- max(min(numSamplePaths-nLinesAlt-nLinesNot, nFut), 0)
-  }
-
-  outcomes <- c("alt", "fut", "not")
-
-  linesOrder <- order(c(nAlt, nFut, nNotStopped), decreasing=TRUE)
-
-  nLinesToPlot <- c(nLinesAlt, nLinesFut, nLinesNot)[linesOrder]
-
-  lastPoints <- c(1/alpha, if (relevanceTest) alphaRelevance else NA, NA)[linesOrder]
-
-  lineIndexes <- list(indexStopAlt, indexStopFut, indexStopNot)[linesOrder]
+  pathData <- plotData[["pathData"]]
+  endPointData <- plotData[["endPointData"]]
 
   pathColours <- lineColours
 
-  pathData <- list()
-  endPointData <- list()
-
   for (i in 1:3) {
-    someNLinesToPlot <- nLinesToPlot[i]
+    someAlphaFactor <- plotData[["alphaFactor"]][[outcomes[i]]]
 
-    if (someNLinesToPlot==0)
-      next()
-
-    someLastPoint <- lastPoints[i]
-    someIndexSet <- lineIndexes[[i]]
-
-    pathColours[linesOrder[i]] <- grDevices::adjustcolor(
-      lineColours[linesOrder[i]],
-      alpha.f=max(1-someNLinesToPlot/sum(nLinesToPlot), 0.25))
-
-    for (j in 1:someNLinesToPlot) {
-      stoppedTime <- fptAllFinite[someIndexSet[j]]
-
-      evidenceLine <- stoppedPaths[someIndexSet[j], 1:stoppedTime]
-
-      if (!is.na(someLastPoint))
-        evidenceLine[stoppedTime] <- someLastPoint
-
-      if (isTRUE(wantStepLines)) {
-        xLine <- c(0, rep(1:stoppedTime, each=2))
-        yLine <- c(0, 0, rep(log(evidenceLine), each=2))
-        yLine <- yLine[-length(yLine)]
-      } else {
-        xLine <- 0:stoppedTime
-        yLine <- c(0, log(evidenceLine))
-      }
-
-      pathId <- length(pathData)+1
-
-      pathData[[pathId]] <- data.frame("n"=xLine, "logEvidence"=yLine,
-                                       "path"=pathId,
-                                       "outcome"=outcomes[linesOrder[i]])
-
-      if (!is.na(someLastPoint))
-        endPointData[[pathId]] <- data.frame("n"=stoppedTime,
-                                             "logEvidence"=log(someLastPoint),
-                                             "border"=borderColours[linesOrder[i]])
-    }
+    if (someAlphaFactor < 1)
+      pathColours[i] <- grDevices::adjustcolor(lineColours[i],
+                                               alpha.f=someAlphaFactor)
   }
 
-  pathData <- do.call(rbind, pathData)
-  endPointData <- do.call(rbind, endPointData)
+  if (!is.null(endPointData))
+    endPointData[["border"]] <-
+      borderColours[match(endPointData[["outcome"]], outcomes)]
 
   if (!is.null(pathData)) {
-    if (relevanceTest) {
-      legendOutcomes <- outcomes
-      legendLabels <- c(paste0("Alternative: ", round(nAlt/nAll*100, 1), "%"),
-                        paste0("Inferior effect: ", round(nFut/nAll*100, 1), "%"),
-                        paste0("No decision: ", round(nNotStopped/nAll*100, 1), "%"))
-    } else {
-      legendOutcomes <- c("alt", "not")
-      legendLabels <- c(paste0("Alternative: ", round(nAlt/nAll*100, 1), "%"),
-                        paste0("No rejection: ", round(nNotStopped/nAll*100, 1), "%"))
-    }
+    legendOutcomes <- plotData[["legendOutcomes"]]
+    legendLabels <- plotData[["legendLabels"]]
 
-    # Paths are drawn in the order of their group, that is, in the order above
     p <- p +
       ggplot2::geom_path(data=pathData,
                          ggplot2::aes(x=.data[["n"]], y=.data[["logEvidence"]],
@@ -2201,29 +1992,19 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   # Quantiles -----
   #
-  if (is.null(wantQuantiles) && !is.null(x[["power"]]))
-    wantQuantiles <- x[["power"]]
+  wantQuantiles <- plotData[["wantQuantiles"]]
 
   if (!is.null(wantQuantiles) && !isFALSE(wantQuantiles)) {
     p <- p + ggplot2::annotate("text", x=-Inf, y=textHeightQuant,
                                label="Quantiles [%]", hjust=0,
                                colour=colQuant, size=textSize)
 
-    badQuantileIndeces <- which(wantQuantiles > nAlt/nAll)
-
-    if (length(badQuantileIndeces) >= 1) {
-      warning(paste0("The requested quantile(s) ", wantQuantiles[badQuantileIndeces], " cannot be displayed. Max power in this simulation run: ", nAlt/nAll))
-      wantQuantiles <- wantQuantiles[-badQuantileIndeces]
-    }
-
-    quants <- unname(round(stats::quantile(stoppingTimes, wantQuantiles), 2))
-
-    quantileNames <- round(wantQuantiles*100, 2)
+    quants <- plotData[["quants"]]
+    quantileNames <- plotData[["quantileNames"]]
 
     if (length(quants) >= 1) {
       if (relevanceTest) {
-        quantFut <- vapply(quants, function(q) round(sum(fptFut <= q)/nAll*100, 2),
-                           numeric(1))
+        quantFut <- plotData[["quantFut"]]
 
         # The spaces mimic pos=2 and pos=4 of graphics::text()
         p <- p +
@@ -2255,7 +2036,7 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
   # Axes and labels -----
   #
   if (is.null(xlab))
-    xlab <- if (identical(x[["testName"]], "Logrank")) "Number of events" else "Sample size"
+    xlab <- getSaviLabels(x)[["sampleSizeLong"]]
 
   if (is.null(ylab))
     ylab <- "Evidence"

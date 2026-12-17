@@ -25,6 +25,7 @@ plotSaviMetaPanels(
   legendCexFactor = 0.85,
   verticalLines = NULL,
   topLabels = NULL,
+  afterPanels = NULL,
   ...
 )
 }
@@ -99,6 +100,9 @@ are shown above each panel.}
 
 \item{topLabels}{a list with the items at, labels and rotate, for names
 above the first panel, or \code{NULL}.}
+
+\item{afterPanels}{either \code{NULL} or a function without arguments
+that is called after the last panel is drawn, to add to that panel.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }

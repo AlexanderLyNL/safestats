@@ -250,6 +250,8 @@ designSafeT <- function(
     wantSamplePaths=TRUE,
     lowEsTrue=0.01, highEsTrue=3,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeT is deprecated;',
           'Please use designSaviT instead')
@@ -274,6 +276,8 @@ designSafeT1aWantNPlan <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow", "lai", "bayarri"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeT1aWantNPlan is deprecated;',
           'Please use designSaviT1aWantNPlan instead')
@@ -297,6 +301,8 @@ designSafeT2WantBeta <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow", "lai", "bayarri"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeT2WantBeta is deprecated;',
           'Please use designSaviT2WantPower instead')
@@ -407,6 +413,8 @@ sampleStoppingTimesSafeT <- function(
     wantEValuesAtNMax=FALSE,
     wantSamplePaths=TRUE, wantSimData=FALSE,
     pb=TRUE, seed=NULL, nSim=1e3L, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function sampleStoppingTimesSafeT is deprecated;',
           'Please use sampleStoppingTimesSaviT instead')
@@ -434,6 +442,8 @@ computeBetaSafeT <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow", "lai", "bayarri"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
 
   warning('The function computeBetaSafeT is deprecated;',
@@ -460,6 +470,8 @@ computeNPlanSafeT <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow", "lai", "bayarri"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function computeNPlanSafeT is deprecated;',
           'Please use computeNPlanSaviT instead')
@@ -564,6 +576,8 @@ designSafeZ <- function(
     lowEsTrue=0.01, highEsTrue=3,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, growFutility=FALSE, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeZ is deprecated;',
           'Please use designSaviZ instead')
@@ -593,6 +607,8 @@ designSafeZ1aWantNPlan <- function(
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, growFutility=FALSE, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeZ1aWantNPlan is deprecated;',
           'Please use designSaviZ1aWantNPlan instead')
@@ -620,6 +636,8 @@ designSafeZ2WantBeta <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeZ2WantBeta is deprecated;',
           'Please use designSaviZ2WantBeta instead')
@@ -762,6 +780,8 @@ sampleStoppingTimesSafeZ <- function(
     wantSamplePaths=TRUE, wantSimData=FALSE,
     pb=TRUE, seed=NULL, nSim=1e3L, relevanceTest=FALSE,
     growFutility=FALSE, beta=NULL, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function sampleStoppingTimesSafeZ is deprecated;',
           'Please use sampleStoppingTimesSaviZ instead')
@@ -791,6 +811,8 @@ computeBetaSafeZ <- function(
     eType=c("mom", "eGauss", "imom", "eCauchy", "grow"),
     wantSamplePaths=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
 
   warning('The function computeBetaSafeZ is deprecated;',
@@ -820,6 +842,8 @@ computeNPlanSafeZ <- function(
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, growFutility=FALSE,
     ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function computeNPlanSafeZ is deprecated;',
           'Please use computeNPlanSaviZ instead')
@@ -882,6 +906,8 @@ designSafeLogrank <- function(
     wantSamplePaths=TRUE,
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   warning('The function designSafeLogrank is deprecated;',
           'Please use designSaviLogrank instead')
@@ -911,6 +937,8 @@ designSafeLogrank2WantBeta <- function(
     wantSamplePaths=TRUE,
     groupSizePerTimeFunction=returnOne,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
 
   warning('The function designSafeLogrank2WantBeta is deprecated;',

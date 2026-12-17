@@ -1,0 +1,304 @@
+---
+title: "Technical note: Computing the e-values of the t-test"
+author: "Alexander Ly"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Technical note: Computing the e-values of the t-test}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.height = 4,
+  fig.width = 8
+)
+```
+
+This document describes how the e-values of the t-test are computed as of version 0.9.1, why the computation was changed, and how the results were checked. It is meant for readers who want to verify the numbers, or who extend the package. For the use of the t-test see the documents on testing and design.
+
+We cover the following:
+
+1. The ratio of a noncentral over a central t-density, which is the building block of all e-values of the t-test.
+2. Four checks of this ratio that do not depend on numerical integration.
+3. Reference values, and what version 0.9.0 returned.
+4. The one-sided "mom" and "eGauss" e-values.
+5. The relation with the z-test and the anova.
+6. How the sequential analyses and the simulations of the designs use these functions.
+
+```{r setup}
+library(safestats)
+```
+
+## 1. The ratio of t-densities
+
+The t-statistic $t$ of $n_{\text{eff}}$ effective observations with $\nu$ degrees of freedom has a noncentral t-distribution with noncentrality parameter $\sqrt{n_{\text{eff}}} \delta$, where $\delta$ is the standardised effect. Under the null $\delta = 0$. Every e-value of the t-test is therefore an average, over a prior on $\delta$, of the ratio
+
+$$
+\frac{f(t \, ; \nu, \mu)}{f(t \, ; \nu, 0)}, \quad \mu = \sqrt{n_{\text{eff}}} \delta .
+$$
+
+- The one-sided "grow" e-value is this ratio at the point alternative $\delta_{S}$. The two-sided one is the average of the ratios at $\delta_{S}$ and $-\delta_{S}$.
+- The relevance test of the t-test uses the same ratio, at the minimal relevant effect.
+- The "mom" and "eGauss" e-values average the ratio over a (moment) normal prior.
+
+The noncentral t-density can be written as
+
+$$
+f(t \, ; \nu, \mu) \propto \Big ( \frac{\nu}{\nu+t^{2}} \Big )^{(\nu+1)/2} \exp \Big ( - \frac{\mu^{2} \nu}{2 (\nu + t^{2})} \Big ) H(c),
+\quad
+H(c) = \int_{0}^{\infty} y^{\nu} e^{-(y-c)^{2}/2} \, \mathrm{d} y,
+\quad
+c = \frac{\mu t}{\sqrt{\nu+t^{2}}},
+$$
+
+with a constant that does not depend on $\mu$. Hence,
+
+$$
+\log \frac{f(t \, ; \nu, \mu)}{f(t \, ; \nu, 0)} = - \frac{\mu^{2} \nu}{2 (\nu + t^{2})} + \log H(c) - \log H(0),
+\quad
+H(0) = 2^{(\nu-1)/2} \Gamma \big ( \tfrac{\nu+1}{2} \big ) .
+$$
+
+The integrand of $H$ is log-concave with its mode at $(c + \sqrt{c^{2} + 4 \nu})/2$. The function `computeLogNoncentralTRatio` integrates it around this mode with a Gauss-Legendre rule, for vectors of $t$, $\nu$ and $\mu$ at once:
+
+```{r}
+computeLogNoncentralTRatio(t=c(-1, 0.5, 2.3), nu=c(10, 10, 28), ncp=1.5)
+```
+
+For moderate values this agrees with the densities of R:
+
+```{r}
+dt(2.3, df=28, ncp=1.5, log=TRUE) - dt(2.3, df=28, log=TRUE)
+```
+
+### Why the computation was changed
+
+Up to version 0.9.0 the "grow" e-value was computed from a representation in terms of confluent hypergeometric functions. That representation adds and subtracts large numbers, and loses its accuracy if $n_{\text{eff}} \delta_{S}^{2}$ is large, or if the t-statistic is far in a tail. The densities `stats::dt` with a noncentrality parameter are accurate for moderate values, but not in the tails either. In the usual range all three computations agree to about nine digits, so the problem did not show in everyday use.
+
+## 2. Four checks
+
+The following properties hold for the exact ratio, and do not depend on how it is computed.
+
+**(a) The value at zero.** At $t = 0$ we have $c = 0$, thus, the log of the ratio equals $-\mu^{2}/2$ exactly.
+
+```{r}
+ncp <- c(0.5, 2, 7, 23.2)
+computeLogNoncentralTRatio(t=0, nu=c(3, 12, 60, 6), ncp=ncp)
+-ncp^2/2
+```
+
+**(b) Monotonicity.** For $\mu > 0$ the ratio increases in $t$. Combined with (a) this implies that for a negative t-statistic the log of the ratio is below $-\mu^{2}/2$.
+
+**(c) An upper bound.** A ratio of densities is at most the largest value of the density in the numerator divided by the density in the denominator at $t$.
+
+**(d) The normal limit.** As $\nu$ grows the t-distributions become normal, and the log of the ratio tends to $\mu t - \mu^{2}/2$. For a finite $\nu$ the tails are heavier, thus, the log of the ratio is less extreme than the normal one.
+
+```{r}
+degreesOfFreedom <- c(60, 1e3, 1e4, 1e5, 1e6, 1e7)
+logRatio <- computeLogNoncentralTRatio(t=-12, nu=degreesOfFreedom, ncp=3.9)
+
+data.frame(nu=degreesOfFreedom, logRatio=round(logRatio, 4))
+
+# Normal limit
+3.9*(-12) - 3.9^2/2
+```
+
+In addition, a likelihood ratio has expectation one under the null: the ratio times the central t-density integrates to one.
+
+```{r}
+integrand <- function(x)
+  exp(computeLogNoncentralTRatio(x, nu=10, ncp=2) + dt(x, df=10, log=TRUE))
+
+integrate(integrand, -Inf, 0)$value + integrate(integrand, 0, 10)$value +
+  integrate(integrand, 10, Inf)$value
+```
+
+## 3. Reference values
+
+The table below shows the log of the ratio for eight inputs. The column `reference` was computed with `stats::integrate` (adaptive, relative tolerance $10^{-13}$) on the integral $H$ above, split at its mode. The column `v090` is what version 0.9.0 returned, and `viaDt` is the difference of the log densities of R. The columns `atZero` and `upperBound` are the checks (a) and (c), and `normal` is the limit (d).
+
+```{r}
+referenceTable <- data.frame(
+  t   = c(15, 7.25, -12, -3, 1, -5, 20, 0),
+  nu  = c(6, 2, 60, 2, 10, 28, 28, 5),
+  ncp = c(23.2, 28.5, 3.9, 10, 2, 14.1, 0.63, 3),
+  reference = c(9.8092982161042, -7.5297093016845, -30.6057601509788,
+                -56.2090510339467, 0.0466868255058, -134.2099086331442,
+                3.1468885384250, -4.5),
+  v090 = c(197.369, 326.116, -15.249, -16.594, 0.047, NA, NA, NA))
+
+referenceTable$package <- with(referenceTable,
+                               computeLogNoncentralTRatio(t, nu, ncp))
+
+referenceTable$viaDt <- with(referenceTable, suppressWarnings(
+  dt(t, df=nu, ncp=ncp, log=TRUE) - dt(t, df=nu, log=TRUE)))
+
+referenceTable$atZero <- -referenceTable$ncp^2/2
+
+referenceTable$upperBound <- sapply(seq_len(nrow(referenceTable)), function(i) {
+  someRow <- referenceTable[i, ]
+
+  largestDensity <- suppressWarnings(optimize(
+    function(x) dt(x, df=someRow$nu, ncp=someRow$ncp),
+    c(0, 4*someRow$ncp + 20), maximum=TRUE)$objective)
+
+  log(largestDensity) - dt(someRow$t, df=someRow$nu, log=TRUE)
+})
+
+referenceTable$normal <- with(referenceTable, ncp*t - ncp^2/2)
+
+round(referenceTable, 3)
+```
+
+Reading the table:
+
+- The column `package` equals the reference in all rows.
+- Rows 1 and 2: the value of version 0.9.0 is far above the upper bound, and therefore cannot be a ratio of densities.
+- Rows 3 and 4: the t-statistic is negative, thus, by (a) and (b) the value has to be below `atZero`. Only the reference is. In row 3 the difference of the log densities of R is even positive.
+- Row 5 is a moderate case, in which all computations agree.
+- Rows 6 to 8 are further cases in a tail, with a small noncentrality parameter, and at zero.
+
+The reference values are also stored in `tests/testthat/test-referenceValuesTTest.R`, which checks the package against them each time the tests are run.
+
+## 4. The one-sided mom and eGauss e-values
+
+The one-sided ("greater") "mom" e-value averages the ratio over the prior $2 \delta^{2} g^{-1} N(\delta \, ; 0, g)$ on $\delta > 0$, and the one-sided "eGauss" e-value over $2 N(\delta \, ; 0, g)$ on $\delta > 0$. With the representation of Section 1 the integral over $\delta$ can be done first. This uses that $c^{2} + \mu^{2} \nu / (\nu+t^{2}) = \mu^{2}$:
+
+$$
+\frac{f(t \, ; \nu, \sqrt{n_{\text{eff}}} \delta)}{f(t \, ; \nu, 0)}
+= \frac{1}{H(0)} \int_{0}^{\infty} y^{\nu} e^{-y^{2}/2} \exp \big ( \kappa y \delta - n_{\text{eff}} \delta^{2}/2 \big ) \, \mathrm{d} y,
+\quad
+\kappa = \frac{\sqrt{n_{\text{eff}}} \, t}{\sqrt{\nu+t^{2}}} .
+$$
+
+The integral of the prior against $\exp ( b \delta - n_{\text{eff}} \delta^{2}/2 )$ is the one-sided e-value of the z-test, which is available in closed form. With $s = (n_{\text{eff}} + 1/g)^{-1/2}$ and $u = b s$ it equals
+
+$$
+M(b) = 2 g^{-3/2} s^{3} e^{u^{2}/2} \big ( (u^{2}+1) \Phi(u) + u \phi(u) \big ) \text{ for mom, and }
+M(b) = 2 g^{-1/2} s \, e^{u^{2}/2} \Phi(u) \text{ for eGauss.}
+$$
+
+What remains is one integral,
+
+$$
+\frac{1}{H(0)} \int_{0}^{\infty} y^{\nu} e^{-y^{2}/2} M(\kappa y) \, \mathrm{d} y,
+$$
+
+of which the integrand is again log-concave: $\log M$ is the log of a moment generating function of a log-concave measure with curvature at least $n_{\text{eff}} + 1/g$, thus, its second derivative in $y$ is at most $\kappa^{2} / (n_{\text{eff}}+1/g) < 1$, which the term $-y^{2}/2$ outweighs. The function `computeLogTOneSidedMixture` computes this integral for vectors of $t$, $n_{\text{eff}}$ and $\nu$. For the alternative "less" the sign of $t$ is flipped.
+
+Up to version 0.9.0 the one-sided "mom" e-value was computed as the difference of two hypergeometric terms. For a t-statistic far on the side opposite to the alternative these two terms cancel, and the e-value was set to the smallest positive number. In a meta-analysis that multiplies e-values, one such site would dominate the product.
+
+The reference values below follow from the definition: `stats::integrate` (relative tolerance $10^{-12}$) of the prior times the ratio of Section 1 over $\delta > 0$, with $g = 0.2$.
+
+```{r}
+mixtureTable <- data.frame(
+  t    = c(2.5, -1, 0, 6, -4, 9, 1.5, -10, -13.3),
+  nEff = c(30, 12, 3, 100, 200, 400, 60, 300, 16.7),
+  nu   = c(20, 8, 5, 40, 30, 3, 1000, 6, 29),
+  momReference = c(2.024273744153, -2.964528865357, -0.705005443869,
+                   11.970802316753, -8.981321652085, 4.584965664192,
+                   -1.000223531418, -8.833930789812, -6.373928207626),
+  momV090 = c(2.024273744108, -2.964528864186, -0.705005443869,
+              11.970802316758, -8.981333682367, 4.584965664206,
+              -1.000223531477, -8.833413504388, -693.281285874148),
+  eGaussReference = c(2.101558239755, -1.150128361440, -0.235001814623,
+                      11.468624137134, -3.319711321304, 4.584535279772,
+                      0.371123199476, -3.260867901779, -2.477255628977),
+  eGaussV090 = c(2.101558238557, -1.150128361432, -0.235001814623,
+                 11.468624137128, -3.319711323247, 4.584535279772,
+                 0.371123198903, -3.260867894092, NA))
+
+mixtureTable$mom <- with(mixtureTable,
+                         computeLogTMomOneSided(t, nEff, nu, g=0.2))
+mixtureTable$eGauss <- with(mixtureTable,
+                            computeLogTEGaussOneSided(t, nEff, nu, g=0.2))
+
+round(mixtureTable[, c("t", "nEff", "nu", "momReference", "mom", "momV090",
+                       "eGaussReference", "eGauss", "eGaussV090")], 5)
+```
+
+The last row is the case described above. In rows 5 and 8 the "mom" value of version 0.9.0 differs from the fourth or fifth digit on, due to a rounding step. The "eGauss" value of version 0.9.0 was an integral of ratios of the densities of R, which was accurate where it could be computed, and failed in the last row.
+
+A further check: the two one-sided priors are the two halves of the two-sided prior. Hence, the average of the e-values for "greater" and "less" equals the two-sided e-value, which is available in closed form.
+
+```{r}
+eGreater <- computeTEValuePath(t=-4, nEff=200, nu=30, parameter=0.2,
+                               alternative="greater", eType="mom")
+eLess <- computeTEValuePath(t=-4, nEff=200, nu=30, parameter=0.2,
+                            alternative="less", eType="mom")
+
+(eGreater + eLess)/2
+computeTEValuePath(t=-4, nEff=200, nu=30, parameter=0.2,
+                   alternative="twoSided", eType="mom")
+```
+
+## 5. The z-test and the anova
+
+**The z-test.** As the degrees of freedom grow, the e-values of the t-test tend to those of the z-test with $z = t$, for which closed forms are used:
+
+```{r}
+exp(computeLogTMomOneSided(t=2.3, nEff=15, nu=1e8, g=0.125))
+saviZTestStat(z=2.3, n1=15, parameter=0.125, alternative="greater")$eValue
+```
+
+**The anova and ancova.** The e-value of the one-way anova and ancova averages over a normal prior on the group effects. This average is available in closed form in terms of sums of squares, and needs none of the integrals above. For two groups it is the two-sided "eGauss" e-value of the t-test with the same $g$:
+
+```{r}
+set.seed(2)
+x <- rnorm(14, 0.5)
+y <- rnorm(9)
+
+dat <- data.frame(outcome=c(x, y), group=factor(rep(c("a", "b"), c(14, 9))))
+designObj <- designSaviAnova(deltaMin=0.5, K=2)
+
+saviAnovaOneB(outcome ~ group, data=dat, designObj=designObj,
+              sequential=FALSE)$eValue
+
+tStat <- (mean(x) - mean(y))/sqrt(((13*var(x) + 8*var(y))/21)*(1/14 + 1/9))
+
+computeTEValuePath(t=tStat, nEff=14*9/23, nu=21,
+                   parameter=designObj$parameter,
+                   alternative="twoSided", eType="eGauss")
+```
+
+A "grow" e-value or a relevance test for more than two groups would need the ratio of a noncentral over a central F-density, which is not part of the package.
+
+## 6. Sequences of e-values
+
+A sequential analysis only needs the running sums and the running sums of squares of the data. These yield the sequence of z- or t-statistics, and the functions `computeZEValuePath`, `computeZRelevancePath`, `computeTEValuePath` and `computeTRelevancePath` turn such a sequence into e-values at once.
+
+```{r}
+set.seed(1)
+x <- rnorm(20, 0.4)
+
+n <- seq_along(x)
+runningMean <- cumsum(x)/n
+runningSd <- sqrt((cumsum(x^2) - n*runningMean^2)/(n - 1))
+tPath <- sqrt(n)*runningMean/runningSd
+
+designObj <- designSaviT(deltaMin=0.5, testType="oneSample")
+
+ePath <- computeTEValuePath(t=tPath, nEff=n, nu=n-1,
+                            parameter=designObj$parameter,
+                            alternative="twoSided", eType="mom")
+
+all.equal(ePath, saviTTest(x, designObj=designObj)$eValueVec)
+```
+
+These functions cover "mom", "eGauss" and "grow" for all alternatives. For "imom" and "eCauchy", which need a numerical integration per e-value, they return `NULL`, and the e-values are computed one analysis at a time.
+
+**Two groups.** A two-sample test is run after each observation, in the order in which the observations came in, see the argument `groupOrder` of `saviTTest` and `saviZTest`. Entry $k$ of the path uses the first $n_{1}(k)$ observations of the first group and the first $n_{2}(k)$ of the second, and there is no evidence, e-value 1, as long as one of the groups is empty. If the order is not known, then the two groups are interleaved proportionally:
+
+```{r}
+computeGroupOrder(n1=3, n2=3)
+computeGroupOrder(n1=2, n2=6)
+```
+
+The order only affects the sequence of e-values. The e-value of the full data does not depend on it.
+
+**Designs.** The functions `designSaviT` and `designSaviZ` simulate experiments. For each simulated experiment the e-values of the sample path are computed at once, in stretches that double in length as most experiments stop early, and the stopping time is read off with `findStoppingIndex`.
+
+**Anova, ancova and meta-analysis.** The sequential analyses of `saviAnovaOneB` and `saviAncovaOneB`, and the function `saviIpdMa`, update running sums of squares and cross-products with each observation, from which the e-value follows.

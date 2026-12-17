@@ -177,7 +177,7 @@ saviRelevanceZStat <- function(
     paired=FALSE, sigma=1, eType="grow", relevanceSize=NULL, ...) {
 
   if (is.null(parameter) && is.null(relevanceSize))
-    stop("No parameter, nor minimal mean difference given")
+    saviStop("No parameter, nor minimal mean difference given")
 
   if (is.null(parameter) && !is.null(relevanceSize))
     parameter <- abs(relevanceSize)
@@ -239,6 +239,18 @@ saviRelevanceZStat <- function(
 #' getOption("na.action").
 #' @param sequential a logical indicating whether a sequential
 #' analysis should be performed.
+#' @param groupOrder for a two-sample test, the order in which the
+#' observations came in, which is used for the sequential analysis: either a
+#' vector with one entry per observation, equal to 1 for an observation of
+#' \code{x} and equal to 2 for an observation of \code{y}, or "interleaved".
+#' Default \code{NULL}: with \code{x} and \code{y} the order is not known
+#' and the two groups are interleaved proportionally, see
+#' \code{\link{computeGroupOrder}}; with a formula the rows of the data are
+#' taken as the order of arrival. The test is run after each observation, in
+#' this order, and there is no evidence (e-value 1) as long as one of the
+#' groups is empty. The order only affects the sequence of e-values and the
+#' confidence sequence, the e-value based on all data does not depend on it.
+#' Ignored for one-sample and paired tests.
 #' @param ... further arguments to be passed to or from methods.
 #'
 #' @return Returns an object of class 'saviTest'. An object of class 'saviTest'
@@ -357,7 +369,7 @@ saviZTest <- function(x, ...) {
 saviZTest.default <- function(
     x, y=NULL, paired=FALSE, designObj=NULL,
     ciValue=NULL, maxRoot=10, sequential=NULL,
-    ...) {
+    groupOrder=NULL, ...) {
 
   result <- constructSaviTestObj("Z-Test")
 
@@ -377,45 +389,27 @@ saviZTest.default <- function(
     runningIntersection <- FALSE
 
   ### Def: test type -------
-  if (is.null(y)) {
-    testType <- "oneSample"
+  dataName <- if (is.null(y))
+    deparse1(substitute(x))
+  else
+    paste(deparse1(substitute(x)), "and", deparse1(substitute(y)))
 
-    if (paired)
-      stop("Data error: Paired analysis requested without specifying the second variable")
+  # Note: Checking the arguments is separate from the computations, and
+  # shared by the z- and the t-test
+  checkedInput <- checkSaviZOrTTestInput(
+    "analysisType"="z", "hasSecondSample"=!is.null(y), "paired"=paired,
+    "designObj"=designObj, "ciValue"=ciValue, "wantCi"=TRUE)
 
-    dataName <- deparse1(substitute(x))
-  } else {
-    testType <- if (paired) "paired" else "twoSample"
-
-    dataName <- paste(deparse1(substitute(x)), "and", deparse1(substitute(y)))
-  }
-
-  ### Check: designObj ----
-  if (is.null(designObj)) {
-    designObj <- designSaviZ(0.5, "eType"="mom",
-                             "testType"=testType)
-    designObj[["pilot"]] <- TRUE
-
-    warningMessage <- paste("No designObj given. Default test computed based",
-                            "on a non-local moment prior at +1/2 and - 1/2.")
-    warning(warningMessage)
-  }
-
-  if (designObj[["testName"]] != "Z-Test")
-    warning("The provided design is not constructed for the Z-test,",
-            "please use designSaviZ() instead. The test results might be invalid.")
-
-  if (designObj[["testType"]] != testType)
-    warning('The test type of designObj is "', designObj[["testType"]],
-            '", whereas the data correspond to a testType "', testType, '"')
+  testType <- checkedInput[["testType"]]
+  designObj <- checkedInput[["designObj"]]
 
   sumStats <- computeZTSumStats(
     "x"=x, "y"=y, "sequential"=sequential,
     "varEqual"=TRUE, "paired"=paired,
-    "testType"=testType)
+    "testType"=testType, "groupOrder"=groupOrder)
 
   nEff <- meanObs <- n1 <- n2 <- nEffVec <- meanObsVec <- estimate <-
-    n <- sdObsVec <- nuVec <- NULL
+    n <- sdObsVec <- nuVec <- nVec <- NULL
 
   list2env(sumStats, envir=environment())
 
@@ -424,16 +418,13 @@ saviZTest.default <- function(
   alternative <- designObj[["alternative"]]
   h0 <- designObj[["h0"]]
 
-  if (is.null(ciValue))
-    ciValue <- 1-alpha
-
-  if (ciValue < 0 || ciValue > 1)
-    stop("Can't make a confidence sequence with ciValue < 0 or ciValue > 1, or alpha < 0 or alpha > 1")
+  ciValue <- checkedInput[["ciValue"]]
 
   zStat <- tryOrFailWithNA(sqrt(nEff)*(meanObs - h0)/sigma)
 
   if (is.na(zStat))
-    stop("Could not compute the z-statistic")
+    saviStop("Could not compute the z-statistic",
+             "class"="saviComputationError")
 
   names(zStat) <- "z"
 
@@ -467,29 +458,54 @@ saviZTest.default <- function(
     eRelevanceVec <- eValueVec <- numeric(mIter)
     confSeqMatrix <- matrix(nrow=mIter, ncol=2)
 
-    for (i in seq_along(n1Vec)) {
-      res <- saviZTestStat("z"=zStatVec[i],
-                           "parameter"=designObj[["parameter"]],
-                           "n1"=n1Vec[i], "n2"=n2Vec[i], "sigma"=sigma,
-                           "alternative"=alternative, "paired"=paired,
-                           "eType"=designObj[["eType"]])
-      eValueVec[i] <- unname(res[["eValue"]])
+    emptyGroupVec <- if (testType=="twoSample") (n1Vec==0 | n2Vec==0) else
+      rep(FALSE, mIter)
 
-      if (designObj[["relevanceTest"]]) {
-        relevanceRes <- saviRelevanceZStat("z"=zStatVec[i], "n1"=n1Vec[i], "n2"=n2Vec[i],
-                                    "parameter"=designObj[["relevanceTestSim"]][["parameter"]],
-                                    "sigma"=sigma, "alternative"=designObj[["alternative"]],
-                                    "paired"=paired, "eType"="grow")
-        eRelevanceVec[i] <- unname(relevanceRes[["eValue"]])
+    # Note: Vectorised e-values where available, otherwise NULL
+    eValuePath <- computeZEValuePath(
+      "z"=zStatVec, "nEff"=nEffVec, "parameter"=designObj[["parameter"]],
+      "alternative"=alternative, "sigma"=sigma, "eType"=designObj[["eType"]])
+
+    eRelevancePath <- if (designObj[["relevanceTest"]]) computeZRelevancePath(
+      "z"=zStatVec, "nEff"=nEffVec,
+      "parameter"=designObj[["relevanceTestSim"]][["parameter"]],
+      "alternative"=alternative, "sigma"=sigma)
+
+    for (i in seq_along(n1Vec)) {
+      # Note: No evidence as long as one of the two groups is empty
+      if (emptyGroupVec[i]) {
+        eValueVec[i] <- 1
+        eRelevanceVec[i] <- if (designObj[["relevanceTest"]]) 1 else 0
+        confSeqMatrix[i, ] <- c(-Inf, Inf)
+        next()
       }
 
-      kaas <- computeConfidenceIntervalZ(
-        "nEff"=nEffVec[i], "meanObs"=meanObsVec[i], "parameter"=designObj[["parameter"]],
-        "sigma"=sigma, "ciValue"=ciValue, "alternative"="twoSided",
-        "eType"=designObj[["eType"]], "maxRoot"=maxRoot)
+      if (is.null(eValuePath)) {
+        res <- saviZTestStat("z"=zStatVec[i],
+                             "parameter"=designObj[["parameter"]],
+                             "n1"=n1Vec[i], "n2"=n2Vec[i], "sigma"=sigma,
+                             "alternative"=alternative, "paired"=paired,
+                             "eType"=designObj[["eType"]])
+        eValueVec[i] <- unname(res[["eValue"]])
+      } else {
+        eValueVec[i] <- eValuePath[i]
+      }
 
-      confSeqMatrix[i, ] <- kaas
+      if (designObj[["relevanceTest"]])
+        eRelevanceVec[i] <- eRelevancePath[i]
+
     }
+
+    # Note: The confidence intervals of the whole sequence are computed at
+    # once. There is no interval as long as one of the two groups is empty.
+    #
+    confSeqMatrix <- computeConfidenceIntervalZPath(
+      "nEff"=nEffVec, "meanObs"=meanObsVec,
+      "parameter"=designObj[["parameter"]], "sigma"=sigma,
+      "ciValue"=ciValue, "eType"=designObj[["eType"]], "maxRoot"=maxRoot)
+
+    confSeqMatrix[emptyGroupVec, ] <- rep(c(-Inf, Inf),
+                                          each=sum(emptyGroupVec))
 
 
 
@@ -530,6 +546,12 @@ saviZTest.default <- function(
   result[["confSeqMatrix"]] <- confSeqMatrix
   result[["n1Vec"]] <- n1Vec
   result[["n2Vec"]] <- n2Vec
+  result[["nVec"]] <- nVec
+  result[["groupOrder"]] <- groupOrder
+  result[["paths"]] <- constructSaviTestPaths(
+    "nVec"=nVec, "n1Vec"=n1Vec, "n2Vec"=n2Vec, "groupOrder"=groupOrder,
+    "eValueVec"=eValueVec,
+    "eRelevanceVec"=if (designObj[["relevanceTest"]]) eRelevanceVec)
 
   # result[["eType"]] <- eType
 
@@ -548,6 +570,7 @@ saviZTest.default <- function(
 
   names(result[["statistic"]]) <- "z"
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -557,7 +580,7 @@ saviZTest.default <- function(
 saviZTest.formula <- function(
     formula, data, subset, na.action, ...) {
   if (missing(formula) || (length(formula) != 3L))
-    stop("'formula' missing or incorrect")
+    saviStop("'formula' missing or incorrect")
 
   wantTwoSample <- TRUE
 
@@ -565,7 +588,7 @@ saviZTest.formula <- function(
     if (formula[[3L]] == 1L)
       wantTwoSample <- FALSE
   else
-    stop("'formula' missing or incorrect")
+    saviStop("'formula' missing or incorrect")
 
   matchedCall <- match.call(expand.dots = FALSE)
 
@@ -594,11 +617,18 @@ saviZTest.formula <- function(
     groupingFactor <- factor(modelFrame[[-response]])
 
     if (nlevels(groupingFactor) != 2L)
-      stop("grouping factor must have exactly 2 levels")
+      saviStop("grouping factor must have exactly 2 levels")
 
     dataList <- split(modelFrame[[response]], groupingFactor)
 
-    result <- saviZTest("x"=dataList[[1L]], "y"=dataList[[2L]], ...)
+    # Note: The rows are taken as the order of arrival, unless the user
+    # provides a groupOrder
+    if ("groupOrder" %in% names(list(...))) {
+      result <- saviZTest("x"=dataList[[1L]], "y"=dataList[[2L]], ...)
+    } else {
+      result <- saviZTest("x"=dataList[[1L]], "y"=dataList[[2L]],
+                          "groupOrder"=computeRowGroupOrder(groupingFactor), ...)
+    }
 
     if (length(result[["estimate"]]) == 2L) {
       names(result[["estimate"]]) <- paste("mean in group", levels(groupingFactor))
@@ -746,7 +776,7 @@ computeConfidenceIntervalZ <- function(
     if (!is.null(a) && !is.null(g)) {
       # Note(Alexander): Here normal distribution not centred at null
       if (alternative != "twoSided")
-        stop("One-sided confidence sequences for non-zero centred normal priors not implemented.")
+        saviStop("One-sided confidence sequences for non-zero centred normal priors not implemented.")
 
       width <- sqrt(sigma^2/nEff*
                       (log(1+nEff*g)-2*log(alpha))+(meanObs-a)^2/(1+nEff*g))
@@ -888,7 +918,7 @@ designFreqZ <- function(
 
   beta <- 1-power
 
-  stopifnot(lowN >= 1, highN > lowN, alpha > 0, power >0, power < 1)
+  checkSaviInput(lowN >= 1, highN > lowN, alpha > 0, power >0, power < 1)
 
   testType <- match.arg(testType)
 
@@ -1099,8 +1129,10 @@ designSaviZ <- function(
     relevanceTest=FALSE, relevanceSize=NULL,
     alphaRelevance=NULL, betaDefault=0.2,
     highN=1e4L, wantSampling=TRUE, ...) {
+  preserveSeedOnExit(seed)
 
-  stopifnot(alpha > 0, alpha < 1, sigma > 0, kappa > 0)
+
+  checkSaviInput(alpha > 0, alpha < 1, sigma > 0, kappa > 0)
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -1120,53 +1152,22 @@ designSaviZ <- function(
   #
   #     checkAndReturnEsMinParameterSide("paramToCheck"=0.4, "esMinName"="kappaG", alternative="greater")
   #
-  if (!is.null(parameter)) {
-    if (eType=="grow") {
-      parameter <- checkAndReturnEsMinParameterSide(
-        "paramToCheck"=parameter, "esMinName"="phiS",
-        "alternative"=alternative)
-    } else if (eType=="eGauss") {
-      parameter <- checkAndReturnEsMinParameterSide(
-        "paramToCheck"=parameter, "esMinName"="g",
-        "alternative"=alternative)
-    } else if (eType=="eCauchy") {
-      parameter <- checkAndReturnEsMinParameterSide(
-        "paramToCheck"=parameter, "esMinName"="kappaG",
-        "alternative"=alternative)
-    }
-  }
+  # Note: Checking and completing the arguments is separate from the
+  # computations, and shared by the z- and the t-test
+  checkedInput <- checkDesignSaviZOrTInput(
+    "analysisType"="z", "esMin"=meanDiffMin, "esTrue"=meanDiffTrue,
+    "parameter"=parameter, "power"=power, "beta"=beta, "alpha"=alpha,
+    "alternative"=alternative, "eType"=eType, "sigma"=sigma,
+    "relevanceTest"=relevanceTest, "relevanceSize"=relevanceSize,
+    "alphaRelevance"=alphaRelevance, "betaDefault"=betaDefault)
 
-  if (!is.null(meanDiffMin)) {
-    meanDiffMin <- checkAndReturnEsMinParameterSide(
-      "paramToCheck"=meanDiffMin, "esMinName"="meanDiffMin",
-      "alternative"=alternative)
-
-    if (is.null(meanDiffTrue))
-      meanDiffTrue <- meanDiffMin
-
-    parameter <- matchEParameterWith(
-      "parameter"=parameter, "analysisType"="z",
-      "esMin"=meanDiffMin, "sigma"=sigma,
-      "alternative"=alternative, "eType"=eType)
-  }
-
-  power <- matchPowerWith("power"=power, "beta"=beta)
-
-  if (is.null(beta) && !is.null(power))
-    beta <- 1-power
-
-  if (relevanceTest) {
-    relevanceSize <- matchRelevanceParameterWith(
-      "relevanceSize"=relevanceSize, "esMin"=meanDiffMin,
-      "esTrue"=meanDiffTrue)
-
-    if (is.null(relevanceSize))
-      stop("Can't run a minimal efficacy analysis without relevanceSize or meanDiffMin")
-
-    alphaRelevance <- matchAlphaRelevanceWith(
-      "alphaRelevance"=alphaRelevance, "alpha"=alpha,
-      "power"=power, "betaDefault"=betaDefault)
-  }
+  meanDiffMin <- checkedInput[["esMin"]]
+  meanDiffTrue <- checkedInput[["esTrue"]]
+  parameter <- checkedInput[["parameter"]]
+  power <- checkedInput[["power"]]
+  beta <- checkedInput[["beta"]]
+  relevanceSize <- checkedInput[["relevanceSize"]]
+  alphaRelevance <- checkedInput[["alphaRelevance"]]
 
   designScenario <- NULL
 
@@ -1240,7 +1241,7 @@ designSaviZ <- function(
   }
 
   if (is.null(designScenario)) {
-    stop("Can't design: Please provide this function with either: \n",
+    saviStop("Can't design: Please provide this function with either: \n",
          "(1.a) non-null meanDiffMin, non-null power and NULL nPlan, or \n",
          "(1.b) non-null meanDiffMin, NULL power, and NULL nPlan, or \n",
          "(2) non-null meanDiffMin, NULL power and non-null nPlan, or \n",
@@ -1312,6 +1313,7 @@ designSaviZ <- function(
   result <- Filter(Negate(is.null), result)
   class(result) <- "saviDesign"
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -1340,6 +1342,8 @@ designSaviZ1aWantNPlan <- function(
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     highN=1e4L, ...) {
+  preserveSeedOnExit(seed)
+
 
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
@@ -1392,6 +1396,8 @@ designSaviZ2WantPower <- function(
     wantSamplePaths=TRUE, wantSimData=TRUE,
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
@@ -1521,7 +1527,7 @@ designSaviZ3bWantParameter <- function(
   nEff <- if (is.null(n2) || is.na(n2) || paired==TRUE) n1 else (1/n1+1/n2)^(-1)
 
   if (nEff <= 0)
-    stop(defaultErrorText)
+    saviStop(defaultErrorText)
 
   result <- list("parameter"=NULL, "esMin"=NULL,
                  "nPlan"=nPlan, "ratio"=ratio,
@@ -1553,7 +1559,7 @@ designSaviZ3bWantParameter <- function(
     }
 
     if (sum(is.infinite(ciWidths))==length(ciWidths))
-      stop(defaultErrorText)
+      saviStop(defaultErrorText)
 
     minIndex <- which.min(ciWidths)
 
@@ -1783,7 +1789,7 @@ computeBetaBatchSaviZ <- function(
                               ncp=nEff*meanDiffTrue^2/kappa^2,
                               lower.tail = TRUE)
     } else {
-      stop("Not yet implemented")
+      saviStop("Not yet implemented")
     }
   }
 
@@ -1819,7 +1825,7 @@ computeMinEsBatchSaviZ <- function(
     alternative <- "twoSided"
   }
 
-  stopifnot(nPlan>0)
+  checkSaviInput(nPlan>0)
   alternative <- match.arg(alternative)
   eType <- match.arg(eType)
   testType <- match.arg(testType)
@@ -1830,7 +1836,7 @@ computeMinEsBatchSaviZ <- function(
 
   if (eType=="eCauchy" && nEff > 1e5 || eType=="imom" && nEff > 1e8 ||
       eType=="mom" && alternative %in% c("greater", "less") && nEff > 1e8) {
-    stop('Unable to compute meanDiffMin for eType="', eType, '" with such high sample size(s).')
+    saviStop('Unable to compute meanDiffMin for eType="', eType, '" with such high sample size(s).')
   }
 
   if (nEff > 1e9)
@@ -1973,25 +1979,7 @@ sampleStoppingTimesSaviZ <- function(
     wantSamplePaths=TRUE, wantSimData=TRUE,
     pb=TRUE, seed=NULL, nSim=1e3L, relevanceTest=FALSE,
     relevanceSize=NULL, beta=NULL, alphaRelevance=NULL, ...) {
-
-  stopifnot(alpha > 0, alpha <= 1,
-            is.finite(nMax),
-            is.finite(meanDiffTrue))
-
-  power <- matchPowerWith("power"=power, "beta"=beta)
-
-  if (relevanceTest) {
-    relevanceSize <- matchRelevanceParameterWith(
-      "relevanceSize"=relevanceSize, "esMin"=meanDiffMin,
-      "esTrue"=meanDiffTrue
-    )
-
-    alphaRelevance <- matchAlphaRelevanceWith(
-      "alphaRelevance"=alphaRelevance, "alpha"=alpha, "beta"=1-power
-    )
-
-    stopifnot(alphaRelevance > 0, alphaRelevance < 1)
-  }
+  preserveSeedOnExit(seed)
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -2005,185 +1993,16 @@ sampleStoppingTimesSaviZ <- function(
   testType <- match.arg(testType)
   eType <- match.arg(eType)
 
-  result <- constructSampleStoppingTimesList(
-    "nSim"=nSim, "nMax"=nMax,
-    "wantEValuesAtNMax"=wantEValuesAtNMax,
-    "wantSamplePaths"=wantSamplePaths)
-
-  # Note: The data are sampled on the side of the alternative, thus, with a
-  # negative effect for alternative "less". The null (an effect of zero) is
-  # not affected.
-  #
-  meanDiffTrue <- abs(meanDiffTrue)
-
-  if (alternative=="less")
-    meanDiffTrue <- -meanDiffTrue
-
-  meanDiffMin <- if (is.null(meanDiffMin)) abs(meanDiffTrue) else abs(meanDiffMin)
-
-  parameter <- matchEParameterWith(
-    "parameter"=parameter, "analysisType"="z",
-    "esMin"=meanDiffMin, "sigma"=sigma,
-    "alternative"=alternative, "eType"=eType
-  )
-
-  relevanceTestSim <- NULL
-
-  if (relevanceTest) {
-    relevanceParameter <- matchRelevanceParameterWith(
-      "relevanceSize"=relevanceSize,
-      "esMin"=meanDiffMin, "esTrue"=meanDiffTrue)
-
-    relevanceTestSim <-
-      list("eValuesStopped"=Matrix::sparseVector(x=0, i=1, length=nSim),
-           "samplePaths"=result[["samplePaths"]],
-           "stoppingTimes"=Matrix::sparseVector(x=0, i=1, length=nSim),
-           "parameter"=relevanceParameter, "alpha"=alphaRelevance)
-  }
-
-  if (testType=="twoSample" && length(nMax)==1) {
-    nMax <- c(nMax, ceil(ratio*nMax))
-    n1Max <- nMax[1]
-    n2Max <- nMax[2]
-    ratio <- nMax[2]/nMax[1]
-  } else if (testType %in% c("paired", "oneSample")){
-    n1Max <- nMax[1]
-    n2Max <- NULL
-    nMax <- n1Max
-    ratio <- 1
-  }
-
-  if (pb)
-    pbSavi <- utils::txtProgressBar(style=3, title="Savi test threshold crossing")
-
-  tempN <- defineTTestN("lowN"=1, "highN"=nMax[1], "ratio"=ratio, "testType"=testType)
-
-  n1Vector <- tempN[["n1"]]
-  n2Vector <- tempN[["n2"]]
-  nEffVector <- tempN[["nEff"]]
-
-  simData <- generateNormalData("nPlan"=nMax, "nSim"=nSim, "deltaTrue"=meanDiffTrue/kappa,
-                                "sigma"=kappa, "paired"=FALSE, "seed"=seed)
-
-  for (sim in seq_along(result[["stoppingTimes"]])) {
-    if (testType %in% c("oneSample", "paired")) {
-      x1 <- simData[["dataGroup1"]][sim, ]
-      x1BarVector <- 1/(n1Vector)*cumsum(x1)
-      zVector <- sqrt(n1Vector)*x1BarVector/sigma
-    } else {
-      x1 <- simData[["dataGroup1"]][sim, ]
-      x1BarVector <- 1/(n1Vector)*cumsum(x1)
-      x1BarVector <- x1BarVector[n1Vector]
-
-      x2 <- simData[["dataGroup2"]][sim, ]
-      x2Cumsum <- cumsum(x2)[n2Vector]
-      x2BarVector <- 1/n2Vector*x2Cumsum
-
-      zVector <- sqrt(nEffVector)*(x1BarVector - x2BarVector)/sigma
-    }
-
-    if (wantEValuesAtNMax) {
-      tempResult <- saviZTestStat("z"=zVector[length(zVector)],
-                                  "parameter"=parameter,
-                                  "n1"=nMax[1], n2=nMax[2],
-                                  "alternative"=alternative, "sigma"=sigma,
-                                  "eType"=eType)
-      result[["eValuesAtNMax"]][sim] <- tempResult[["eValue"]]
-    }
-
-    for (j in seq_along(n1Vector)) {
-      tempResult <- saviZTestStat("z"=zVector[j], "parameter"=parameter,
-                                  "n1"=n1Vector[j], "n2"=n2Vector[j],
-                                  "alternative"=alternative, "sigma"=sigma,
-                                  "eType"=eType)
-
-      evidenceNow <- tempResult[["eValue"]]
-
-      if (wantSamplePaths)
-        result[["samplePaths"]][sim, j] <- evidenceNow
-
-      if (evidenceNow >= 1/alpha) {
-        result[["stoppingTimes"]][sim] <- n1Vector[j]
-        result[["eValuesStopped"]][sim] <- evidenceNow
-
-        break()
-      }
-
-      # TODO(Alexander): Here use reciprocal as evidence for the null
-      #
-      # if (relevanceTest && !isTRUE(growFutility) && evidenceNow < beta) {
-      #   result[["stoppingTimes"]][sim] <- n1Vector[j]
-      #   result[["eValuesStopped"]][sim] <- evidenceNow
-      #   result[["stoppedVector"]][sim] <- -1
-      #
-      #   if (wantSamplePaths) {
-      #     result[["samplePaths"]][sim, j:nMax[1]] <- evidenceNow
-      #   }
-      #
-      #   break()
-      # }
-
-      if (relevanceTest) {
-        relevanceRes <- saviRelevanceZStat(
-          "z"=zVector[j], "parameter"=relevanceParameter,
-          "n1"=n1Vector[j], "n2"=n2Vector[j],
-          "alternative"=alternative,
-          "sigma"=sigma, "eType"="grow")
-
-        relevanceEValue <- relevanceRes[["eValue"]]
-
-        if (wantSamplePaths)
-          relevanceTestSim[["samplePaths"]][sim, j] <- relevanceEValue
-
-        if (relevanceEValue < alphaRelevance) {
-          result[["breakVector"]][sim] <- -1
-          result[["stoppingTimes"]][sim] <- nMax
-
-          relevanceTestSim[["stoppingTimes"]][sim] <- n1Vector[j]
-          relevanceTestSim[["eValuesStopped"]][sim] <- relevanceEValue
-
-          break()
-        }
-      }
-
-      # Note(Alexander): If passed maximum nPlan[1] stop.
-      #   For power calculations if beyond nPlan[1], then set to Inf, doesn't matter for the quantile
-      #
-      if (n1Vector[j] >= nMax[1]) {
-        result[["stoppingTimes"]][sim] <- n1Vector[j]
-        result[["breakVector"]][sim] <- 1
-        result[["eValuesStopped"]][sim] <- evidenceNow
-        break()
-      }
-    }
-
-    if (pb)
-      utils::setTxtProgressBar(pbSavi, "value"=sim/nSim, "title"="Trials")
-  }
-
-  if (pb)
-    close(pbSavi)
-
-  result[["parameter"]] <- parameter
-  result[["n1Vector"]] <- n1Vector
-  result[["ratio"]] <- ratio
-
-  if (wantSimData)
-    result[["simData"]] <- simData
-
-  if (wantSamplePaths) {
-    samplePaths <- result[["samplePaths"]]
-    samplePaths[is.na(samplePaths)] <- 0
-    result[["samplePaths"]] <- Matrix::Matrix(samplePaths, sparse=TRUE)
-
-    if (relevanceTest) {
-      relevanceSamplePaths <- relevanceTestSim[["samplePaths"]]
-      relevanceSamplePaths[is.na(relevanceSamplePaths)] <- 0
-      relevanceTestSim[["samplePaths"]] <- Matrix::Matrix(relevanceSamplePaths, sparse=TRUE)
-    }
-  }
-
-  result[["relevanceTestSim"]] <- relevanceTestSim
+  # Note: The z- and the t-test share one sampler
+  result <- sampleStoppingTimesSaviZOrT(
+    "analysisType"="z", "esTrue"=meanDiffTrue, "esMin"=meanDiffMin,
+    "alpha"=alpha, "alternative"=alternative, "testType"=testType,
+    "ratio"=ratio, "parameter"=parameter, "nMax"=nMax, "eType"=eType,
+    "wantEValuesAtNMax"=wantEValuesAtNMax, "power"=power,
+    "wantSamplePaths"=wantSamplePaths, "wantSimData"=wantSimData,
+    "sigma"=sigma, "kappa"=kappa, "pb"=pb, "seed"=seed, "nSim"=nSim,
+    "relevanceTest"=relevanceTest, "relevanceSize"=relevanceSize,
+    "beta"=beta, "alphaRelevance"=alphaRelevance, ...)
 
   return(result)
 }
@@ -2214,6 +2033,8 @@ computePowerSaviZ <- function(
     wantSamplePaths=TRUE, wantSimData=TRUE,
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim, ...) {
+  preserveSeedOnExit(seed)
+
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -2293,6 +2114,8 @@ computeNPlanSaviZ <- function(
     pb=TRUE, seed=NULL, nSim=1e3L, nBoot=nSim,
     relevanceTest=FALSE, relevanceSize=NULL, alphaRelevance=NULL,
     highN=1e4L, ...) {
+  preserveSeedOnExit(seed)
+
 
   # TODO(Alexander): Remove in v0.9.3
   #
@@ -2366,7 +2189,7 @@ computeNPlanSaviZ <- function(
 computeNEff <- function(n, testType=c("oneSample", "paired", "twoSample"), silent=TRUE) {
   testType <- match.arg(testType)
 
-  stopifnot(all(n > 0))
+  checkSaviInput(all(n > 0))
 
   if (testType=="oneSample") {
     if (length(n) > 1)
@@ -2389,7 +2212,7 @@ computeNEff <- function(n, testType=c("oneSample", "paired", "twoSample"), silen
     }
   } else if (testType=="twoSample") {
     if (length(n) == 1)
-      stop("Two sample design specified, but only one sample size provided")
+      saviStop("Two sample design specified, but only one sample size provided")
 
     n1 <- n[1]
     n2 <- n[2]
@@ -2455,7 +2278,7 @@ pValueZTest <- function(x, y=NULL, paired=FALSE, ciValue=NULL,
     n2 <- NULL
 
     if (paired)
-      stop("Data error: Paired analysis requested without specifying the second variable")
+      saviStop("Data error: Paired analysis requested without specifying the second variable")
 
     meanObs <- estimate <- mean(x)
 
@@ -2467,7 +2290,7 @@ pValueZTest <- function(x, y=NULL, paired=FALSE, ciValue=NULL,
 
     if (paired) {
       if (n1 != n2)
-        stop("Data error: Error in complete.cases(x, y): Paired analysis requested, ",
+        saviStop("Data error: Error in complete.cases(x, y): Paired analysis requested, ",
              "but the two samples are not of the same size.")
 
       testType <- "paired"
@@ -2491,12 +2314,13 @@ pValueZTest <- function(x, y=NULL, paired=FALSE, ciValue=NULL,
     ciValue <- 1-alpha
 
   if (ciValue < 0 || ciValue > 1)
-    stop("Can't make a confidence sequence with ciValue < 0 or ciValue > 1, or alpha < 0 or alpha > 1")
+    saviStop("Can't make a confidence sequence with ciValue < 0 or ciValue > 1, or alpha < 0 or alpha > 1")
 
   zStat <- tryOrFailWithNA(sqrt(nEff)*(meanObs - h0)/sigma)
 
   if (is.na(zStat))
-    stop("Could not compute the z-statistic")
+    saviStop("Could not compute the z-statistic",
+             "class"="saviComputationError")
 
   names(zStat) <- "z"
 

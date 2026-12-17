@@ -2,6 +2,7 @@
 % Please edit documentation in R/plotMetaHelpers.R
 \name{saviMetaPlotStyle}
 \alias{saviMetaPlotStyle}
+\alias{saviPlotStyle}
 \title{Style of the Plots of the Savi Meta-Analyses}
 \usage{
 saviMetaPlotStyle(
@@ -23,6 +24,8 @@ saviMetaPlotStyle(
   labelCexFactor = 0.65,
   maxUnitsAsLines = 12L
 )
+
+saviPlotStyle(...)
 }
 \arguments{
 \item{overColour}{colour of the e-values of the units (sites or studies)
@@ -71,6 +74,9 @@ to that of the legend.}
 \item{maxUnitsAsLines}{integer, with more units than this their paths are
 summarised by a band, and only the units that reach their threshold are
 shown as lines with their names.}
+
+\item{...}{for \code{saviPlotStyle()}: the arguments of
+\code{saviMetaPlotStyle()}.}
 }
 \value{
 a list of class 'saviMetaPlotStyle'.
@@ -80,9 +86,14 @@ Sets the style shared by \code{\link{plot.saviIpdMa}()} and
 \code{\link{plot.saviMa}()}, which also plots the result of
 \code{\link{saviNma}()}. The style can be given to a single plot with its
 argument \code{style}, or set for all these plots at once with
-\code{options(safestats.metaPlotStyle=saviMetaPlotStyle(...))}.
+\code{options(safestats.plotStyle=saviPlotStyle(...))}.
 }
 \details{
+\code{saviPlotStyle()} is the same function under a general name: the
+style is shared by the plots of the meta-analyses and by the plots of
+'saviTest' and 'saviDesign' objects, of which it sets the colours. The
+option \code{safestats.metaPlotStyle} is still honoured.
+
 In these plots the colour of a path shows its outcome: a path that does
 not reach its threshold has the continue colour, an e-value that reaches
 its threshold the over colour, and an e-relevance value that falls to its

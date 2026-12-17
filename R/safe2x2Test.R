@@ -108,7 +108,7 @@ designSaviTwoProportions <- function(na, nb,
   alternativeRestriction <- match.arg(alternativeRestriction)
 
   if (alternativeRestriction %in% c("difference", "logOddsRatio") & !is.numeric(delta)) {
-    stop("Provide numeric value for divergence measure when testing with restriction: a difference or log Odds ratio")
+    saviStop("Provide numeric value for divergence measure when testing with restriction: a difference or log Odds ratio")
   }
 
   note <- NULL
@@ -131,11 +131,11 @@ designSaviTwoProportions <- function(na, nb,
   } else {
     #user provided manually: perform checks
     if (!all(c("betaA1", "betaA2", "betaB1", "betaB2") %in% names(hyperParameterValues))) {
-      stop("Provide hyperparameters as a named list for betaA1, betaA2, betaB1 and betaB2, see help file.")
+      saviStop("Provide hyperparameters as a named list for betaA1, betaA2, betaB1 and betaB2, see help file.")
     }
 
     if (any(hyperParameterValues <= 0)) {
-      stop("Provide Beta prior hyperparameter values that yield a proper prior: parameters should be > 0.")
+      saviStop("Provide Beta prior hyperparameter values that yield a proper prior: parameters should be > 0.")
     }
 
     # Note(Alexander): Fix order for printing
@@ -186,11 +186,11 @@ designSaviTwoProportions <- function(na, nb,
                                     alternativeRestriction = alternativeRestriction,
                                     alpha = alpha, beta = beta, M = M, maxSimStoptime = nBlocksPlan)
     if (length(delta) == 0) {
-      stop("For this sample size and power, no effect size below deltamax yielded the desired power")
+      saviStop("For this sample size and power, no effect size below deltamax yielded the desired power")
     }
   } else {
     #also includes scenario 1b: only delta known, raise error
-    stop("Provide two of nBlocksPlan, delta and power, or only nBlocksPlan for a pilot with default settings.")
+    saviStop("Provide two of nBlocksPlan, delta and power, or only nBlocksPlan for a pilot with default settings.")
   }
 
   #in the scenario's we accept now, there always is an nBlocksPlan not null
@@ -233,6 +233,7 @@ designSaviTwoProportions <- function(na, nb,
                  "note" = note)
   class(result) <- "saviDesign"
 
+  result <- completeSaviObj(result)
   return(result)
 }
 
@@ -299,12 +300,12 @@ designSaviTwoProportions <- function(na, nb,
 saviTwoProportionsTest <- function(ya, yb, designObj = NULL, wantConfidenceSequence = FALSE, ciValue = NULL,
                                    confidenceBoundGridPrecision = 20, logOddsConfidenceSearchBounds = c(0.01, 5), pilot = FALSE) {
   if (is.null(designObj) & !pilot) {
-    stop("Please provide a savi 2x2 design object, or run the function with pilot=TRUE.",
+    saviStop("Please provide a savi 2x2 design object, or run the function with pilot=TRUE.",
          "A design object can be obtained by running designSaviTwoProportions().")
   }
 
   if (length(ya) != length(yb)) {
-    stop("Can only process complete data blocks: provide vectors with numbers of positive observations per timepoint,",
+    saviStop("Can only process complete data blocks: provide vectors with numbers of positive observations per timepoint,",
          "see example in helpfile.")
   }
 
@@ -314,7 +315,7 @@ saviTwoProportionsTest <- function(ya, yb, designObj = NULL, wantConfidenceSeque
   }
 
   if (any(ya > designObj[["nPlan"]][["na"]] | ya < 0) | any(yb > designObj[["nPlan"]][["nb"]] | yb < 0)) {
-    stop("Provided sample sizes within blocks, na and nb, do not match provided ya and yb.")
+    saviStop("Provided sample sizes within blocks, na and nb, do not match provided ya and yb.")
   }
 
   eValue <- calculateSequential2x2E(aSample = ya, bSample = yb,
@@ -412,7 +413,7 @@ savi.prop.test <- function(ya, yb, designObj = NULL, wantConfidenceSequence = FA
 
   if (!is.null(saviTestResult[["message"]])) {
     #saviTwoProportionsTest has thrown an error - return neatly, as from this call
-    stop(saviTestResult[["message"]])
+    saviStop(saviTestResult[["message"]])
   } else {
     return(saviTestResult)
   }
@@ -905,6 +906,7 @@ simulateIncorrectStoppingTimesFisher <- function(thetaA, thetaB, alpha,
   #setup
   stoppingTimes <- rejections <- numeric(M)
   numberForSeed <- ifelse(is.null(numberForSeed), Sys.time(), numberForSeed)
+  preserveSeedOnExit(numberForSeed)
   set.seed(numberForSeed)
 
   groupSizeVecA <- (1:maxSimStoptime)*na
@@ -1118,6 +1120,7 @@ simulateCoverageDifferenceTwoProportions <- function(successProbabilityA,
                                                         M = 1000,
                                                         numberForSeed = NA){
   if (!is.na(numberForSeed)) {
+    preserveSeedOnExit(numberForSeed)
     set.seed(numberForSeed)
   }
 
@@ -1365,11 +1368,11 @@ calculateEValuesForOddsDeltaGrid <- function(ya, yb, na, nb,
                                              runningIntersection = TRUE,
                                              stopAfterBoundHasBeenFound = FALSE){
   if (lowerBound & any(c(deltaStart, deltaStop) < 0)) {
-    stop("Cannot check for negative bound values when assessing lower bound.")
+    saviStop("Cannot check for negative bound values when assessing lower bound.")
   }
 
   if (!lowerBound & any(c(deltaStart, deltaStop) > 0)) {
-    stop("Cannot check for positive bound values when assessing upper bound.")
+    saviStop("Cannot check for positive bound values when assessing upper bound.")
   }
 
   deltaVector <- seq(deltaStart, deltaStop, length.out = precision)
@@ -1473,16 +1476,16 @@ calculateSequential2x2E <- function(aSample, bSample,
   #these errors should all be caught in the export level function
   #but remain here now for testing purposes
   if (restriction %in% c("difference", "logOddsRatio") & !is.numeric(delta)) {
-    stop("Provide numeric value for divergence measure: a difference or log Odds ratio")
+    saviStop("Provide numeric value for divergence measure: a difference or log Odds ratio")
   }
 
   if (length(aSample) != length(bSample)) {
-    stop("Can only process complete data blocks: provide vectors with numbers of positive observations per timepoint,",
+    saviStop("Can only process complete data blocks: provide vectors with numbers of positive observations per timepoint,",
          "see example in helpfile.")
   }
 
   if (any(aSample > na | aSample < 0) | any(bSample > nb | bSample < 0)) {
-    stop("Provided sample sizes within blocks, na and nb, do not match provided aSample and bSample.")
+    saviStop("Provided sample sizes within blocks, na and nb, do not match provided aSample and bSample.")
   }
 
   #unpack the prior values
@@ -1620,7 +1623,7 @@ simulateWorstCaseQuantileTwoProportions <- function(na, nb, priorValues,
     #check if provided thetaAMin and thetaAMax both comply with delta
     if (restriction %in% c("none", "difference") &
         !all(c(thetaAMin, thetaAMax) + delta < 1 & c(thetaAMin, thetaAMax) + delta > 0)) {
-      stop("Prior knowledge on proportion in control group does not comply with expected difference",
+      saviStop("Prior knowledge on proportion in control group does not comply with expected difference",
            " in proportions between groups: proportions >1 or <0.")
     }
 
@@ -1646,7 +1649,7 @@ simulateWorstCaseQuantileTwoProportions <- function(na, nb, priorValues,
   stoppingTimesWorstCase <- stopEsWorstCase <- finalEsWorstCase <- numeric(M)
 
   message(paste("Simulating E values and stopping times for divergence between groups of ", delta))
-  pbSavi <- utils::txtProgressBar(style=1)
+  pbSavi <- createSaviProgressBar(TRUE, style=1)
   for (t in seq_along(thetaAVec)) {
     stoppingTimes <- stopEs <- finalEs <- numeric(M)
 
@@ -1678,7 +1681,7 @@ simulateWorstCaseQuantileTwoProportions <- function(na, nb, priorValues,
       stoppingTimes[i] <- simResult [["stopTime"]]
       stopEs[i] <- simResult[["stopE"]]
       finalEs[i] <- simResult[["finalE"]]
-      utils::setTxtProgressBar(pbSavi, value=((t-1)*M+i)/(length(thetaAVec)*M))
+      pbSavi[["update"]](((t-1)*M+i)/(length(thetaAVec)*M))
     }
 
     #get the quantile for (1-b) power
@@ -1702,7 +1705,7 @@ simulateWorstCaseQuantileTwoProportions <- function(na, nb, priorValues,
       finalEsWorstCase <- finalEs
     }
   }
-  close(pbSavi)
+  pbSavi[["close"]]()
 
   #bootstrapping to estimate standard deviation of metrics
   if (expectedStopTime) {

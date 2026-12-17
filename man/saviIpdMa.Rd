@@ -29,6 +29,7 @@ saviIpdMa(dat, ...)
   covariateCols = NULL,
   sigma = NULL,
   timeCol = NULL,
+  wantPrepared = FALSE,
   ...
 )
 
@@ -96,6 +97,10 @@ are put in order of arrival before the analysis, for instance a date.
 \code{NULL} (default) means that the rows are already in order of
 arrival. With timeCol the column index of the paths refers to the ordered
 rows.}
+
+\item{wantPrepared}{logical, for internal use by
+\code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
+returned, and no analysis is run. Default \code{FALSE}.}
 
 \item{formula}{a formula that states the columns of data to use, of which
 the part after the bar is the site, for instance

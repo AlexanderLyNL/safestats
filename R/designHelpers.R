@@ -94,6 +94,7 @@ designSavi1aHelper <- function(
 
   result[["relevanceTestSim"]] <- samplingResult[["relevanceTestSim"]]
   result[["simData"]] <- samplingResult[["simData"]]
+  result[["allocation"]] <- samplingResult[["allocation"]]
 
   # Note: The sampling stops at nPlanBatch, which is based on esMin. If the
   # data are sampled with a smaller effect, then the targeted power need not
@@ -183,6 +184,7 @@ designSavi2Helper <- function(
 
   result[["simData"]] <- samplingResult[["simData"]]
   result[["relevanceTestSim"]] <- samplingResult[["relevanceTestSim"]]
+  result[["allocation"]] <- samplingResult[["allocation"]]
 
   return(result)
 }
@@ -215,10 +217,10 @@ computeBootObj <- function(
 
   if (objType=="power") {
     if (is.null(nPlan) || nPlan <= 0)
-      stop("Please provide an nPlan > 0")
+      saviStop("Please provide an nPlan > 0")
 
     times <- values
-    stopifnot(nPlan > 0)
+    checkSaviInput(nPlan > 0)
 
     bootObj <- try(
       boot::boot(times, function(x, idx) {
@@ -239,10 +241,10 @@ computeBootObj <- function(
     }
   } else if (objType=="beta") {
     if (is.null(nPlan) || nPlan <= 0)
-      stop("Please provide an nPlan > 0")
+      saviStop("Please provide an nPlan > 0")
 
     times <- values
-    stopifnot(nPlan > 0)
+    checkSaviInput(nPlan > 0)
 
     bootObj <- try(
       boot::boot(times, function(x, idx) {
@@ -263,7 +265,7 @@ computeBootObj <- function(
     }
   } else if (objType =="betaFromEValues") {
     if (is.null(alpha) || alpha <= 0 || alpha >= 1)
-      stop("Please provide an alpha in (0, 1)")
+      saviStop("Please provide an alpha in (0, 1)")
 
     eValues <- values
 
@@ -290,7 +292,7 @@ computeBootObj <- function(
   } else if (objType=="nPlan") {
     if (is.null(beta)) {
       if (is.null(power) || power <= 0 || power >= 1)
-        stop("Please provide a targeted power in (0, 1)")
+        saviStop("Please provide a targeted power in (0, 1)")
     }
 
     times <- values
@@ -315,7 +317,7 @@ computeBootObj <- function(
 
   } else if (objType=="nMean") {
     if (is.null(nPlan[1]) || nPlan[1] <= 0)
-      stop("Please provide a positive nPlan")
+      saviStop("Please provide a positive nPlan")
 
     times <- values
 
@@ -340,7 +342,7 @@ computeBootObj <- function(
     }
   } else if (objType=="logImpliedTarget") {
     eValues <- values
-    stopifnot(eValues > 0)
+    checkSaviInput(eValues > 0)
 
     bootObj <- try(
       boot::boot(eValues, function(x, idx) {
@@ -428,6 +430,7 @@ computeNPlanBootstrapper <- function(
                  "samplePaths"=samplingResult[["samplePaths"]],
                  "breakVector"=samplingResult[["breakVector"]],
                  "simData"=samplingResult[["simData"]],
+                 "allocation"=samplingResult[["allocation"]],
                  "relevanceTestSim"=samplingResult[["relevanceTestSim"]])
 }
 
@@ -474,6 +477,7 @@ computeBetaBootstrapper <- function(
                  "samplePaths"=samplingResult[["samplePaths"]],
                  "breakVector"=samplingResult[["breakVector"]],
                  "simData"=samplingResult[["simData"]],
+                 "allocation"=samplingResult[["allocation"]],
                  "parameter"=parameter, "relevanceTestSim"=samplingResult[["relevanceTestSim"]])
 
   return(result)
@@ -520,6 +524,7 @@ computePowerBootstrapper <- function(
                  "samplePaths"=samplingResult[["samplePaths"]],
                  "breakVector"=samplingResult[["breakVector"]],
                  "simData"=samplingResult[["simData"]],
+                 "allocation"=samplingResult[["allocation"]],
                  "parameter"=parameter, "relevanceTestSim"=samplingResult[["relevanceTestSim"]])
 
   return(result)
@@ -585,7 +590,7 @@ matchAlphaRelevanceWith <- function(alphaRelevance, alpha=NULL, power=NULL, beta
     alphaRelevance <- min(alphaRelevance, alpha)
 
   if (!is.null(alphaRelevance)) {
-    stopifnot(alphaRelevance > 0, alphaRelevance < 1)
+    checkSaviInput(alphaRelevance > 0, alphaRelevance < 1)
     return(alphaRelevance)
   }
 
@@ -593,12 +598,12 @@ matchAlphaRelevanceWith <- function(alphaRelevance, alpha=NULL, power=NULL, beta
     return(alpha)
 
   if (!is.null(power)) {
-    stopifnot(power > 0, power < 1)
+    checkSaviInput(power > 0, power < 1)
     return(1-power)
   }
 
   if (!is.null(beta) && length(beta)!=0) {
-    stopifnot(beta >0, beta < 1)
+    checkSaviInput(beta >0, beta < 1)
     return(beta)
   }
 
@@ -652,7 +657,7 @@ matchEParameterWith <- function(
       parameter <- switch(eType,
                           "mom"=1/2*esMin^2,
                           "eGauss"=esMin^2,
-                          "imom"=abs(esMin),
+                          "imom"=esMin^2,
                           "eCauchy"=abs(esMin),
                           "grow"=abs(esMin))
     }
@@ -713,7 +718,7 @@ matchEsMinWith <- function(parameter, analysisType=c("z", "t"),
     esMin <- switch(eType,
                     "mom"=sqrt(2*parameter),
                     "eGauss"=sqrt(parameter),
-                    "imom"=abs(parameter),
+                    "imom"=sqrt(parameter),
                     "eCauchy"=abs(parameter),
                     "grow"=abs(parameter))
   }

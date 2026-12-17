@@ -1,3 +1,152 @@
+# safestats 0.9.1
+
+## New
+
+- **imom for the t-test.** `designSaviT(eType="imom")` and the resulting
+  `saviTTest()` now work (they failed with "Can't compute the batched planned
+  sample size"). The e-value integrates the ratio of the noncentral to the
+  central t-density over the inverse moment prior on the standardised effect
+  size, `computeLogTImom()` (adaptive) and `computeLogTImomPath()`
+  (vectorised, used for sample paths and designs). The parameter is
+  tau = deltaMin^2, so that the modes of the prior are at plus and minus
+  deltaMin, as for the z-test. (Before, the never-working t-test code mapped
+  deltaMin to tau = |deltaMin|.) A design with imom takes roughly a minute
+  per 1,000 simulations, about twenty times longer than with mom.
+- **Least favourable g for the anova.** `designSaviAnova()`,
+  `designSaviAncova()` and `computeGAnova()` gain
+  `deltaMinRule=c("oneGroup", "leastFavourable")`. The default is unchanged
+  (one group differs by deltaMin from the rest, g = 2 deltaMin^2/K). With
+  "leastFavourable" a single deltaMin is the smallest pairwise difference
+  worth detecting, and g = deltaMin^2/(K-1), the value for one group at 0,
+  one at deltaMin and the others halfway.
+
+## Refactoring for use by other code (such as a JASP module)
+
+- **One format for sequential results.** Every sequential test (t, z, anova,
+  ancova, logrank, two proportions) now stores `paths`, a data frame with one
+  row per analysis and the columns index, time, n1, n2, group, logE,
+  logERelevance, lower and upper. `saviPaths()` returns it, also for objects
+  made with earlier versions. For the two-sample t- and z-test `paths` gained
+  the columns time, lower and upper, and the column group moved.
+- **Labels in the object.** 'saviTest' and 'saviDesign' objects store
+  `labels` (axis, estimate and statistic names). `computeSaviLabels()` is the
+  one place where they are defined, `getSaviLabels()` returns them and derives
+  them for old objects. The plots use them, so changing `x$labels` relabels a
+  plot.
+- **Errors have classes.** All errors raised by the package are signalled with
+  `saviStop()` and have class "saviError"; errors about arguments or data also
+  "saviInputError", failed computations "saviComputationError". The messages
+  are unchanged. `stopifnot()` is replaced by `checkSaviInput()`.
+- **Validation separate from computation.** The checks of the main functions
+  are functions of their own, which check and complete the input without
+  computing or simulating, and which the main functions call:
+  `checkDesignSaviZOrTInput()` (designs of the z- and t-test),
+  `checkSaviZOrTTestInput()` (the z- and t-test), `checkSaviLogrankDesign()`,
+  `checkSaviLogrankData()` and `checkSaviLogrankTestInput()` (logrank test),
+  `checkSaviOneWayFormula()` and `checkSaviOneWayModelFrame()` (anova and
+  ancova), `checkSaviMaSettings()`, `checkSaviMaData()` and
+  `checkSaviMaInput()` (saviMa), `checkSaviNmaSettings()` and
+  `checkSaviNmaData()` (saviNma), `checkGenerateIpdDataInput()` and
+  `checkSaviIpdMaInput()`. What stays in the main functions is reading the
+  variables from the formula, the data frame or the calling environment.
+  In `saviNma()` the checks per study (one arm, the same treatment twice, a
+  treatment compared with itself) are now done before any computation.
+- **One sampler for the z- and the t-test.** `sampleStoppingTimesSaviT()` and
+  `sampleStoppingTimesSaviZ()` are now thin wrappers of
+  `sampleStoppingTimesSaviZOrT()`, with `computeZOrTStatPath()` as the kernel
+  in which the tests differ. Results for a given seed are unchanged.
+- **Computing split from drawing.** `computeSaviDesignPlotData()` and
+  `computeSaviTestPlotData()` return what the plots of a design and of a test
+  show (histogram bins, the paths with their outcome, end points, thresholds,
+  quantiles, legend percentages, default scale and limits, the finite
+  confidence sequence) as data. `plot.saviDesign()`, `ggplotSaviDesign()`,
+  `plot.saviTest()` and `ggplotSaviTest()` only draw from these, so the base
+  and ggplot2 versions cannot drift apart, and another front end can draw its
+  own figure. A design in which no simulated experiment rejects used to stop
+  with "dim(X) must have a positive length" halfway the base plot; it is now
+  drawn.
+- **Seeds do not leak.** A function called with `seed` leaves the random
+  number generator of the session as it found it (`preserveSeedOnExit()`).
+  Results for a given seed are unchanged. `generateSurvData(seed=NULL)` no
+  longer re-initialises the generator, so it now respects a `set.seed()` by
+  the user.
+- **No console side effects.** Progress bars go through
+  `createSaviProgressBar()`: silent with `pb=FALSE`, and replaceable with
+  `options(safestats.progressBar=function(title) list(update=, close=))`. A
+  stray `print("TODO")` in the logrank design was removed.
+* Added:
+  - R/vectorisedEValues.R: e-values of a whole sequence of z- or t-statistics 
+  at once, computeZEValuePath(), computeZRelevancePath(), 
+  computeTEValuePath() and computeTRelevancePath(), built on 
+  computeLogNoncentralTRatio() and computeLogTOneSidedMixture(). See the 
+  vignette "Technical note: Computing the e-values of the t-test" for the 
+  method, the checks and the reference values, which are also pinned in 
+  tests/testthat/test-referenceValuesTTest.R.
+  - saviTTest() and saviZTest() gain the argument groupOrder, the order in 
+  which the observations of a two-sample test came in, and return paths (one 
+  row per observation, as saviIpdMa()), nVec and groupOrder. 
+  computeGroupOrder() gives the default order.
+  - plot() of a two-sample 'saviTest' object gains the argument 
+  wantAllocation, which shows which group each observation came from.
+  - plot() of a 'saviTest' object gains the argument type: "joint" (default, 
+  as before), "split" for the e-values and the e-relevance values in 
+  separate panels, or "eValue" or "eRelevance" for one of these. The panels 
+  are drawn with the same code as the plots of the meta-analyses.
+  - saviPlotStyle(), the style shared by the plots of 'saviTest' and 
+  'saviDesign' objects and of the meta-analyses, which can be set for all 
+  plots with options(safestats.plotStyle=saviPlotStyle(...)). It is 
+  saviMetaPlotStyle() under a general name. The plots of 'saviTest' and 
+  'saviDesign' objects gain the argument style.
+  - simulateIpdMaOrders() and simulateMaOrders() redo a meta-analysis for 
+  random orders of the participants or of the studies. For the t- and z-tests 
+  with "mom", "eGauss" and "grow" the analysis of an order is computed with 
+  vector operations, and equals saviIpdMa() on the reordered data.
+  - computeConfidenceIntervalTPath() and computeConfidenceIntervalZPath() 
+  compute the confidence intervals of a sequence of analyses at once.
+* Changed: 
+  - Two-sample t- and z-tests are analysed after each observation in the 
+  order of arrival, and no longer at a fixed ratio n2/n1 of the two groups. 
+  With x and y the two groups are interleaved proportionally, with a formula 
+  the rows of the data are the order of arrival. There is no evidence 
+  (e-value 1) as long as one of the groups is empty. The e-value of the full 
+  data is not affected; the sequence of e-values, fpt and the confidence 
+  sequence are, and they are indexed by the total sample size.
+  - designSaviT() and designSaviZ() simulate two-sample experiments with an 
+  analysis after each observation. The planned sample sizes can be one 
+  smaller per group than before. The design object carries the allocation, 
+  and its plot shows the total sample size. Objects made with earlier 
+  versions are plotted as before.
+  - The design simulations compute the e-values of a sample path at once, 
+  for "mom", "eGauss" and "grow" (and the relevance test). "imom" and 
+  "eCauchy" are computed one analysis at a time as before.
+  - The sequential analysis of saviAnovaOneB() and saviAncovaOneB() is 
+  computed from running sums of squares and cross-products, as in saviIpdMa().
+  - The confidence sequences of saviTTest() and saviZTest() are computed 
+  for the whole sequence at once. For the t-test with "mom" and "grow" the 
+  bounds are now solved to full precision, where stats::uniroot stopped at 
+  its default tolerance. Bounds can differ from earlier versions from the 
+  sixth significant digit on.
+* Bug fixes:
+  - saviTTestStatNEffNuGrow(), and therefore the relevance test of the t-test 
+  (saviRelevanceTStatNEffNu()): the representation in terms of confluent 
+  hypergeometric functions lost its accuracy for large nEff*deltaS^2 and in 
+  the tails, where it could return an e-value that is off by many orders of 
+  magnitude, for instance, log e = 197.4 instead of 9.81 at t=15, nu=6, 
+  sqrt(nEff)*deltaS=23.2. It is replaced by a numerical integration.
+  - saviTTestStatNEffNuMom() with a one-sided alternative: for a t-statistic 
+  far on the side opposite to the alternative the e-value collapsed to the 
+  smallest positive number, for instance, log e = -693.3 instead of -6.37 at 
+  t=-13.3, nEff=16.7, nu=29, g=0.2. It is replaced by a numerical integration.
+  - saviTTestStatNEffNu() with eType="eGauss" and a one-sided alternative 
+  could fail for a t-statistic far on the side opposite to the alternative.
+  - designSaviT() and designSaviZ() with relevanceTest=TRUE and 
+  testType="twoSample" gave the warning "number of items to replace is not a 
+  multiple of replacement length".
+  - designSaviZ() with testType="twoSample" and ratio > 1 failed.
+  - Sequential Welch t-test (varEqual=FALSE): along the path the standard 
+  deviation was scaled with the final instead of the current effective 
+  sample size.
+
 # safestats 0.9.0
 * Added:
   - added savi one-way ancova test functions (initial version)
