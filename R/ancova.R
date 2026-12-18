@@ -122,6 +122,12 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
 #' should be performed, that is, whether the e-value should be computed after
 #' each observation, in the order of the rows of the data. Default \code{NULL}
 #' implies \code{TRUE} if there are at most 200 observations.
+#' @param reference character string or integer, the name or index of the
+#' reference group of the confidence sequences of the mean differences that
+#' are printed, see \code{\link{saviContrasts}()}. Default \code{NULL} for
+#' the first group. This has no effect on the e-value.
+#' @param ciValue numeric in (0, 1), the coverage of these confidence
+#' sequences. Default \code{NULL} for 1-alpha of the design.
 #'
 #' @return Returns an object of class 'saviTest'. An object of class 'saviTest'
 #' is a list containing at least the following components:
@@ -164,7 +170,8 @@ checkSaviOneWayFormula <- function(formula, wantCovariates=FALSE) {
 saviAncovaOne <- function(formula, data, subset, na.action,
                            designObj=NULL, sigma=NULL,
                            group=NULL, sequential=NULL, outcome=NULL,
-                           covariates=NULL, ...) {
+                           covariates=NULL, reference=NULL, ciValue=NULL,
+                           ...) {
 
   # Note: Without a formula the columns are given by name, which a front
   # end such as JASP does
@@ -176,7 +183,8 @@ saviAncovaOne <- function(formula, data, subset, na.action,
       buildSaviOneWayFormula("outcome"=outcome, "group"=group,
                              "covariates"=covariates),
       "data"=data, "designObj"=designObj, "sigma"=sigma, "group"=group,
-      "sequential"=sequential, ...))
+      "sequential"=sequential, "reference"=reference, "ciValue"=ciValue,
+      ...))
   }
 
   checkSaviOneWayFormula(if (missing(formula)) NULL else formula,
@@ -242,6 +250,11 @@ saviAncovaOne <- function(formula, data, subset, na.action,
   result[["analysisSettings"]] <- c(result[["analysisSettings"]], list(
     "formula"=stats::formula(attr(modelFrame, "terms")), "group"=group,
     "covariateLabels"=covariateLabels, "xlevels"=xlevels))
+
+  # Note: Checked here, used by print() and saviContrasts()
+  checkSaviReference(reference, levels(groupingFactor))
+  result[["analysisSettings"]][["reference"]] <- reference
+  result[["analysisSettings"]][["ciValue"]] <- ciValue
 
   result[["call"]] <- sys.call()
   return(result)

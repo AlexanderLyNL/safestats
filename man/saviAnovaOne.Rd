@@ -15,6 +15,8 @@ saviAnovaOne(
   sequential = NULL,
   outcome = NULL,
   group = NULL,
+  reference = NULL,
+  ciValue = NULL,
   ...
 )
 }
@@ -49,6 +51,14 @@ implies \code{TRUE} if there are at most 200 observations.}
 \item{outcome, group}{character strings, the names of the columns of data
 with the outcome and the group. An alternative to the formula:
 \code{saviAnovaOne(data=dat, outcome="y", group="g")}.}
+
+\item{reference}{character string or integer, the name or index of the
+reference group of the confidence sequences of the mean differences that
+are printed, see \code{\link{saviContrasts}()}. Default \code{NULL} for
+the first group. This has no effect on the e-value.}
+
+\item{ciValue}{numeric in (0, 1), the coverage of these confidence
+sequences. Default \code{NULL} for 1-alpha of the design.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }

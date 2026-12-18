@@ -682,4 +682,10 @@ test_that("designs that find the minimal effect size can have a relevance test",
   expect_equal(designObj$relevanceTestSim$parameter, 0.3)
 
   expect_output(print(designObj), "Reject H_R: e-relevance <= alphaR")
+
+  # The power that was given is part of the design
+  expect_equal(designObj$power, 0.8)
+  expect_output(print(designObj), "power = 0.8")
+  expect_equal(designSaviZ(nPlan=40, power=0.9, testType="oneSample",
+                           nSim=100, seed=1, pb=FALSE)$power, 0.9)
 })

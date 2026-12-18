@@ -2,6 +2,32 @@
 
 ## New
 
+- **Marginal confidence sequences for the anova and ancova:**
+  `saviContrasts()` gives the (adjusted) mean differences with their
+  confidence intervals, as an overview of the groups. The intervals are the
+  projections of the confidence ellipsoid of the test, so they hold
+  simultaneously for all differences and at any sample size, without a
+  correction for multiplicity. By default the K-1 differences with the first
+  group; `reference=` picks another reference group, and `type="pairwise"`
+  gives all pairs, printed as an indented list or with
+  `print(x, format="matrix")` as a matrix. `saviAnovaOne()` and
+  `saviAncovaOne()` have the arguments `reference` and `ciValue`, and their
+  print shows the table. The derivations are in
+  `inst/notes/marginalConfSeqAnova.tex`.
+
+- **Relevance test in scenario 3 of `designSaviT()` and `designSaviZ()`.**
+  A design that computes the minimal effect size from the planned sample
+  size (with or without power) can now have `relevanceTest=TRUE`: the
+  relevance test refers to the effect size that the design finds, unless a
+  `relevanceSize` is given. Before, this stopped without a relevanceSize,
+  and with one it returned a design with which the test failed. A design
+  of scenario 3 with a power now also keeps and prints that power.
+
+- **Print of a design with a relevance test:** the rejection rule now reads
+  "Reject H_R: e-relevance <= alphaR" (before "<= 1/alphaR", while the value
+  shown was alphaR), and the unnamed "parameter:" is now "relevance effect
+  size".
+
 - **Progress bars only for long computations.** The default progress bar
   appears once a computation has taken longer than two seconds (option
   `safestats.progressDelay`), so quick computations stay silent and long ones

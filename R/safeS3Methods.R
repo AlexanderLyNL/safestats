@@ -225,10 +225,23 @@ print.saviTest <- function(x, digits = getOption("digits"), prefix = "\t",
 
   estimate <- x[["estimate"]]
 
-  if (!is.null(estimate)) {
+  # Note: The one-way analyses show the mean differences with their
+  # marginal confidence sequences, see saviContrasts()
+  contrasts <- if (isTRUE(x[["testName"]] %in% c("Anova", "Ancova")) &&
+                   !is.null(x[["state"]]) && sum(x[["n"]]) > 0)
+    tryOrFailWithNA(saviContrasts(x))
+
+  hasContrasts <- inherits(contrasts, "saviContrasts")
+
+  if (!is.null(estimate) && !(hasContrasts && identical(x[["testName"]], "Ancova"))) {
     out <- character()
     out <- c(out, paste(names(estimate), "=", format(estimate, digits = max(1L, digits - 2L))))
     cat(paste0("estimates: ", paste(out, collapse = ", "), sep="\n"))
+  }
+
+  if (hasContrasts) {
+    cat("\n")
+    print(contrasts, digits=max(3L, digits - 3L))
   }
 
   ciValue <- x[["ciValue"]]

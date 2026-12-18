@@ -16,6 +16,8 @@ saviAncovaOne(
   sequential = NULL,
   outcome = NULL,
   covariates = NULL,
+  reference = NULL,
+  ciValue = NULL,
   ...
 )
 }
@@ -58,6 +60,14 @@ implies \code{TRUE} if there are at most 200 observations.}
 with the outcome and the covariates. An alternative to the formula,
 together with group:
 \code{saviAncovaOne(data=dat, outcome="y", group="g", covariates="age")}.}
+
+\item{reference}{character string or integer, the name or index of the
+reference group of the confidence sequences of the mean differences that
+are printed, see \code{\link{saviContrasts}()}. Default \code{NULL} for
+the first group. This has no effect on the e-value.}
+
+\item{ciValue}{numeric in (0, 1), the coverage of these confidence
+sequences. Default \code{NULL} for 1-alpha of the design.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }

@@ -18,7 +18,8 @@ checkDesignSaviZOrTInput(
   relevanceTest = FALSE,
   relevanceSize = NULL,
   alphaRelevance = NULL,
-  betaDefault = 0.2
+  betaDefault = 0.2,
+  esMinFollows = FALSE
 )
 }
 \arguments{
@@ -66,6 +67,10 @@ Default relevanceSize=NULL implies relevanceSize=abs(meanDiffMin)}
 alpha and 1-power.}
 
 \item{betaDefault}{numeric, defaulting value for 1-power and alphaRelevance}
+
+\item{esMinFollows}{logical, \code{TRUE} if the design computes the
+minimal effect size from the planned sample size, so that a relevance
+test does not need one as input. Default \code{FALSE}.}
 }
 \value{
 a list with the checked esMin, esTrue, parameter, power, beta,

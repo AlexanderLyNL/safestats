@@ -25,6 +25,12 @@
 #' should be performed, that is, whether the e-value should be computed after
 #' each observation, in the order of the rows of the data. Default \code{NULL}
 #' implies \code{TRUE} if there are at most 200 observations.
+#' @param reference character string or integer, the name or index of the
+#' reference group of the confidence sequences of the mean differences that
+#' are printed, see \code{\link{saviContrasts}()}. Default \code{NULL} for
+#' the first group. This has no effect on the e-value.
+#' @param ciValue numeric in (0, 1), the coverage of these confidence
+#' sequences. Default \code{NULL} for 1-alpha of the design.
 #' @param ... further arguments to be passed to or from methods.
 #'
 #' @return Returns an object of class 'saviTest', see
@@ -52,7 +58,8 @@
 #' saviAnovaOne(height ~ treatment, data = plantData)
 saviAnovaOne <- function(formula, data, designObj=NULL,
                           subset, na.action, sigma=NULL,
-                          sequential=NULL, outcome=NULL, group=NULL, ...) {
+                          sequential=NULL, outcome=NULL, group=NULL,
+                          reference=NULL, ciValue=NULL, ...) {
 
   # Note: Without a formula the columns are given by name, which a front
   # end such as JASP does
@@ -62,7 +69,8 @@ saviAnovaOne <- function(formula, data, designObj=NULL,
 
     return(saviAnovaOne(
       buildSaviOneWayFormula("outcome"=outcome, "group"=group), "data"=data,
-      "designObj"=designObj, "sigma"=sigma, "sequential"=sequential, ...))
+      "designObj"=designObj, "sigma"=sigma, "sequential"=sequential,
+      "reference"=reference, "ciValue"=ciValue, ...))
   }
 
   checkSaviOneWayFormula(if (missing(formula)) NULL else formula)
@@ -104,6 +112,11 @@ saviAnovaOne <- function(formula, data, designObj=NULL,
     "formula"=stats::formula(attr(modelFrame, "terms")),
     "group"=names(modelFrame)[2L], "covariateLabels"=character(0),
     "xlevels"=NULL))
+
+  # Note: Checked here, used by print() and saviContrasts()
+  checkSaviReference(reference, levels(groupingFactor))
+  result[["analysisSettings"]][["reference"]] <- reference
+  result[["analysisSettings"]][["ciValue"]] <- ciValue
 
   result[["call"]] <- sys.call()
   return(result)

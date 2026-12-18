@@ -1512,6 +1512,11 @@ designSaviT <- function(
       "parameter"=parameter, "eType"=eType, ...)
   }
 
+  # Note: In scenario 3 the power is given. It is part of the design, and
+  # thus kept and printed.
+  if (identical(designScenario, "3") && is.null(tempResult[["power"]]))
+    tempResult[["power"]] <- power
+
   # Note: In scenario 3 the design finds the minimal effect size. The
   # relevance test then refers to that effect size, unless a relevanceSize
   # is given.
