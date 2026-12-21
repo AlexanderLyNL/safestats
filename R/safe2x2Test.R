@@ -262,6 +262,11 @@ designSaviTwoProportions <- function(na, nb,
 #' @return Returns an object of class 'saviTest'. An object of class 'saviTest' is a list containing at least the
 #' following components:
 #'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 #' \describe{
 #'   \item{n}{The realised sample size(s).}
 #'   \item{eValue}{the e-value of the savi test.}
@@ -453,6 +458,11 @@ savi.prop.test <- function(ya, yb, designObj = NULL, wantConfidenceSequence = FA
 #'   \item{restriction}{the type of restriction used for the E variables in the simulation}
 #'   \item{hyperparameters}{list of the hyperparameters tested in the simulation}
 #' }
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
 #'
 #' @export
 #'
@@ -670,6 +680,12 @@ plot.savi2x2Sim <- function(x, ...) {
 #' \code{\link{designSaviTwoProportions}}
 #'
 #' @return list with found lower and upper bound.
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 #' @export
 #' @importFrom purrr %>%
 #' @importFrom rlang .data
@@ -730,7 +746,18 @@ computeConfidenceBoundsForDifferenceTwoProportions <- function(ya,
 #' @return numeric: the established lower- or upper bound on the logarithm of the odds
 #' ratio between the groups
 #'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 #' @export
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 #' @importFrom purrr %>%
 #' @importFrom rlang .data
 #'

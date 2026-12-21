@@ -12,11 +12,16 @@
 #' @inheritParams designSavi2x2
 #'
 #' @return A numeric, or `NULL` when no one-sided UMP log odds ratio exists
-#'   at level `alpha`.
+#'   at level `alpha
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'`.
 savi2x2TestStatUmp <- function(
   ya, yb, na, nb, alpha,
-  alternative = c("twoSided", "greater", "less")
-) {
+  alternative = c("twoSided", "greater", "less")) {
   alternative <- match.arg(alternative)
   logLikelihoodNull <- stats::dhyper(ya, na, nb, ya + yb, log = TRUE)
 
@@ -24,8 +29,8 @@ savi2x2TestStatUmp <- function(
   sides <- switch(alternative,
     "twoSided" = c("greater", "less"),
     "greater" = "greater",
-    "less" = "less"
-  )
+    "less" = "less")
+
   eValue <- 0
   for (side in sides) {
     logOdds <- solveUmpLogOdds(na, nb, ya + yb, alpha, side)
@@ -117,6 +122,7 @@ savi2x2TestStatUmp <- function(
 #'   `r addCite(grunwald2024safe)`
 #'   `r addCite(turner2024generic)`
 #'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
 #'
 #' @export
 #'
@@ -508,6 +514,7 @@ savi2x2TestStat <- function(
 #' @references
 #'   `r addCite(grunwald2024safe)`
 #'   `r addCite(turner2024generic)`
+#'   `r addCite(wang2026evalues)`
 #'
 #' @export
 #'
@@ -780,15 +787,17 @@ designSavi2x2 <- function(
 #'   savi confidence interval, named `lowerBound`, `upperBound`; the
 #'   `domain` edge when that edge is still inside, and `c(-1, 1)` with a
 #'   warning when the set is empty.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeConfidenceInterval2x2PropDiff <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  betaParameter,
-  alpha,
-  domain = c(-1, 1)
-) {
+    ya, yb, na, nb, betaParameter, alpha,
+    domain = c(-1, 1)) {
+
   thetas <- predictiveThetas2x2(ya, yb, na, nb, betaParameter)
   thetaA <- thetas[["thetaA"]]
   thetaB <- thetas[["thetaB"]]
@@ -803,14 +812,12 @@ computeConfidenceInterval2x2PropDiff <- function(
       thetaB = thetaB,
       na = na,
       nb = nb,
-      MoreArgs = list(propDiff = propDiff)
-    )
-    sum(
-      stats::dbinom(ya, na, thetaA, log = TRUE) +
+      MoreArgs = list(propDiff = propDiff))
+
+    sum(stats::dbinom(ya, na, thetaA, log = TRUE) +
         stats::dbinom(yb, nb, thetaB, log = TRUE) -
         stats::dbinom(ya, na, nullThetaA, log = TRUE) -
-        stats::dbinom(yb, nb, nullThetaA - propDiff, log = TRUE)
-    ) -
+        stats::dbinom(yb, nb, nullThetaA - propDiff, log = TRUE)) -
       log(1 / alpha)
   }
 
@@ -857,16 +864,16 @@ computeConfidenceInterval2x2PropDiff <- function(
 #'   of the savi confidence sequence per block; an empty set is an `NA`
 #'   row, and with `runningIntersection` the rows are nested and stay `NA`
 #'   after the first empty row.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeConfidenceSequence2x2PropDiff <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  betaParameter,
-  alpha,
-  runningIntersection,
-  nGrid = 2000L
-) {
+    ya, yb, na, nb, betaParameter, alpha, runningIntersection,
+    nGrid = 2000L) {
   nBlocks <- length(ya)
   thetas <- predictiveThetas2x2(ya, yb, na, nb, betaParameter)
   thetaA <- thetas[["thetaA"]]
@@ -998,15 +1005,15 @@ computeConfidenceSequence2x2PropDiff <- function(
 #'   savi confidence interval, named `lowerBound`, `upperBound`; `NA` with
 #'   a warning for a bound that lies beyond `domain`, and the whole
 #'   `domain` with a warning when the set is empty.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeConfidenceInterval2x2LogOdds <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  logPTotal,
-  alpha,
-  domain = c(-40, 40)
-) {
+    ya, yb, na, nb, logPTotal, alpha, domain = c(-40, 40)) {
   # product of the conditional e-variable against H0: logOdds = delta
   # f: find zero points against 1 / alpha
   # f is convex in logOdds
@@ -1066,15 +1073,16 @@ computeConfidenceInterval2x2LogOdds <- function(
 #'   of the savi confidence sequence per block; an empty set is an `NA`
 #'   row, and with `runningIntersection` the rows stay `NA` after the first
 #'   empty row.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeConfidenceSequence2x2LogOdds <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  logNumerator,
-  alpha,
-  runningIntersection
-) {
+    ya, yb, na, nb, logNumerator, alpha,
+    runningIntersection) {
   # THIS IS SLOW, WE MIGHT WANT TO STOP EARLY!
   nBlocks <- length(ya)
   confSeqMatrix <- matrix(
@@ -1128,6 +1136,13 @@ computeConfidenceSequence2x2LogOdds <- function(
 #' @inheritParams designSavi2x2
 #'
 #' @return A list of numeric vectors `thetaA` and `thetaB`, one value per block.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 predictiveThetas2x2 <- function(ya, yb, na, nb, betaParameter) {
   nBlocks <- length(ya)
   betaA1 <- betaParameter[["betaA1"]]
@@ -1202,6 +1217,13 @@ logEValueVec2x2PropDiffEBeta <- function(ya, yb, na, nb, betaParameter) {
 #' @param nWeight integer > 0, the number of grid points.
 #'
 #' @return A numeric vector, element `i` the log e-value on blocks `1..i`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 logEValueVec2x2PropDiffGrow <- function(ya, yb, na, nb,
   propDiffMin, alpha, alternative = c("twoSided", "greater", "less"),
   betaParameter = NULL,
@@ -1336,6 +1358,13 @@ logEValueVec2x2PropDiffGrow <- function(ya, yb, na, nb,
 #'   from the edges of the search interval.
 #'
 #' @return A numeric, `nullThetaA`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 solveRIPr2x2PropDiff <- function(
   thetaA,
   thetaB,
@@ -1388,12 +1417,17 @@ solveRIPr2x2PropDiff <- function(
 #' @inheritParams designSavi2x2
 #'
 #' @return A data frame with one row per curve and columns `thetaA`, `thetaB`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 solveWorstCaseTheta2x2PropDiff <- function(
-  propDiffMin,
-  na,
-  nb,
-  alternative = c("twoSided", "greater", "less")
-) {
+    propDiffMin, na, nb,
+    alternative = c("twoSided", "greater", "less")) {
+
   alternative <- match.arg(alternative)
   d <- abs(propDiffMin)
   checkSaviInput(length(d) == 1, d > 0, d < 1, all(na >= 1), all(nb >= 1))
@@ -1475,14 +1509,17 @@ logLikelihoodFNCH <- function(ya, yb, na, nb, logOdds) {
 #' @inheritParams designSavi2x2
 #'
 #' @return A numeric vector, element `i` the log e-value on blocks `1..i`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 logEValueVec2x2LogOddsGrow <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  logOddsMin,
-  alternative = c("twoSided", "greater", "less")
-) {
+  ya, yb, na, nb, logOddsMin,
+  alternative = c("twoSided", "greater", "less")) {
+
   alternative <- match.arg(alternative)
   nBlocks <- length(ya)
 
@@ -1529,14 +1566,10 @@ logEValueVec2x2LogOddsGrow <- function(
 #'
 #' @return A numeric vector, element `i` the log e-value on blocks `1..i`.
 logEValueVec2x2LogOddsEGauss <- function(
-  ya,
-  yb,
-  na,
-  nb,
-  gaussParameter = NULL,
-  alternative = c("twoSided", "greater", "less"),
-  logOddsGrid = seq(-20, 20, length.out = 2000)
-) {
+    ya, yb, na, nb, gaussParameter = NULL,
+    alternative = c("twoSided", "greater", "less"),
+    logOddsGrid = seq(-20, 20, length.out = 2000)) {
+
   alternative <- match.arg(alternative)
   if (is.null(gaussParameter)) {
     gaussParameter <- list("mean" = 0, "sd" = 1)
@@ -1613,6 +1646,8 @@ logEValueVec2x2LogOddsEGauss <- function(
 #'
 #' @return A numeric, the log of the sum over the feasible `k` of
 #'   `choose(na, k) * choose(nb, totalSuccesses - k) * exp(logOdds * k)`.
+#'
+#'
 fnchLogPartition <- function(na, nb, totalSuccesses, logOdds) {
   if (logOdds == 0) {
     return(lchoose(na + nb, totalSuccesses))
@@ -1646,14 +1681,11 @@ fnchLogPartition <- function(na, nb, totalSuccesses, logOdds) {
 #' @return A numeric, or `NULL` with a warning when the target is not
 #'   reached on the search interval.
 solveUmpLogOdds <- function(
-  na,
-  nb,
-  totalSuccesses,
-  alpha,
-  alternative = c("greater", "less"),
-  logOddsNull = 0,
-  searchBound = 100
-) {
+    na, nb, totalSuccesses, alpha,
+    alternative = c("greater", "less"),
+    logOddsNull = 0,
+    searchBound = 100) {
+
   alternative <- match.arg(alternative)
 
   # f: KL(logOdds || logOddsNull) - log(1/alpha) is uniroot on each side
@@ -1725,22 +1757,13 @@ solveUmpLogOdds <- function(
 #'   index), `nPlan`, and the baseline it was taken at, `worstCaseThetaA`,
 #'   `worstCaseThetaB`.
 sampleStoppingTimesSavi2x2 <- function(
-  propDiffMin,
-  na,
-  nb,
-  power = NULL,
-  alpha = 0.05,
-  alternative = c("twoSided", "less", "greater"),
-  eType = c("grow"),
-  nSim = 1e3L,
-  nMax = 1e4L,
-  nBoot = 1e4L,
-  seed = NULL,
-  wantEValuesAtNMax = FALSE,
-  wantSamplePaths = FALSE,
-  wantSimData = TRUE,
-  pb = TRUE
-) {
+    propDiffMin, na, nb, power = NULL, alpha = 0.05,
+    alternative = c("twoSided", "less", "greater"),
+    eType = c("grow"),
+    nSim = 1e3L, nMax = 1e4L, nBoot = 1e4L, seed = NULL,
+    wantEValuesAtNMax = FALSE, wantSamplePaths = FALSE,
+    wantSimData = TRUE,pb = TRUE) {
+
   preserveSeedOnExit(seed)
 
   alternative <- match.arg(alternative)
@@ -1898,19 +1921,19 @@ sampleStoppingTimesSavi2x2 <- function(
 #'   `worstCaseThetaA`, `worstCaseThetaB`, `nBlocks`, and the sampler's
 #'   `thetaA`, `thetaB`, `stoppingTimes`, `breakVector`, `eValuesStopped`,
 #'   `samplePaths`, `n1Vector`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computePowerSavi2x2 <- function(
-  propDiffMin,
-  na,
-  nb,
-  nBlocks,
-  alpha = 0.05,
-  alternative = c("twoSided", "less", "greater"),
-  nSim = 1e3L,
-  nBoot = nSim,
-  seed = NULL,
-  wantSamplePaths = FALSE,
-  pb = TRUE
-) {
+    propDiffMin, na, nb, nBlocks, alpha = 0.05,
+    alternative = c("twoSided", "less", "greater"),
+    nSim = 1e3L, nBoot = nSim, seed = NULL,
+    wantSamplePaths = FALSE, pb = TRUE) {
+
   preserveSeedOnExit(seed)
 
   alternative <- match.arg(alternative)
@@ -1981,20 +2004,19 @@ computePowerSavi2x2 <- function(
 #'   `worstCaseThetaA`, `worstCaseThetaB`, and the sampler's `thetaA`,
 #'   `thetaB`, `stoppingTimes`, `breakVector`, `eValuesStopped`,
 #'   `samplePaths`, `n1Vector`.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeNPlanSavi2x2 <- function(
-  propDiffMin,
-  na,
-  nb,
-  power = 0.8,
-  alpha = 0.05,
-  alternative = c("twoSided", "less", "greater"),
-  nSim = 1e3L,
-  nBoot = nSim,
-  nMax = 1e4L,
-  seed = NULL,
-  wantSamplePaths = FALSE,
-  pb = TRUE
-) {
+    propDiffMin, na, nb, power = 0.8, alpha = 0.05,
+    alternative = c("twoSided", "less", "greater"),
+    nSim = 1e3L, nBoot = nSim, nMax = 1e4L,
+    seed = NULL, wantSamplePaths = FALSE, pb = TRUE) {
+
   preserveSeedOnExit(seed)
 
   alternative <- match.arg(alternative)
@@ -2085,19 +2107,19 @@ computeNPlanSavi2x2 <- function(
 #'
 #' @return numeric that represents the minimal detectable difference in
 #'   proportions, negative for "less", or `NA` when not found.
+#'
+#'
+#' @references
+#'   `r addCite(turner2024generic)`
+#'   `r addCite(turner2023exact)`
+#'   `r addCite(wang2026evalues)`
+#'
 computeEsMinSavi2x2 <- function(
-  na,
-  nb,
-  nBlocksPlan,
-  power = 0.8,
-  alpha = 0.05,
-  alternative = c("twoSided", "less", "greater"),
-  nSim = 1e3L,
-  seed = NULL,
-  pb = TRUE,
-  propDiffBounds = c(0.01, 0.9),
-  tol = 1e-5
-) {
+    na, nb, nBlocksPlan, power = 0.8, alpha = 0.05,
+    alternative = c("twoSided", "less", "greater"),
+    nSim = 1e3L, seed = NULL, pb = TRUE,
+    propDiffBounds = c(0.01, 0.9), tol = 1e-5) {
+
   preserveSeedOnExit(seed)
 
   alternative <- match.arg(alternative)
