@@ -30,6 +30,9 @@ designSaviLogrank(
   relevanceSize = NULL,
   wantEValuesAtNMax = NULL,
   wantSimData = FALSE,
+  hrTrue = NULL,
+  nPlan = NULL,
+  wantSampling = TRUE,
   ...
 )
 }
@@ -107,21 +110,43 @@ Default relevanceSize=NULL implies relevanceSize=abs(meanDiffMin)}
 \item{wantEValuesAtNMax}{logical. If \code{TRUE} then compute eValues at nMax. Default \code{FALSE}.}
 
 \item{wantSimData}{logical. If \code{TRUE}, then output the simulated data.}
+
+\item{hrTrue}{numeric > 0, the hazard ratio with which the data are simulated. Default \code{NULL} sets it to
+hrMin.}
+
+\item{nPlan}{numeric > 0, an alias of nEvents, the name used by the other savi design functions such as
+\code{\link{designSaviT}()}. Only used if nEvents is \code{NULL}.}
+
+\item{wantSampling}{logical, if \code{FALSE} then no simulations are run, and only the parameter of the test is
+set. Default \code{TRUE}.}
 }
 \value{
-Returns a saviDesign object that includes:
+Returns an object of class 'saviDesign', as \code{\link{designSaviT}()}, which can be printed and, if
+simulations were run, plotted. It includes:
 
 \describe{
-\item{nEvents}{the anticipated number of events, either (1) specified by the user, or
-(2) computed based on beta and thetaMin.}
-\item{parameter}{the parameter that defines the savi test. Here log(thetaS).}
+\item{nPlan}{the planned number of events (with name "nEvents"), either (1) specified by the user, or
+(2) simulated based on the power and hrMin. As for the other savi designs it is stored as nPlan.}
+\item{nPlanTwoSe}{twice the bootstrap standard error of the simulated nPlan.}
+\item{nMean}{the mean number of events when the experiment is stopped as soon as the e-value
+is at least 1/alpha, or nPlan is reached.}
+\item{nPlanBatch}{the number of events at which the simulations were stopped. For hazard ratios between 0.3 and
+3.33 this is the number of events needed if the data can only be analysed once, based on the Gaussian
+approximation.}
+\item{parameter}{the parameter that defines the savi test, thetaS.}
 \item{esMin}{the minimally clinically relevant hazard ratio specified by the user.}
+\item{esTrue}{the hazard ratio with which the data were simulated.}
 \item{alpha}{the tolerable type I error provided by the user.}
-\item{beta}{the tolerable type II error provided by the user.}
+\item{power}{the power, either (1) specified by the user, or (2) simulated based on nEvents and hrMin.}
 \item{alternative}{any of "twoSided", "greater", "less" provided by the user.}
-\item{testType}{"logrank".}
+\item{testType}{"eLogrank" for the exact test, "gLogrank" for the Gaussian test.}
+\item{testName}{"Logrank".}
 \item{ratio}{default is 1. It defines the ratio between the planned randomisation of
 condition 2 over condition 1.}
+\item{samplePaths}{the simulated e-values after each event, a sparse matrix with a row per simulated trial.
+After the first time the e-value is at least 1/alpha it is kept constant.}
+\item{breakVector}{a sparse vector with a 1 for each simulated trial that did not reach 1/alpha.}
+\item{designScenario}{"1a" if nPlan was simulated, "1b" without simulations, "2" if the power was simulated.}
 \item{pilot}{\code{FALSE} to indicate that the design is not a pilot study.}
 \item{call}{the expression with which this function is called.}
 }
@@ -140,6 +165,12 @@ designSaviLogrank(hrMin=0.7)
 designSaviLogrank(hrMin=0.7, exact=FALSE)
 designSaviLogrank(hrMin=0.7, beta=0.3, nSim=10)
 designSaviLogrank(hrMin=0.7, nEvents=190, nSim=10)
+
+# As for designSaviT(), designs with simulations can be plotted
+designObj <- designSaviLogrank(hrMin=0.5, power=0.8, alternative="less",
+                               nSim=100, pb=FALSE, seed=1)
+designObj
+plot(designObj)
 }
 \references{
 Grünwald, P. D., de Heide, R., & Koolen, W. (2024). Safe testing. \emph{Journal of the Royal Statistical Society. Series B (Methodological),} \strong{86}(\emph{5}), 1091-1128. (With discussions), https://doi.org/10.1093/jrsssb/qkae011.

@@ -1,9 +1,9 @@
 ---
-title: "VI. Live meta-analysis: Monitoring the evidence of several sites as the participants come in"
+title: "Meta III. Dynamic individual participant data meta-analysis: Continuous evidence monitoring in ongoing multi-site experiment:"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{VI. Live meta-analysis: Monitoring the evidence of several sites as the participants come in}
+  %\VignetteIndexEntry{Meta III. Dynamic individual participant data meta-analysis: Continuous evidence monitoring in ongoing multi-site experiment}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -25,7 +25,8 @@ We illustrate the following:
 2. [What happens if there is no effect: stopping for the absence of a relevant effect](#relevance)
 3. [Which tests can be used at the sites](#analyses)
 4. [More than two groups and covariates: the analysis of (co)variance](#ancova)
-5. [The live meta-analysis will **not** over-inflate the type I error](#typeI)
+5. [Data with other column names: the formula](#formula)
+6. [The live meta-analysis will **not** over-inflate the type I error](#typeI)
 
 For this demonstration we use functions from the safestats package.
 
@@ -71,7 +72,11 @@ The default of `alphaMeta` is `0.05^3`, which demands much more evidence of the 
 plot(res)
 ```
 
-The thick blue line is the meta e-value, and the thin lines are the e-values of the sites. The yellow lines are the e-relevance values. As the meta e-value reached its threshold, and the meta e-relevance value did not, the latter is drawn dashed.
+The top panel shows the e-values, and the bottom panel the e-relevance values, which are explained in the next section. In each panel the thick line is that of the meta-analysis, and the thin lines are the sites. The solid horizontal line is the threshold of the meta-analysis, and the dotted line that of a single site.
+
+The colour of a line shows its outcome. A line is green as long as it has not reached its threshold. An e-value that reaches its threshold is blue, and the moment at which this happens is marked with a square. Here the meta e-value is blue: it reached `1/alphaMeta`, hence, the null hypothesis is rejected. Note that only a **large** e-value leads to a conclusion. For this reason the top panel has no threshold below one, and an e-value that becomes small is not emphasised.
+
+The horizontal axis can be shown on the logarithmic scale with `log="xy"`, as in the base plot function. By default only the vertical axis is logarithmic, that is, `log="y"`. With more than 12 sites the sites that do not reach their threshold are summarised by a band, and only the sites that do are shown as lines with their names, see the argument `sitePaths`. The colours and other aspects of the style of this plot, and of the plots of `saviMa` and `saviNma`, can be changed in one place with `saviMetaPlotStyle`.
 
 The components of the result can be used for further computations. For instance, the following code shows the number of participants and the e-value of each site at the moment the meta-analysis stopped:
 
@@ -111,7 +116,7 @@ nullReason <- switch(as.character(resNull$metaStopDecision),
                      "0"="without reaching a threshold")
 ```
 
-The meta-analysis now ended after `r resNull$nUsed` participants, `r nullReason`. In the plot the roles are reversed compared to the first example: the meta e-relevance value is drawn in full, and the meta e-value is dashed.
+The meta-analysis now ended after `r resNull$nUsed` participants, `r nullReason`. In the bottom panel of the plot a line turns yellow when it falls to its threshold. For the e-relevance values only a **small** value leads to a conclusion, namely, that there is no relevant effect. Hence, the bottom panel has no threshold above one, and a large e-relevance value, as in the first example, stays green: it does not imply that the null hypothesis is rejected.
 
 ## Letting the sites stop by themselves
 A site can also be given its own stopping rule, with `siteStop=TRUE`. A site then stops as soon as its own e-value is at least `1/alpha`, or its own e-relevance value is at most the alpha of the relevance test. Further participants of a stopped site are not used, and the site keeps contributing the e-value at which it stopped. This is of use if a site should not continue to include participants once its own data are conclusive.
@@ -229,7 +234,7 @@ datAncova <- generateIpdData(n=c(120, 90, 150), analysisType="ancova",
 head(datAncova)
 ```
 
-The design object is made with `designSaviAncova`. Its `deltaMin` is the minimal clinically relevant root mean square of the standardised differences between pairs of groups, `K` is the number of groups, and `p` the number of covariates. The covariates are named with the argument `covariateCols`:
+The design object is made with `designSaviAncova`. Its `deltaMin` is the minimal clinically relevant standardised difference of one group with the other groups, `K` is the number of groups, and `p` the number of covariates. The covariates are named with the argument `covariateCols`:
 
 ```{r}
 designObjAncova <- designSaviAncova(deltaMin=0.5, K=3, p=1)
@@ -262,7 +267,55 @@ knitr::kable(cbind(
 
 The covariate explains part of the variation of the outcome, so that with the adjustment the noise is smaller. With the adjustment the meta-analysis stopped for an effect after `r resAncova$nUsed` participants. Without it, the meta e-value after all `r resAnova$settings$nTotal` participants is `r round(exp(resAnova$logMetaE), 1)`, and the meta-analysis did not stop.
 
-# 5. <a name = "typeI">The live meta-analysis will **not** over-inflate the type I error</a>
+# 5. <a name = "formula">Data with other column names: the formula</a>
+So far the data had the columns `site`, `outcome`, `group`, and so on, as `generateIpdData` names them. Data of an actual trial will have other names. Suppose the data of the first section came as follows:
+
+```{r}
+trial <- dat
+names(trial)[names(trial)=="site"] <- "hospital"
+names(trial)[names(trial)=="outcome"] <- "sbp"
+names(trial)[names(trial)=="group"] <- "arm"
+head(trial)
+```
+
+The function `saviIpdMa` can then be called with a formula, as `t.test`. The part after the bar is the column with the site:
+
+```{r}
+resFormula <- saviIpdMa(sbp ~ arm | hospital, data=trial, 
+                        designObj=designObj, alphaMeta=0.02)
+resFormula
+```
+
+This is the same analysis as in the first section:
+
+```{r}
+c("dataFrame"=exp(res$logMetaE), "formula"=exp(resFormula$logMetaE))
+```
+
+The formula only states which columns play which role. Which test is run at the sites is determined by the design object, as before. The formulas for the various analyses are:
+
+- two-sample t-test or z-test: `outcome ~ group | site`
+- one-sample t-test or z-test: `outcome ~ 1 | site`
+- paired t-test or z-test: `Pair(outcome, outcome2) ~ 1 | site`
+- correlation: `~ outcome + outcome2 | site`
+- correlations in two groups: `~ outcome + outcome2 + group | site`
+- analysis of variance: `outcome ~ group | site`
+- analysis of covariance: `outcome ~ group + covariate | site`
+
+For the analysis of covariance the first term on the right-hand side is the group, and the further terms are the covariates. For the data of the previous section:
+
+```{r}
+resAncovaFormula <- saviIpdMa(outcome ~ group + covariate | site, 
+                              data=datAncova, designObj=designObjAncova,
+                              alphaMeta=0.02)
+
+c("dataFrame"=exp(resAncova$logMetaE), 
+  "formula"=exp(resAncovaFormula$logMetaE))
+```
+
+Three remarks are in order. Firstly, the terms can be expressions, for instance, `log(sbp) ~ arm | hospital`. Secondly, the names of the columns can also be given without a formula, with the arguments `siteCol`, `outcomeCol`, `outcome2Col`, `groupCol` and `covariateCols`. Lastly, the participants are processed in the order of the rows of the data. If the rows are not in order of arrival, then `timeCol` names the column to order them by, for instance, `timeCol="timeRecord"`.
+
+# 6. <a name = "typeI">The live meta-analysis will **not** over-inflate the type I error</a>
 In a live meta-analysis the evidence is inspected after each participant, at each site, and the meta-analysis stops as soon as the evidence is compelling. This is the situation in which classical methods over-inflate the type I error most. To show that the meta e-value retains type I error control, we generate 200 multi-centre trials under the null, each with three sites of 100 participants, and monitor the meta e-value after each participant. No relevance test is used, so that a trial only stops for an effect. The sample paths are not stored (`wantPaths=FALSE`), which saves time.
 
 ```{r}

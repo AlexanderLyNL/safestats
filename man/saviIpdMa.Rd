@@ -2,9 +2,16 @@
 % Please edit documentation in R/saviIpdMa.R
 \name{saviIpdMa}
 \alias{saviIpdMa}
+\alias{saviIpdMa.default}
+\alias{saviIpdMa.data.frame}
+\alias{saviIpdMa.formula}
 \title{Safe Anytime-Valid Dynamic IPD Meta-analysis}
 \usage{
-saviIpdMa(
+saviIpdMa(dat, ...)
+
+\method{saviIpdMa}{default}(dat, ...)
+
+\method{saviIpdMa}{data.frame}(
   dat,
   designObj,
   alphaMeta = 0.05^3,
@@ -13,15 +20,24 @@ saviIpdMa(
   wantPaths = TRUE,
   nPlanLimit = FALSE,
   siteStop = FALSE,
+  metaStop = TRUE,
   analysisType = c("auto", "t", "z", "correlation", "ancova"),
   nEffMin = 2,
+  strataCol = NULL,
+  nStratumMin = 3,
   siteCol = "site",
   outcomeCol = "outcome",
   outcome2Col = "outcome2",
   groupCol = "group",
   covariateCols = NULL,
-  sigma = NULL
+  sigma = NULL,
+  timeCol = NULL,
+  wantPrepared = FALSE,
+  state = NULL,
+  ...
 )
+
+\method{saviIpdMa}{formula}(formula, data, designObj, ..., siteCol = "site", timeCol = NULL)
 }
 \arguments{
 \item{dat}{a data frame with one row per participant, in order of arrival,
@@ -29,6 +45,9 @@ with a site column and an outcome column. Furthermore, a group column for
 "twoSample" tests, of which the first level is taken as "x" and the second
 as "y", see \code{\link{saviTTest}()}, and a second outcome column for
 "paired" tests and for correlations. See \code{\link{generateIpdData}()}.}
+
+\item{...}{for the formula: further arguments as for the data frame, such
+as alphaMeta, siteStop and analysisType. Otherwise not used.}
 
 \item{designObj}{an object obtained from \code{\link{designSaviT}()} or
 \code{\link{designSaviZ}()}, which is used at every site. A relevance test
@@ -57,6 +76,15 @@ own e-value is at least 1/alpha, or its own e-relevance value is at most
 alphaRelevance, and its later participants are ignored. Default
 \code{FALSE}: the sites continue until the meta-analysis stops.}
 
+\item{metaStop}{logical, if \code{TRUE} (default) the analysis stops as
+soon as the meta e-value is at least 1/alphaMeta, or the meta e-relevance
+value is at most alphaRelevanceMeta. If \code{FALSE} there is no stopping
+at the level of the meta-analysis, and alphaMeta and alphaRelevanceMeta
+are not used: all participants are processed, and the meta e-values are
+the products of the e-values of the sites at the end. Together with
+\code{siteStop=TRUE} each site is then a sequential study that stops by
+itself, independently of the other sites.}
+
 \item{analysisType}{either "auto" (default), "t", "z", "correlation", or
 "ancova".
 With "auto" the analysis is a t-test or a z-test depending on the function
@@ -65,6 +93,16 @@ that made the designObj, and "correlation" if its testName is set to
 
 \item{nEffMin}{numeric > 0, for correlations the e-values of a site are 1
 as long as its effective sample size is smaller than nEffMin. Default 2.}
+
+\item{strataCol}{character string, the name of a column of dat with two
+strata, for instance the two versions of a question. Only for a one-sample
+z-test. The mean of a site is then the unweighted average of the means of
+its two strata, instead of the mean of all its participants. See the
+section on strata. \code{NULL} (default) means no strata.}
+
+\item{nStratumMin}{integer > 0, with strataCol the e-values of a site are
+1 as long as one of its strata has fewer than nStratumMin participants.
+Default 3.}
 
 \item{siteCol, outcomeCol, outcome2Col, groupCol}{character strings, the names
 of the columns of dat with the site, the outcome, the second outcome, and
@@ -76,6 +114,27 @@ gives the analysis of variance.}
 
 \item{sigma}{positive numeric, the known standard deviation for the
 analysisType "ancova". \code{NULL} (default) means unknown.}
+
+\item{timeCol}{character string, the name of a column by which the rows
+are put in order of arrival before the analysis, for instance a date.
+\code{NULL} (default) means that the rows are already in order of
+arrival. With timeCol the column index of the paths refers to the ordered
+rows.}
+
+\item{wantPrepared}{logical, for internal use by
+\code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
+returned, and no analysis is run. Default \code{FALSE}.}
+
+\item{state}{for internal use by \code{\link{update.saviIpdMa}}: the
+state of an earlier analysis, which is then continued with dat. Default
+\code{NULL}.}
+
+\item{formula}{a formula that states the columns of data to use, of which
+the part after the bar is the site, for instance
+\code{outcome ~ group | site}. See the section on the two ways to call.}
+
+\item{data}{a data frame with one row per participant that contains the
+variables of the formula.}
 }
 \value{
 an object of class 'saviIpdMa', which is a list containing the
@@ -179,6 +238,57 @@ is an object of class 'saviIpdMa' with a print method,
 \code{\link{plot.saviIpdMa}()}. Use \code{\link{expandIpdMaPaths}()} for
 the matrix of sample paths.
 }
+\section{Two ways to call}{
+
+\describe{
+\item{With a data frame}{\code{saviIpdMa(dat, designObj)} expects the
+columns site, outcome, and depending on the analysis outcome2 and group.
+Columns with other names are given by \code{siteCol},
+\code{outcomeCol}, \code{outcome2Col}, \code{groupCol} and
+\code{covariateCols}.}
+\item{With a formula}{\code{saviIpdMa(formula, data, designObj)} takes
+the columns from the formula, of which the part after the bar is the
+site. All other arguments are as for the data frame.}
+}
+The two give the same result. The formula only states which columns play
+which role; the analysis is determined by the designObj. The formulas
+follow those of \code{t.test}, \code{cor.test} and
+\code{\link{saviAncovaOne}()}:
+\tabular{ll}{
+\strong{Analysis} \tab \strong{Formula} \cr
+Two-sample t-test or z-test \tab \code{outcome ~ group | site} \cr
+One-sample t-test or z-test \tab \code{outcome ~ 1 | site} \cr
+Paired t-test or z-test \tab \code{Pair(outcome, outcome2) ~ 1 | site} \cr
+Correlation, one group \tab \code{~ outcome + outcome2 | site} \cr
+Correlation, two groups \tab \code{~ outcome + outcome2 + group | site} \cr
+Analysis of variance \tab \code{outcome ~ group | site} \cr
+Analysis of covariance \tab \code{outcome ~ group + covariate1 + covariate2 | site}
+}
+On the right-hand side the first term is the group and the further terms
+are the covariates. The terms may be expressions, such as
+\code{log(outcome) ~ group | site}. Interactions are not available. If the
+formula has no bar, the site is taken from the column \code{siteCol}.
+}
+
+\section{Strata (strataCol)}{
+
+This option is for a one-sample z-test in which each participant belongs
+to one of two strata, and the quantity of interest is the unweighted
+average of the two stratum means. An example is the choosing or rejecting
+study of Shafir (1993): one half of the participants is asked which parent
+to award custody, the other half which parent to deny it, and the
+hypothesis is on the average of the two shares that pick the same parent.
+
+With the stratum means m1 and m2 of a site, and n1 and n2 the number of
+its participants in the two strata, the average (m1 + m2)/2 has variance
+sigma^2 (1/n1 + 1/n2)/4 = sigma^2/nEff, with the effective sample size
+nEff = 4 n1 n2/(n1 + n2). The test statistic is
+z = sqrt(nEff) ((m1 + m2)/2 - h0)/sigma, and the e-values are those of the
+one-sample z-test with nEff observations. For equally large strata nEff is
+the number of participants of the site, and the analysis equals the one
+without strata. Otherwise nEff is smaller.
+}
+
 \examples{
 # Null effect
 set.seed(1)
@@ -228,6 +338,23 @@ dat <- generateIpdData(20, 1, nSites=2, testType="oneSample", sigma=2)
 designObj <- designSaviZ(meanDiffMin=1.4, sigma=2, testType="oneSample")
 res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
 exp(res$logMetaE)
+
+# With a formula: the columns can have any name
+set.seed(5)
+trial <- generateIpdData(50, 1, nSites=2)
+names(trial)[names(trial)=="site"] <- "hospital"
+names(trial)[names(trial)=="outcome"] <- "sbp"
+names(trial)[names(trial)=="group"] <- "arm"
+
+designObj <- designSaviT(0.7, testType="twoSample")
+res <- saviIpdMa(sbp ~ arm | hospital, data=trial, designObj=designObj,
+                 alphaMeta=0.05)
+res
+
+# The same with the names of the columns
+res2 <- saviIpdMa(trial, designObj, alphaMeta=0.05, siteCol="hospital",
+                  outcomeCol="sbp", groupCol="arm")
+all.equal(res$logMetaE, res2$logMetaE)
 
 # Correlations: is the correlation between outcome and outcome2 zero?
 set.seed(4)

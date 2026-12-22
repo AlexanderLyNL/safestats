@@ -7,7 +7,8 @@
 getNameAlternative(
   alternative = c("twoSided", "greater", "less"),
   testType,
-  h0 = 0
+  h0 = 0,
+  testName = NULL
 )
 }
 \arguments{
@@ -16,6 +17,9 @@ getNameAlternative(
 \item{testType}{A character string either "oneSample", "paired", "twoSample", "gLogrank", or "eLogrank".}
 
 \item{h0}{the value of the null hypothesis}
+
+\item{testName}{the name of the test, for instance "Correlation".
+Default \code{NULL}.}
 }
 \value{
 Returns a character string with the name of the analysis.

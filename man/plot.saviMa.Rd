@@ -9,19 +9,26 @@
   type = c("both", "eValue", "eRelevance"),
   main = "",
   xlab = NULL,
-  ylab = "Evidence",
+  ylab = NULL,
   xlim = NULL,
   ylim = NULL,
+  log = "y",
   lwd = 2,
   cex = 1.3,
   pch = 15,
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
   wantStudies = TRUE,
   wantStudyLabels = TRUE,
-  legendAdj = c(0.1, 0.9),
+  wantStudyThresholds = TRUE,
+  wantRegions = TRUE,
+  wantLegend = TRUE,
+  legendAdj = NULL,
   legendCexFactor = 0.85,
   wantConfSeqPlot = FALSE,
   h0Colour = "darkgrey",
@@ -31,15 +38,28 @@
 \arguments{
 \item{x}{an object of class "saviMa".}
 
-\item{type}{"both" (default), "eValue" or "eRelevance".}
+\item{type}{"both" (default), "eValue" or "eRelevance". With a relevance
+test "both" yields two panels.}
 
-\item{main, xlab, ylab, xlim, ylim}{the usual plot arguments.}
+\item{main, xlab, ylab, xlim}{the usual plot arguments.}
+
+\item{ylim}{vector of length 2 specifying the range of the vertical axis.
+For the evidence it is in terms of the e-values, and with two panels it is
+used for both.}
+
+\item{log}{a character string as in \code{\link[graphics]{plot.default}()}:
+"y" (default) if the vertical axis is to be logarithmic, "x" if the
+horizontal axis is to be logarithmic, "xy" or "yx" if both are, and "" if
+neither is. Not used for the confidence sequence.}
 
 \item{lwd, cex, pch}{line width, text size, and point symbol of the studies.}
 
-\item{overColour, overColourBorder, underColour, underColourBorder}{colours
-of the study and meta e-values, and of the study and meta e-relevance
-values.}
+\item{overColour, overColourBorder, underColour, underColourBorder, continueColour, continueColourBorder}{colours, see \code{\link{saviMetaPlotStyle}()}. Default \code{NULL} takes
+them from the style.}
+
+\item{style}{a list obtained from \code{\link{saviMetaPlotStyle}()}.
+Default \code{NULL} uses \code{getOption("safestats.metaPlotStyle")}, and
+if that is not set the default style.}
 
 \item{wantStudies}{logical, if \code{TRUE} the study values are shown as
 points.}
@@ -47,10 +67,20 @@ points.}
 \item{wantStudyLabels}{logical, if \code{TRUE} the studies are labelled
 at the top of the plot.}
 
-\item{legendAdj}{numeric of length two, the horizontal positions of the
-meta e-value and the meta e-relevance value below the plot.}
+\item{wantStudyThresholds}{logical, if \code{TRUE} (default) then the
+threshold of a single study is shown as a dotted line, if it differs from
+that of the meta-analysis.}
 
-\item{legendCexFactor}{numeric, size of that text relative to cex.}
+\item{wantRegions}{logical, if \code{TRUE} (default) then the region in
+which the meta-analysis leads to a conclusion is shaded.}
+
+\item{wantLegend}{logical, if \code{TRUE} (default) then the meta e-value
+(meta e-relevance value) and whether its threshold was reached at any time
+are shown above each panel.}
+
+\item{legendAdj}{no longer used.}
+
+\item{legendCexFactor}{numeric, size of the legend relative to cex.}
 
 \item{wantConfSeqPlot}{logical, if \code{TRUE} the confidence sequence is
 plotted instead of the evidence, as in \code{plot.saviTest}: after each
@@ -67,21 +97,37 @@ sequence plot.}
 No returned value, called for side effects.
 }
 \description{
-Plots the meta e-value, and if a relevance test was run the meta
-e-relevance value, against the cumulative sample size, in the style of
-\code{plot.saviTest}, for the method with which \code{saviMa} was run.
-The meta values are step functions: they start at
-one, stay constant while a study collects its data, and jump when the
-study reports. The width of each plateau is thus the sample size of the
-study that reports at its end. The e-values of the single studies are
-shown as points at the place where they report.
+Plots the meta e-value against the cumulative sample size, for the method
+with which \code{saviMa} was run, in the style of
+\code{\link{plot.saviIpdMa}()}. If a relevance test was run, then by
+default the meta e-relevance value is shown in a second panel below the
+first. The meta values are step functions: they start at one, stay
+constant while a study collects its data, and jump when the study reports.
+The width of each plateau is thus the sample size of the study that
+reports at its end. The e-values of the single studies are shown as
+squares at the place where they report. This function also plots the
+result of \code{\link{saviNma}()}.
 }
 \details{
-The horizontal lines in the colours of the paths are the thresholds
-1/alphaMeta and alphaRelevanceMeta. If one of the two meta paths reaches
-its threshold and the other never does, the one that does not is drawn
-dashed and thinner. If neither or both reach their threshold, both are
-drawn in full.
+The solid horizontal line is the threshold of the meta-analysis,
+1/alphaMeta for the e-value and alphaRelevanceMeta for the e-relevance
+value. The dotted line is the threshold of a single study, 1/alpha and
+alphaRelevance, which is only shown if it differs from that of the
+meta-analysis.
+
+The colour shows the outcome, not which quantity it is. A meta path, or
+the square of a study, that does not reach its threshold is green. An
+e-value that reaches its threshold is blue, and an e-relevance value that
+falls to its threshold is yellow. The first time the meta path reaches its
+threshold is marked with a larger square. Only an e-value that is large,
+and an e-relevance value that is small lead to a conclusion. Hence, a
+large e-relevance value, and a small e-value are not emphasised, and their
+panels have no threshold on that side. The shaded region is the region in
+which the meta-analysis leads to a conclusion.
+
+The plot is drawn by the code that also draws
+\code{\link{plot.saviIpdMa}()}, and its look is set by
+\code{\link{saviMetaPlotStyle}()}.
 
 The studies are plotted in the order in which they were given. The order
 affects the path, but not where it ends.

@@ -4,12 +4,20 @@
 \alias{computeGAnova}
 \title{First-order optimal scaling g of the Gaussian mixed savi anova and ancova}
 \usage{
-computeGAnova(deltaMin, K = NULL, nPlan = NULL, sigmaKnown = FALSE, p = 0L)
+computeGAnova(
+  deltaMin,
+  K = NULL,
+  nPlan = NULL,
+  sigmaKnown = FALSE,
+  p = 0L,
+  deltaMinRule = c("oneGroup", "leastFavourable")
+)
 }
 \arguments{
-\item{deltaMin}{either (1) a single number > 0, the root mean square of the
-standardised pairwise mean differences \eqn{(\mu_k - \mu_l)/\sigma} that we
-would like to detect, which requires K, or (2) a numeric vector of length
+\item{deltaMin}{either (1) a single number > 0, the minimal relevant
+standardised mean difference of one group with the other groups, see the
+section on a single number below, which requires K, or (2) a numeric
+vector of length
 K-1 with the standardised mean differences
 \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with the groups k=2, ..., K.}
 
@@ -25,6 +33,17 @@ is taken to be known. Default \code{FALSE}.}
 
 \item{p}{integer >= 0, the number of nuisance covariates (without the
 constant) of an ancova. Default 0 for the anova.}
+
+\item{deltaMinRule}{what a single number for deltaMin means when there
+are more than two groups. With "oneGroup" (default) one group differs by
+deltaMin from all the others, which are equal, so that
+g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
+signal among all configurations in which at least one pair of groups
+differs by deltaMin: one group at 0, one at deltaMin and the other K-2
+groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+conservative choice if deltaMin is the smallest pairwise difference worth
+detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
+Ignored if deltaMin is a vector.}
 }
 \value{
 a list with the parameter g, its leading term gLeading, the root
@@ -51,12 +70,43 @@ unrelated to the groups. Hence, n is replaced by n-p throughout.
 The leading term \eqn{\frac{2}{K} \delta' A \delta} equals the mean of the
 squared standardised pairwise mean differences
 \eqn{((\mu_k - \mu_l)/\sigma)^2} over all K(K-1)/2 pairs of groups. Hence,
-for K=2 it is deltaMin^2, the parameter of the eGauss t-test. The leading
-term is used on its own when nPlan is not given. It is exact when sigma is
-known and the design is balanced.
+for K=2 it is deltaMin^2, the parameter of the savi eGauss z- and t-test. The
+leading term is used on its own when nPlan is not given. It is exact when sigma
+is known and the design is balanced.
 }
+\section{A single number for deltaMin}{
+
+If deltaMin is specified as a single number, then it is interpreted
+as the K-1 vector \code{c(deltaMin, 0,..,0)} and \deqn{g = \frac{2}{K} deltaMin^2},
+thus, optimised to the case where only one pair differs by deltaMin. If specific
+differences are expected, provide deltaMin as a vector with the standardised
+differences of group 1 with the other groups. For instance, \code{deltaMin=c(0.5, 1)}
+states that group 1 differs 0.5 from group 2 and 1 from group 3. The parameter
+g is then the mean squared pairwise difference of that configuration, here
+\code{(0.25 + 1 + 0.25)/3 = 0.5}.
+
+Back to the case with deltaMin > 0 a single number. The position
+of the single non-zero entry does not matter: We get the same g for
+\code{c(0, deltaMin,..,0)}. In fact, we get \eqn{g = 2 deltaMin^2/K}
+for all deltaMin vectors on an ellipsoid that passes through deltaMin on
+every axis, that is, through each point at which a single
+\eqn{\delta_k} is plus or minus deltaMin and the others are zero, for
+every K. Under the prior each pairwise standardised difference is
+marginally normal with mean zero and standard deviation \eqn{deltaMin \sqrt{2/K}}.
+
+If the number of groups can change during the experiment, compute g
+once for the largest number of groups that is planned, and keep it
+fixed. A group without observations does not contribute to the e-value,
+so that with a fixed g groups can be added or stopped.
+
+Previously a single number was the root mean square of all pairwise
+standardised differences, \eqn{g = deltaMin^2}. The two agree
+for K=2. The vignette on network meta-analysis has a figure of both.
+}
+
 \examples{
-# Root mean square pairwise standardised difference of 0.5 in 3 groups
+# One of 3 groups differs 0.5 standard deviations from the other two:
+# g = 2/3*0.5^2
 computeGAnova(0.5, K=3)
 
 # Group 1 differs 0.5 from group 2 and 1 from group 3

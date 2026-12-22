@@ -184,4 +184,6 @@ designSavi2x2(na = 10, nb = 10, propDiffMin = 0.3, nBlocksPlan = 8,
 Grünwald, P. D., de Heide, R., & Koolen, W. (2024). Safe testing. \emph{Journal of the Royal Statistical Society. Series B (Methodological),} \strong{86}(\emph{5}), 1091-1128. (With discussions), https://doi.org/10.1093/jrsssb/qkae011.
 
 Turner, R., Ly, A., & Grünwald, P. D. (2024). Generic e-variables for exact sequential k-sample tests that allow for optional stopping. \emph{Journal of Statistical Planning and inference} \strong{230}, 106116, https://doi.org/10.1016/j.jspi.2023.106116.
+
+Wang, Y., Arnold, S., Giuffrida, F., Grünwald, P. D. & Dickhaus, T. (2026). E-values for Contingency Tables Revisited. \emph{arXiv preprint}, arXiv:2612.04056
 }

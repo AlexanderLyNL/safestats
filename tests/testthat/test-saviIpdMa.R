@@ -81,3 +81,99 @@ test_that("saviIpdMa: the meta-analysis stops whatever the site rule", {
     expect_equal(which(res$paths$logMetaE >= log(50))[1], nrow(res$paths))
   }
 })
+
+test_that("plot.saviIpdMa runs for all types, axes and options", {
+  designObj <- designSaviT(0.4, relevanceTest=TRUE, testType="twoSample")
+
+  set.seed(3)
+  dat <- generateIpdData(480, 0.4, nSites=8)
+  res <- saviIpdMa(dat, designObj)
+
+  set.seed(1)
+  datNull <- generateIpdData(600, 0, nSites=5)
+  resNull <- saviIpdMa(datNull, designObj, alphaMeta=0.02)
+
+  resStop <- saviIpdMa(dat, designObj, siteStop=TRUE)
+
+  designObjNoRelevance <- designSaviT(0.4, testType="twoSample")
+  resNoRelevance <- saviIpdMa(dat, designObjNoRelevance)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+
+  expect_null(plot(res))
+  expect_null(plot(resNull))
+  expect_null(plot(resStop))
+  expect_null(plot(resNoRelevance))
+
+  # Two panels are reset afterwards
+  expect_equal(graphics::par("mfrow"), c(1, 1))
+
+  expect_null(plot(res, type="eValue"))
+  expect_null(plot(res, type="eRelevance"))
+
+  # The axes follow the log argument of the base plot function
+  for (someLog in c("", "x", "y", "xy", "yx"))
+    expect_null(plot(res, type="eValue", log=someLog))
+
+  expect_null(plot(res, log="xy"))
+  expect_error(plot(res, log="z"), "log should be one of")
+
+  expect_null(plot(res, wantSitePaths=FALSE))
+  expect_null(plot(res, wantSiteThresholds=FALSE, wantSiteLabels=FALSE,
+                   wantRegions=FALSE, wantLegend=FALSE))
+  expect_null(plot(res, type="eValue", xlim=c(0, 500), ylim=c(0.01, 1e5),
+                   main="Some title", xlab="n", ylab="e"))
+
+  expect_warning(plot(resNoRelevance, type="eRelevance"), "No relevance test")
+
+  # Many sites: no names of the sites by default
+  set.seed(2)
+  datMany <- generateIpdData(100, 0.3, nSites=20)
+  resMany <- saviIpdMa(datMany, designObj, alphaMeta=0.001)
+
+  expect_null(plot(resMany))
+  expect_null(plot(resMany, wantSiteLabels=TRUE))
+})
+
+test_that("plot.saviIpdMa summarises many sites and follows the shared style", {
+  designObj <- designSaviT(0.4, relevanceTest=TRUE, testType="twoSample")
+
+  set.seed(2)
+  datMany <- generateIpdData(100, 0.3, nSites=20)
+  resMany <- saviIpdMa(datMany, designObj, alphaMeta=0.001)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+
+  # By default a band, with lines for the sites that reach their threshold
+  expect_null(plot(resMany))
+
+  for (someSitePaths in c("auto", "lines", "band", "none"))
+    expect_null(plot(resMany, type="eValue", sitePaths=someSitePaths))
+
+  expect_null(plot(resMany, sitePaths="band", log="xy"))
+  expect_null(plot(resMany, sitePaths="band", log=""))
+  expect_null(plot(resMany, wantSiteLabels=FALSE))
+  expect_error(plot(resMany, sitePaths="some"), "should be one of")
+
+  # The style: per plot, per colour, and for all plots at once
+  someStyle <- saviMetaPlotStyle(continueColour="grey70", maxUnitsAsLines=30L)
+  expect_s3_class(someStyle, "saviMetaPlotStyle")
+  expect_null(plot(resMany, style=someStyle))
+  expect_null(plot(resMany, overColour="red", continueColourBorder="black"))
+  expect_error(plot(resMany, style="blue"), "saviMetaPlotStyle")
+
+  expect_equal(safestats:::resolveSaviMetaPlotStyle(someStyle)[["continueColour"]],
+               "grey70")
+  expect_equal(safestats:::resolveSaviMetaPlotStyle(
+    someStyle, "continueColour"="red", "overColour"=NULL)[["continueColour"]],
+    "red")
+
+  oldOptions <- options(safestats.metaPlotStyle=someStyle)
+  expect_equal(safestats:::resolveSaviMetaPlotStyle()[["maxUnitsAsLines"]], 30L)
+  expect_null(plot(resMany))
+  options(oldOptions)
+
+  expect_equal(safestats:::resolveSaviMetaPlotStyle()[["maxUnitsAsLines"]], 12L)
+})
