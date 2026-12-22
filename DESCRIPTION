@@ -2,7 +2,7 @@ Package: safestats
 Type: Package
 Title: Safe Anytime-Valid Inference
 Version: 0.9.1
-Date: 2026-12-18
+Date: 2026-12-23
 Authors@R: c(
   person("Alexander", "Ly", 
     email = "alexander.ly.nl@gmail.com",
@@ -15,7 +15,7 @@ Authors@R: c(
     role = "aut"),
   person("Muriel Felipe", 
     "Perez-Ortiz", email = "m.f.perez.ortiz@tue.nl",
-    role = c("aut")),
+    role = c("ctb")),
   person("Udo", "Boehm", 
     email = "udo.boehm@cwi.nl",
     role = c("ctb")),

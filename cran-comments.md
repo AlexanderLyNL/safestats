@@ -1,14 +1,17 @@
 ## Test environments
-* local macOS 15.7.9 M1 install, R 4.5.2
+* local macOS 15.8.3 M1 install, R 4.5.2
 * devtools::check()
-* devtools::release_checks()
-* devtools::check_mac_release()
-* devtools::check_win_release()
-* rhub via Github Actions
+* R-Hub v2 via Github Actions:
+  - linux (R-devel)
+  - windows (R-devel)
+  - macos (R-devel)
+* Manual uploads on win-builder.r-project.org
+  - R-oldrelease
+  - R-release
+  - R-devel
 
 ## R CMD check results
-There were no ERRORs, or WARNINGs. There was 1 NOTE. devtools::check_win_release() 
-flags my email address again. I still don't understand why. 
+There were no ERRORs, no WARNINGs, or NOTEs. 
 
 ## Downstream dependencies
 * xfun::rev_check
