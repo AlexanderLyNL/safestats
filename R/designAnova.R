@@ -66,15 +66,14 @@
 #' @param sigmaKnown logical, \code{TRUE} if the population standard deviation
 #' is taken to be known. Default \code{FALSE}.
 #' @param deltaMinRule what a single number for deltaMin means when there
-#' are more than two groups. With "oneGroup" (default) one group differs by
-#' deltaMin from all the others, which are equal, so that
-#' g = 2*deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
-#' signal among all configurations in which at least one pair of groups
-#' differs by deltaMin: one group at 0, one at deltaMin and the other K-2
-#' groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+#' are more than two groups. With "worstCase" (default) g is tuned to the
+#' weakest signal among all configurations in which at least one pair of
+#' groups differs by deltaMin: one group at 0, one at deltaMin and the
+#' other K-2 groups halfway, so that g = deltaMin^2/(K-1). The latter is the
 #' conservative choice if deltaMin is the smallest pairwise difference worth
 #' detecting; it is the same as deltaMin=deltaMin*c(1, 1/2, ..., 1/2).
-#' Ignored if deltaMin is a vector.
+#' With "oneGroup" one group differs by deltaMin from all the others, which
+#' are equal, so that g = 2*deltaMin^2/K. Ignored if deltaMin is a vector.
 #' @param p integer >= 0, the number of nuisance covariates (without the
 #' constant) of an ancova. Default 0 for the anova.
 #'
@@ -94,7 +93,7 @@
 #' # With the finite sample correction for an unbalanced design
 #' computeGAnova(c(-0.5, -1), nPlan=c(20, 30, 50))
 computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
-                          deltaMinRule=c("oneGroup", "leastFavourable")) {
+                          deltaMinRule=c("worstCase", "oneGroup")) {
   deltaMinRule <- match.arg(deltaMinRule)
 
   if (!is.numeric(deltaMin) || length(deltaMin) < 1L || anyNA(deltaMin))
@@ -108,7 +107,7 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
       saviStop("Please provide the number of groups K, or provide deltaMin as ",
            "a vector of length K-1")
 
-    if (deltaMinRule=="leastFavourable") {
+    if (deltaMinRule=="worstCase") {
       # Note: Among all configurations in which at least one pair of groups
       # differs by deltaMin, the one with the smallest signal has one group
       # at 0, one at deltaMin and the K-2 others halfway. This yields
@@ -220,16 +219,59 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
 #' Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 #' beta stage.
 #'
-#' Currently, only the following scenario is implemented:
+#' The design follows the scenarios of \code{\link{designSaviT}()}:
 #' \describe{
+#'   \item{Scenario 1.a}{Goal: the planned sample size. Given: deltaMin and
+#'   power. Studies are simulated under deltaMin, and the planned total
+#'   sample size is the power-quantile of the total sample sizes at which
+#'   the e-value first reaches 1/alpha, see
+#'   \code{\link{sampleStoppingTimesSaviAnova}()}.}
 #'   \item{Scenario 1.b}{Goal: an optimal E-variable. Given: deltaMin only.}
+#'   \item{Scenario 2}{Goal: the power. Given: deltaMin and nPlan. The power
+#'   is the proportion of simulated studies that stop within nPlan. nPlan is
+#'   also used for the finite sample correction of g.}
+#'   \item{Scenario 3}{Goal: the minimal effect size. Given: nPlan and power.
+#'   The standardised effect at which nPlan gives the power, in the sense of
+#'   deltaMinRule, found by simulation.}
 #' }
-#' If in addition nPlan is given, then nPlan is only used for the finite
-#' sample correction of g. The power is not computed.
+#' The sample sizes refer to the total over the groups: participants arrive
+#' one by one, are assigned to a group at random, and the e-value is computed
+#' after each of them. \code{nPlan} holds the planned sample size per group.
+#' Each simulated study draws its own allocation sequence, so the power is
+#' that of the design averaged over the random assignment.
+#'
+#' With \code{wantSampling=FALSE} nothing is simulated: the design then only
+#' sets g (scenario 1.b), with the finite sample correction if nPlan is given.
 #'
 #' @inheritParams computeGAnova
 #' @inheritParams designSaviT
-#' @param power currently not used, see the scenario above.
+#' @param power numeric in (0, 1), the targeted power, see the scenarios.
+#' @param ratio numeric vector of length K, the relative sizes of the
+#' groups in scenario 1.a, that is, the allocation probabilities up to a
+#' constant. Default \code{NULL} for equal allocation. With nPlan the sizes
+#' follow from nPlan.
+#' @param allocation "simple" (default): each simulated participant is
+#' assigned independently with the allocation probabilities. "block":
+#' permuted blocks of K participants, one of each group, for equal
+#' allocation.
+#' @param nSim integer > 0, the number of simulated studies.
+#' @param seed optional seed for the simulations. The state of the random
+#' number generator of the session is restored afterwards.
+#' @param pb logical, if \code{TRUE} (default) a progress bar is shown for
+#' long computations.
+#' @param wantSamplePaths logical, if \code{TRUE} (default) the e-values of
+#' the simulated studies are kept in the design, for \code{plot()}.
+#' @param deltaTrue the true standardised effect with which the studies are
+#' simulated, as in \code{\link{generateAnovaData}()}. Default \code{NULL}
+#' for deltaMin.
+#' @param nBoot integer > 0, the number of bootstrap samples for the
+#' standard errors of the simulated quantities.
+#' @param wantSampling logical, if \code{FALSE} no studies are simulated.
+#' Default \code{TRUE}.
+#' @param highN integer, the largest total sample size that is tried in
+#' scenario 1.a.
+#' @param lowDelta,highDelta numeric, the range in which the minimal effect
+#' size is searched in scenario 3.
 #' @param parameter optional numeric > 0, the parameter g. Default \code{NULL}
 #' sets g based on deltaMin.
 #' @param ... further arguments to be passed to or from methods.
@@ -256,6 +298,17 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
 #' designObj <- designSaviAnova(deltaMin=0.5, K=3)
 #' designObj
 #'
+#' # Scenario 1.a: Goal: the planned sample size
+#' designObj <- designSaviAnova(deltaMin=0.8, K=3, power=0.8, nSim=100, seed=1)
+#' designObj
+#' plot(designObj)
+#'
+#' # Scenario 2: Goal: the power of 30 participants per group
+#' designSaviAnova(deltaMin=0.8, nPlan=c(30, 30, 30), nSim=100, seed=1)
+#'
+#' # Scenario 3: Goal: the effect that 30 per group detect with 80% power
+#' designSaviAnova(nPlan=c(30, 30, 30), power=0.8, nSim=100, seed=1)
+#'
 #' # Group 1 differs 0.5 from group 2 and 1 from group 3
 #' designObj <- designSaviAnova(deltaMin=c(-0.5, -1))
 #'
@@ -273,15 +326,22 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
 designSaviAnova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
     K=NULL, sigmaKnown=FALSE, parameter=NULL,
-    deltaMinRule=c("oneGroup", "leastFavourable"), ...) {
+    deltaMinRule=c("worstCase", "oneGroup"),
+    deltaTrue=NULL, ratio=NULL, allocation=c("simple", "block"),
+    nSim=1e3L, nBoot=nSim, seed=NULL, pb=TRUE, wantSamplePaths=TRUE,
+    wantSampling=TRUE, highN=1e4L, lowDelta=0.01, highDelta=3, ...) {
 
   deltaMinRule <- match.arg(deltaMinRule)
+  allocation <- match.arg(allocation)
 
   result <- designSaviAnovaHelper(
     "deltaMinRule"=deltaMinRule,
     "deltaMin"=deltaMin, "power"=power, "nPlan"=nPlan, "alpha"=alpha,
     "K"=K, "sigmaKnown"=sigmaKnown, "parameter"=parameter,
-    "testName"="Anova", "p"=0L)
+    "testName"="Anova", "p"=0L, "deltaTrue"=deltaTrue, "ratio"=ratio,
+    "allocation"=allocation, "nSim"=nSim, "nBoot"=nBoot, "seed"=seed,
+    "pb"=pb, "wantSamplePaths"=wantSamplePaths, "wantSampling"=wantSampling,
+    "highN"=highN, "lowDelta"=lowDelta, "highDelta"=highDelta)
 
   result[["call"]] <- sys.call()
   return(result)
@@ -297,12 +357,11 @@ designSaviAnova <- function(
 #' differences standardised by the residual standard deviation, that is, the
 #' standard deviation given the covariates. Still in beta stage.
 #'
-#' Currently, only the following scenario is implemented:
-#' \describe{
-#'   \item{Scenario 1.b}{Goal: an optimal E-variable. Given: deltaMin only.}
-#' }
-#' If in addition nPlan is given, then nPlan is only used for the finite
-#' sample correction of g. The power is not computed.
+#' The scenarios are those of \code{\link{designSaviAnova}()}: 1.a (deltaMin
+#' and power give nPlan), 1.b (deltaMin only), 2 (deltaMin and nPlan give the
+#' power) and 3 (nPlan and power give deltaMin). The simulated studies have p
+#' covariates. Their slopes and correlation do not matter for the design, see
+#' \code{\link{sampleStoppingTimesSaviAncova}()}.
 #'
 #' @inheritParams designSaviAnova
 #' @param deltaMin as in \code{\link{computeGAnova}()}, but with the mean
@@ -320,6 +379,9 @@ designSaviAnova <- function(
 #' designObj <- designSaviAncova(deltaMin=0.5, K=3, p=2)
 #' designObj
 #'
+#' # Scenario 1.a: Goal: the planned sample size
+#' designSaviAncova(deltaMin=0.8, K=3, p=2, power=0.8, nSim=100, seed=1)
+#'
 #' set.seed(1)
 #' plantData <- data.frame(
 #'   treatment = factor(rep(c("control", "fertiliserA", "fertiliserB"), each = 10)),
@@ -333,9 +395,13 @@ designSaviAnova <- function(
 designSaviAncova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
     K=NULL, p=1L, sigmaKnown=FALSE, parameter=NULL,
-    deltaMinRule=c("oneGroup", "leastFavourable"), ...) {
+    deltaMinRule=c("worstCase", "oneGroup"),
+    deltaTrue=NULL, ratio=NULL, allocation=c("simple", "block"),
+    nSim=1e3L, nBoot=nSim, seed=NULL, pb=TRUE, wantSamplePaths=TRUE,
+    wantSampling=TRUE, highN=1e4L, lowDelta=0.01, highDelta=3, ...) {
 
   deltaMinRule <- match.arg(deltaMinRule)
+  allocation <- match.arg(allocation)
 
   if (length(p) != 1L || p < 0)
     saviStop("The number of covariates p should be a non-negative integer")
@@ -344,7 +410,10 @@ designSaviAncova <- function(
     "deltaMinRule"=deltaMinRule,
     "deltaMin"=deltaMin, "power"=power, "nPlan"=nPlan, "alpha"=alpha,
     "K"=K, "sigmaKnown"=sigmaKnown, "parameter"=parameter,
-    "testName"="Ancova", "p"=p)
+    "testName"="Ancova", "p"=p, "deltaTrue"=deltaTrue, "ratio"=ratio,
+    "allocation"=allocation, "nSim"=nSim, "nBoot"=nBoot, "seed"=seed,
+    "pb"=pb, "wantSamplePaths"=wantSamplePaths, "wantSampling"=wantSampling,
+    "highN"=highN, "lowDelta"=lowDelta, "highDelta"=highDelta)
 
   result[["call"]] <- sys.call()
   return(result)
@@ -359,21 +428,107 @@ designSaviAncova <- function(
 designSaviAnovaHelper <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
     K=NULL, sigmaKnown=FALSE, parameter=NULL,
-    testName=c("Anova", "Ancova"), p=0L, deltaMinRule="oneGroup") {
+    testName=c("Anova", "Ancova"), p=0L, deltaMinRule="oneGroup",
+    deltaTrue=NULL, ratio=NULL, allocation="simple", nSim=1e3L,
+    nBoot=nSim, seed=NULL, pb=TRUE, wantSamplePaths=TRUE,
+    wantSampling=TRUE, highN=1e4L, lowDelta=0.01, highDelta=3) {
 
   checkSaviInput(alpha > 0, alpha < 1)
   testName <- match.arg(testName)
+  p <- as.integer(p)
 
-  if (is.null(deltaMin) && is.null(parameter))
-    saviStop("Can't design: Please provide this function with a non-null ",
-         "deltaMin (scenario 1.b). The scenarios with a non-null power or ",
-         "based on nPlan alone are not implemented yet.")
+  if (!is.null(power))
+    checkSaviInput(power > 0, power < 1)
+
+  ## The scenario ----
+  #
+  hasEffect <- !is.null(deltaMin) || !is.null(parameter)
+
+  if (!is.null(deltaMin) && !is.null(power) && !is.null(nPlan))
+    saviStop("Can't design: deltaMin, power and nPlan are all given. Please ",
+             "provide at most two of them, the third follows from the design.")
+
+  designScenario <- if (hasEffect && !is.null(power) && isTRUE(wantSampling)) {
+    "1a"
+  } else if (hasEffect && !is.null(nPlan) && isTRUE(wantSampling) && !is.null(deltaMin)) {
+    "2"
+  } else if (hasEffect) {
+    "1b"
+  } else if (!is.null(power) && !is.null(nPlan)) {
+    "3"
+  } else {
+    saviStop("Can't design: Please provide this function with either: \n",
+             "(1.a) non-null deltaMin, non-null power and NULL nPlan, or \n",
+             "(1.b) non-null deltaMin, NULL power, and NULL nPlan, or \n",
+             "(2) non-null deltaMin, NULL power and non-null nPlan, or \n",
+             "(3) NULL deltaMin, non-null power, and non-null nPlan.")
+  }
+
+  if (designScenario=="1a" && is.null(deltaMin) && is.null(deltaTrue))
+    saviStop("To compute the planned sample size please provide deltaMin, ",
+             "or deltaTrue next to the parameter.")
 
   result <- constructSaviDesignObj(testName)
 
   note <- NULL
   esMin <- NULL
   deltaMinVec <- NULL
+  simResult <- NULL
+
+  ## Check: The planned sample sizes ----
+  #
+  if (!is.null(nPlan)) {
+    if (is.null(K) && length(nPlan) > 1L)
+      K <- length(nPlan)
+
+    if (is.null(K) && !is.null(deltaMin) && length(deltaMin) > 1L)
+      K <- length(deltaMin)+1L
+
+    if (is.null(K))
+      saviStop("Please provide the number of groups K, or nPlan as a vector ",
+               "with the planned sample size of each group.")
+
+    if (length(nPlan)==1L)
+      nPlan <- rep(nPlan/K, K)
+
+    if (length(nPlan) != K || any(nPlan <= 0))
+      saviStop("nPlan should be the total sample size, or a vector of K=", K,
+               " positive sample sizes")
+
+    if (!is.null(ratio))
+      saviStop("With nPlan the sizes of the groups follow from nPlan. ",
+               "Please do not provide ratio.")
+
+    if (allocation=="block" && length(unique(nPlan)) > 1L)
+      saviStop('allocation="block" needs equal planned sample sizes.')
+  }
+
+  # Note: Sampling changes the state of the random number generator only
+  # for the duration of this function if a seed is given
+  if (designScenario %in% c("1a", "2", "3")) {
+    preserveSeedOnExit(seed)
+
+    if (!is.null(seed))
+      set.seed(seed)
+  }
+
+  ## Scenario 3: the minimal effect size from nPlan and power ----
+  #
+  if (designScenario=="3") {
+    simResult <- computeEsMinSaviOneWay(
+      "nPlan"=nPlan, "power"=power, "p"=p, "alpha"=alpha,
+      "sigmaKnown"=sigmaKnown, "deltaMinRule"=deltaMinRule,
+      "allocation"=allocation, "nSim"=nSim, "nBoot"=nBoot,
+      "lowDelta"=lowDelta, "highDelta"=highDelta,
+      "wantSamplePaths"=wantSamplePaths, "pb"=pb)
+
+    deltaMin <- simResult[["deltaMin"]]
+
+    note <- c(note, paste0(
+      "deltaMin is the standardised effect (", deltaMinRule, ") at which ",
+      "the planned sample sizes give the targeted power, found by ",
+      "simulation."))
+  }
 
   if (!is.null(deltaMin)) {
     tempResult <- computeGAnova("deltaMinRule"=deltaMinRule,
@@ -384,7 +539,7 @@ designSaviAnovaHelper <- function(
     esMin <- tempResult[["deltaRms"]]
     names(esMin) <- "rms pairwise standardised mean difference"
     deltaMinVec <- tempResult[["deltaVec"]]
-    note <- tempResult[["note"]]
+    note <- c(note, tempResult[["note"]])
 
     if (is.null(parameter))
       parameter <- tempResult[["parameter"]]
@@ -396,18 +551,55 @@ designSaviAnovaHelper <- function(
   parameter <- unname(parameter)
   names(parameter) <- "g"
 
-  if (!is.null(power))
-    note <- c(note, paste("The power argument is not used yet: no planned",
-                          "sample size is computed."))
+  ## Scenarios 1.a and 2: sampling under the true effect ----
+  #
+  standardisedMeans <- NULL
+
+  if (designScenario %in% c("1a", "2", "3")) {
+    if (is.null(deltaTrue))
+      deltaTrue <- deltaMin
+
+    standardisedMeans <- computeAnovaStandardisedMeans(
+      "deltaTrue"=deltaTrue, "K"=K, "deltaMinRule"=deltaMinRule)
+
+    if (is.null(K))
+      K <- length(standardisedMeans)
+
+    if (length(standardisedMeans) != K)
+      saviStop("deltaTrue describes ", length(standardisedMeans),
+               " groups, but K=", K, ".")
+  }
+
+  if (designScenario=="1a") {
+    prob <- checkOneWayAllocation(ratio, "K"=K, "allocation"=allocation)
+
+    simResult <- computeNPlanSaviOneWay(
+      "standardisedMeans"=standardisedMeans, "parameter"=unname(parameter),
+      "power"=power, "p"=p, "alpha"=alpha, "sigmaKnown"=sigmaKnown,
+      "prob"=prob, "allocation"=allocation, "nSim"=nSim, "nBoot"=nBoot,
+      "highN"=highN, "wantSamplePaths"=wantSamplePaths, "pb"=pb)
+
+    nPlan <- simResult[["nPlan"]]
+  } else if (designScenario=="2") {
+    simResult <- computePowerSaviOneWay(
+      "standardisedMeans"=standardisedMeans, "parameter"=unname(parameter),
+      "nPlan"=nPlan, "p"=p, "alpha"=alpha, "sigmaKnown"=sigmaKnown,
+      "allocation"=allocation, "nSim"=nSim, "nBoot"=nBoot,
+      "wantSamplePaths"=wantSamplePaths, "pb"=pb)
+
+    power <- simResult[["power"]]
+  }
+
+  if (designScenario=="1b" && !is.null(power))
+    note <- c(note, paste("The power argument is not used: no planned",
+                          "sample size is computed (wantSampling=FALSE)."))
 
   if (!is.null(nPlan)) {
-    if (!is.null(K) && length(nPlan)==1L)
-      nPlan <- rep(nPlan/K, K)
-
     names(nPlan) <- paste0("n", seq_along(nPlan), "Plan")
 
-    note <- c(note, paste("nPlan is only used for the finite sample",
-                          "correction of g. The power is not computed."))
+    if (designScenario=="1b")
+      note <- c(note, paste("nPlan is only used for the finite sample",
+                            "correction of g. The power is not computed."))
   }
 
   h0 <- 0
@@ -415,8 +607,11 @@ designSaviAnovaHelper <- function(
 
   result[["parameter"]] <- parameter
   result[["esMin"]] <- esMin
+  result[["deltaMin"]] <- deltaMin
   result[["deltaMinVec"]] <- deltaMinVec
+  result[["deltaMinRule"]] <- if (length(deltaMin)==1L) deltaMinRule
   result[["nPlan"]] <- nPlan
+  result[["power"]] <- if (designScenario != "1b") power
   result[["alpha"]] <- alpha
   result[["alternative"]] <- "twoSided"
   result[["h0"]] <- h0
@@ -426,11 +621,26 @@ designSaviAnovaHelper <- function(
   result[["K"]] <- K
   result[["sigmaKnown"]] <- sigmaKnown
   result[["relevanceTest"]] <- FALSE
-  result[["designScenario"]] <- "1b"
+  result[["designScenario"]] <- designScenario
   result[["note"]] <- note
 
   if (testName=="Ancova")
     result[["p"]] <- p
+
+  if (!is.null(simResult)) {
+    for (item in c("nPlanTotal", "nPlanTwoSe", "nMean", "nMeanTwoSe",
+                   "powerTwoSe", "powerSimulated", "logImpliedTarget",
+                   "logImpliedTargetTwoSe", "nPlanBatch", "bootObjN1Plan",
+                   "bootObjN1Mean", "bootObjPower", "bootObjLogImpliedTarget",
+                   "samplePaths", "breakVector", "allocation",
+                   "groupCountsStopped"))
+      result[[item]] <- simResult[[item]]
+
+    # Note: The true effect on the scale of esMin, which the plot shows
+    result[["esTrue"]] <- sqrt(mean(stats::dist(standardisedMeans)^2))
+    result[["standardisedMeans"]] <- standardisedMeans
+    result[["nSim"]] <- nSim
+  }
 
   result <- Filter(Negate(is.null), result)
   class(result) <- "saviDesign"

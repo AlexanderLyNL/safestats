@@ -13,6 +13,18 @@ designSaviAnova(
   sigmaKnown = FALSE,
   parameter = NULL,
   deltaMinRule = c("oneGroup", "leastFavourable"),
+  deltaTrue = NULL,
+  ratio = NULL,
+  allocation = c("simple", "block"),
+  nSim = 1000L,
+  nBoot = nSim,
+  seed = NULL,
+  pb = TRUE,
+  wantSamplePaths = TRUE,
+  wantSampling = TRUE,
+  highN = 10000L,
+  lowDelta = 0.01,
+  highDelta = 3,
   ...
 )
 }
@@ -24,7 +36,7 @@ vector of length
 K-1 with the standardised mean differences
 \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with the groups k=2, ..., K.}
 
-\item{power}{currently not used, see the scenario above.}
+\item{power}{numeric in (0, 1), the targeted power, see the scenarios.}
 
 \item{nPlan}{optional vector of K planned sample sizes, one per group, or
 a single number representing the planned total sample size of a balanced
@@ -53,6 +65,43 @@ conservative choice if deltaMin is the smallest pairwise difference worth
 detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
 Ignored if deltaMin is a vector.}
 
+\item{deltaTrue}{the true standardised effect with which the studies are
+simulated, as in \code{\link{generateAnovaData}()}. Default \code{NULL}
+for deltaMin.}
+
+\item{ratio}{numeric vector of length K, the relative sizes of the
+groups in scenario 1.a, that is, the allocation probabilities up to a
+constant. Default \code{NULL} for equal allocation. With nPlan the sizes
+follow from nPlan.}
+
+\item{allocation}{"simple" (default): each simulated participant is
+assigned independently with the allocation probabilities. "block":
+permuted blocks of K participants, one of each group, for equal
+allocation.}
+
+\item{nSim}{integer > 0, the number of simulated studies.}
+
+\item{nBoot}{integer > 0, the number of bootstrap samples for the
+standard errors of the simulated quantities.}
+
+\item{seed}{optional seed for the simulations. The state of the random
+number generator of the session is restored afterwards.}
+
+\item{pb}{logical, if \code{TRUE} (default) a progress bar is shown for
+long computations.}
+
+\item{wantSamplePaths}{logical, if \code{TRUE} (default) the e-values of
+the simulated studies are kept in the design, for \code{plot()}.}
+
+\item{wantSampling}{logical, if \code{FALSE} no studies are simulated.
+Default \code{TRUE}.}
+
+\item{highN}{integer, the largest total sample size that is tried in
+scenario 1.a.}
+
+\item{lowDelta, highDelta}{numeric, the range in which the minimal effect
+size is searched in scenario 3.}
+
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
@@ -78,17 +127,45 @@ Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 beta stage.
 }
 \details{
-Currently, only the following scenario is implemented:
+The design follows the scenarios of \code{\link{designSaviT}()}:
 \describe{
+\item{Scenario 1.a}{Goal: the planned sample size. Given: deltaMin and
+power. Studies are simulated under deltaMin, and the planned total
+sample size is the power-quantile of the total sample sizes at which
+the e-value first reaches 1/alpha, see
+\code{\link{sampleStoppingTimesSaviAnova}()}.}
 \item{Scenario 1.b}{Goal: an optimal E-variable. Given: deltaMin only.}
+\item{Scenario 2}{Goal: the power. Given: deltaMin and nPlan. The power
+is the proportion of simulated studies that stop within nPlan. nPlan is
+also used for the finite sample correction of g.}
+\item{Scenario 3}{Goal: the minimal effect size. Given: nPlan and power.
+The standardised effect at which nPlan gives the power, in the sense of
+deltaMinRule, found by simulation.}
 }
-If in addition nPlan is given, then nPlan is only used for the finite
-sample correction of g. The power is not computed.
+The sample sizes refer to the total over the groups: participants arrive
+one by one, are assigned to a group at random, and the e-value is computed
+after each of them. \code{nPlan} holds the planned sample size per group.
+Each simulated study draws its own allocation sequence, so the power is
+that of the design averaged over the random assignment.
+
+With \code{wantSampling=FALSE} nothing is simulated: the design then only
+sets g (scenario 1.b), with the finite sample correction if nPlan is given.
 }
 \examples{
 # Scenario 1.b: Goal: an E-variable
 designObj <- designSaviAnova(deltaMin=0.5, K=3)
 designObj
+
+# Scenario 1.a: Goal: the planned sample size
+designObj <- designSaviAnova(deltaMin=0.8, K=3, power=0.8, nSim=100, seed=1)
+designObj
+plot(designObj)
+
+# Scenario 2: Goal: the power of 30 participants per group
+designSaviAnova(deltaMin=0.8, nPlan=c(30, 30, 30), nSim=100, seed=1)
+
+# Scenario 3: Goal: the effect that 30 per group detect with 80\% power
+designSaviAnova(nPlan=c(30, 30, 30), power=0.8, nSim=100, seed=1)
 
 # Group 1 differs 0.5 from group 2 and 1 from group 3
 designObj <- designSaviAnova(deltaMin=c(-0.5, -1))

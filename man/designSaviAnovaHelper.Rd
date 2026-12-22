@@ -14,7 +14,19 @@ designSaviAnovaHelper(
   parameter = NULL,
   testName = c("Anova", "Ancova"),
   p = 0L,
-  deltaMinRule = "oneGroup"
+  deltaMinRule = "oneGroup",
+  deltaTrue = NULL,
+  ratio = NULL,
+  allocation = "simple",
+  nSim = 1000L,
+  nBoot = nSim,
+  seed = NULL,
+  pb = TRUE,
+  wantSamplePaths = TRUE,
+  wantSampling = TRUE,
+  highN = 10000L,
+  lowDelta = 0.01,
+  highDelta = 3
 )
 }
 \arguments{
@@ -22,7 +34,7 @@ designSaviAnovaHelper(
 differences adjusted for the covariates, and standardised by the residual
 standard deviation.}
 
-\item{power}{currently not used, see the scenario above.}
+\item{power}{numeric in (0, 1), the targeted power, see the scenarios.}
 
 \item{nPlan}{optional vector of K planned sample sizes, one per group, or
 a single number representing the planned total sample size of a balanced
@@ -55,6 +67,43 @@ groups halfway, so that g = deltaMin^2/(K-1). The latter is the
 conservative choice if deltaMin is the smallest pairwise difference worth
 detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
 Ignored if deltaMin is a vector.}
+
+\item{deltaTrue}{the true standardised effect with which the studies are
+simulated, as in \code{\link{generateAnovaData}()}. Default \code{NULL}
+for deltaMin.}
+
+\item{ratio}{numeric vector of length K, the relative sizes of the
+groups in scenario 1.a, that is, the allocation probabilities up to a
+constant. Default \code{NULL} for equal allocation. With nPlan the sizes
+follow from nPlan.}
+
+\item{allocation}{"simple" (default): each simulated participant is
+assigned independently with the allocation probabilities. "block":
+permuted blocks of K participants, one of each group, for equal
+allocation.}
+
+\item{nSim}{integer > 0, the number of simulated studies.}
+
+\item{nBoot}{integer > 0, the number of bootstrap samples for the
+standard errors of the simulated quantities.}
+
+\item{seed}{optional seed for the simulations. The state of the random
+number generator of the session is restored afterwards.}
+
+\item{pb}{logical, if \code{TRUE} (default) a progress bar is shown for
+long computations.}
+
+\item{wantSamplePaths}{logical, if \code{TRUE} (default) the e-values of
+the simulated studies are kept in the design, for \code{plot()}.}
+
+\item{wantSampling}{logical, if \code{FALSE} no studies are simulated.
+Default \code{TRUE}.}
+
+\item{highN}{integer, the largest total sample size that is tried in
+scenario 1.a.}
+
+\item{lowDelta, highDelta}{numeric, the range in which the minimal effect
+size is searched in scenario 3.}
 }
 \value{
 an object of class 'saviDesign'

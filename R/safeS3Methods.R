@@ -393,6 +393,11 @@ print.saviDesign <- function(x, digits = getOption("digits"), prefix = "\t", ...
   testName <- designObj[["testName"]]
   testType <- designObj[["testType"]]
 
+  # Note: A one-way design has K groups, and is printed in terms of the
+  # total sample size
+  if (identical(testType, "oneWay"))
+    return(invisible(printSaviOneWayDesign(x, "digits"=digits, "prefix"=prefix)))
+
   note <- designObj[["note"]]
 
   tempName <- getNameTestType("testType"=testType, "testName"=testName)
@@ -2167,4 +2172,169 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
                    legend.text=ggplot2::element_text(size=ggplot2::rel(legendCexFactor)))
 
   return(p)
+}
+
+#' Helper function: Formats a vector with one entry per group for printing
+#'
+#' With many groups only the first entries are shown.
+#'
+#' @param values numeric vector with one entry per group.
+#' @param digits number of significant digits.
+#' @param maxShown integer, the largest number of entries that is shown.
+#'
+#' @returns a character string.
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::formatSaviGroupVector(c(52, 52, 52))
+#' safestats:::formatSaviGroupVector(c(120, 60, 60, 60, 60, 60, 60, 60, 60))
+formatSaviGroupVector <- function(values, digits=getOption("digits"), maxShown=6L) {
+  values <- unname(values)
+  K <- length(values)
+
+  if (K > 1L && isTRUE(all.equal(values, rep(values[1L], K))))
+    return(paste0(format(values[1L], digits=digits), " in each of the ", K, " groups"))
+
+  shown <- vapply(values[seq_len(min(K, maxShown))], format, character(1), digits=digits)
+
+  if (K > maxShown)
+    return(paste0(paste(shown, collapse=", "), ", ... (", K, " groups)"))
+
+  paste(shown, collapse=", ")
+}
+
+#' Helper function: Prints the design of a savi one-way anova or ancova
+#'
+#' The sample sizes of a one-way design are totals over the groups, with
+#' one line for the sizes per group that stays short with many groups.
+#'
+#' @inheritParams print.saviDesign
+#'
+#' @return x, invisibly. Called for side effects.
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::printSaviOneWayDesign(designSaviAnova(deltaMin=0.5, K=8))
+printSaviOneWayDesign <- function(x, digits=getOption("digits"), prefix="\t", ...) {
+  designObj <- x
+  formatOne <- function(value) format(value, digits=digits)
+  withTwoSe <- function(value, twoSe) {
+    if (is.null(twoSe) || is.na(twoSe)) formatOne(value)
+    else paste0(formatOne(value), "\U00B1", format(twoSe, digits=2L))
+  }
+  seName <- function(name, twoSe) {
+    if (is.null(twoSe) || is.na(twoSe)) name else paste0(name, "\U00B1", "2se")
+  }
+
+  analysisName <- paste0(getNameTestType("testType"=designObj[["testType"]],
+                                         "testName"=designObj[["testName"]]),
+                         " Design")
+
+  cat("\n")
+  cat(strwrap(analysisName, prefix = prefix), sep = "\n")
+  cat("\n")
+
+  displayList <- list()
+  K <- designObj[["K"]]
+  nPlan <- designObj[["nPlan"]]
+  scenario <- designObj[["designScenario"]]
+
+  if (!is.null(K))
+    displayList[["number of groups: K"]] <- formatOne(K)
+
+  if (!is.null(designObj[["p"]]))
+    displayList[["number of covariates: p"]] <- formatOne(designObj[["p"]])
+
+  if (!is.null(nPlan)) {
+    nPlanTotal <- designObj[["nPlanTotal"]]
+
+    if (is.null(nPlanTotal))
+      nPlanTotal <- sum(nPlan)
+
+    twoSe <- designObj[["nPlanTwoSe"]]
+    displayList[[seName("nPlan total", twoSe)]] <- withTwoSe(nPlanTotal, twoSe)
+    displayList[["nPlan per group"]] <- formatSaviGroupVector(nPlan, digits)
+  }
+
+  if (!is.null(designObj[["nMean"]])) {
+    twoSe <- designObj[["nMeanTwoSe"]]
+    displayList[[seName("nMean total", twoSe)]] <- withTwoSe(designObj[["nMean"]], twoSe)
+  }
+
+  deltaMin <- designObj[["deltaMin"]]
+
+  if (length(deltaMin)==1L) {
+    ruleText <- if (isTRUE(K > 2L))
+      switch(designObj[["deltaMinRule"]],
+             "leastFavourable"=" (any two groups, least favourable)",
+             " (one group differs from the others)") else ""
+
+    displayList[["minimal standardised mean difference"]] <-
+      paste0(formatOne(deltaMin), ruleText)
+  } else if (length(deltaMin) > 1L) {
+    displayList[["minimal standardised differences of group 1 with the others"]] <-
+      formatSaviGroupVector(deltaMin, digits)
+  }
+
+  esMin <- designObj[["esMin"]]
+
+  if (!is.null(esMin))
+    displayList[[paste("minimal", names(esMin))]] <- formatOne(unname(esMin))
+
+  displayList[["alternative"]] <- designObj[["alternative"]]
+
+  if (!is.null(designObj[["power"]])) {
+    twoSe <- designObj[["powerTwoSe"]]
+
+    if (identical(scenario, "2"))
+      displayList[[seName("power", twoSe)]] <- withTwoSe(designObj[["power"]], twoSe)
+    else
+      displayList[["power: 1 - beta"]] <- formatOne(designObj[["power"]])
+  }
+
+  displayList[["e-variable type"]] <- designObj[["eType"]]
+  displayList[[paste("parameter:", names(designObj[["parameter"]]))]] <-
+    formatOne(unname(designObj[["parameter"]]))
+  displayList[["alpha"]] <- formatOne(designObj[["alpha"]])
+  displayList[["Reject H_0: e-value >= 1/alpha"]] <- formatOne(1/designObj[["alpha"]])
+
+  if (!is.null(designObj[["logImpliedTarget"]])) {
+    twoSe <- designObj[["logImpliedTargetTwoSe"]]
+    displayList[[seName("log(implied target)", twoSe)]] <-
+      withTwoSe(designObj[["logImpliedTarget"]], twoSe)
+  }
+
+  cat(paste(format(names(displayList), width = 20L, justify = "right"),
+            unlist(displayList), sep = " = "), sep = "\n")
+
+  someTime <- designObj[["timeStamp"]]
+
+  if (!is.null(someTime)) {
+    cat("\n")
+    cat(paste("Timestamp:", format(someTime, usetz = TRUE)))
+  }
+
+  note <- designObj[["note"]]
+
+  if (identical(scenario, "1a") || identical(scenario, "2") || identical(scenario, "3")) {
+    allocation <- designObj[["allocation"]]
+    note <- c(note, paste0(
+      "The sample sizes are totals over the groups: participants arrive one ",
+      "by one and are assigned at random (allocation \"",
+      allocation[["type"]], "\"), and the e-value is computed after each ",
+      "of them. Based on ", designObj[["nSim"]], " simulated studies."))
+  }
+
+  if (!is.null(note)) {
+    cat("\n")
+
+    if (length(note)==1L) {
+      cat("\n", "Note: ", note, "\n", sep = "")
+    } else {
+      for (i in seq_along(note))
+        cat("\n", "Note ", i, ": ", note[i], "\n", sep = "")
+    }
+  }
+
+  invisible(x)
 }
