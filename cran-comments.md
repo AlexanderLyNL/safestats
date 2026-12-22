@@ -14,5 +14,5 @@
 There were no ERRORs, no WARNINGs, or NOTEs. 
 
 ## Downstream dependencies
-* xfun::rev_check
-No reverse dependencies to be checked for the package safestats. 
+* revdepcheck::revdep_check(num_workers = 4)
+No problems found. 
