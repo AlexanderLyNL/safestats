@@ -1,9 +1,9 @@
 ---
-title: "IV. Meta-analysis of summary statistics: Combining the evidence of finished studies"
+title: "Meta I. Sequential Meta-analysis based on summary statistics: Updating the evidence as each study finishes"
 author: "Alexander Ly"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{IV. Meta-analysis of summary statistics: Combining the evidence of finished studies}
+  %\VignetteIndexEntry{Meta I. Sequential Meta-analysis based on summary statistics: Updating the evidence as each study finishes}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -60,11 +60,26 @@ res <- saviMa(yi, vi, data=dat, slab=study, designObj=designObj)
 res
 ```
 
+The columns of the data need not be called `yi` and `vi`. Each argument is given the column to use, either as a name or as a character string. Suppose the same data came with the columns `estimate` and `stdErr`, the standard error:
+
+```{r}
+dat2 <- data.frame(trial=dat$study, estimate=dat$yi, stdErr=sqrt(dat$vi))
+
+res2 <- saviMa(yi=estimate, sei=stdErr, slab=trial, data=dat2, 
+               designObj=designObj)
+res3 <- saviMa(yi="estimate", sei="stdErr", slab="trial", data=dat2, 
+               designObj=designObj)
+
+c(exp(res$logMetaE), exp(res2$logMetaE), exp(res3$logMetaE))
+```
+
+The version with character strings is the one to use from within a function or a loop.
+
 The output first shows the meta e-value, and whether it is at least `1/alphaMeta`, by default 20. It ends with the table of the studies. For each study it shows the z-statistic `zi = yi/sqrt(vi)`, its effective sample size `nEff`, and its e-value. Here none of the five studies has an e-value of 20 or larger by itself, but their product is `r round(exp(res$logMetaE), 1)`.
 
 > The effective sample size of a study is `sigma^2/vi`, where sigma is the standard deviation of the design object. This is the sample size at which a study with standard deviation sigma has sampling variance `vi`. For instance, `vi = 0.02` and `sigma = 1` give `nEff = 50`.
 
-The following plot shows how the meta e-value grows as the studies are added. Each jump is a study, and the horizontal stretch before a jump is as wide as the effective sample size of that study. The squares are the e-values of the single studies.
+The following plot shows how the meta e-value grows as the studies are added. Each jump is a study, and the horizontal stretch before a jump is as wide as the effective sample size of that study. The squares are the e-values of the single studies. The solid horizontal line is the threshold `1/alphaMeta` of the meta-analysis. As in the other plots of the package the colour shows the outcome: the line and the squares are green as long as they have not reached their threshold, and blue once they have.
 
 ```{r}
 plot(res)
@@ -87,6 +102,47 @@ resFe
 ```
 
 For these five studies the common-effect meta e-value is `r round(exp(resFe$logMetaE))`, compared to `r round(exp(res$logMetaE), 1)` for the product. The estimates of the five studies are alike, and in that case the product pays a price: each study has to learn the size of the effect by itself.
+
+## What is multiplied, and where the prior comes in
+The two methods do not differ in whether something is multiplied. At a fixed value of the effect the likelihood ratios of independent studies are multiplied under both methods. The e-value of a study is its likelihood ratio averaged over a prior on the effect, and the methods differ in where this average is taken:
+
+- `method="product"` first averages within each study, and then multiplies. This is the product of the study e-values. It is the same as one average over a prior that gives every study its own effect.
+- `method="CE"` first multiplies the likelihood ratios of the studies at one and the same effect, and then averages once.
+
+The smallest example consists of two studies with the same standard error. We take estimates with variance one, so that the estimates are the z-statistics, and a Gaussian prior with `g=1`. In the first data set both z-statistics are 2, in the second they are 2 and -2:
+
+```{r}
+designObjGauss <- designSaviZ(meanDiffMin=1, testType="twoSample", 
+                              eType="eGauss")
+
+smallExample <- function(yi, method) {
+  exp(saviMa(yi=yi, vi=c(1, 1), designObj=designObjGauss, method=method,
+             ciValue=NULL)$logMetaE)
+}
+
+knitr::kable(data.frame(
+  "zStatistics" = c("2 and 2", "2 and -2"),
+  "product" = c(smallExample(c(2, 2), "product"), 
+                smallExample(c(2, -2), "product")),
+  "commonEffect" = c(smallExample(c(2, 2), "CE"), 
+                     smallExample(c(2, -2), "CE"))
+), digits=2)
+```
+
+These numbers can be verified by hand. The e-value of a single study is `exp(z^2/4)/sqrt(2)`, so the product is `exp((z1^2 + z2^2)/4)/2`, which only depends on the squares:
+
+```{r}
+exp((2^2 + 2^2)/4)/2
+```
+
+The common-effect e-value is `exp((z1 + z2)^2/6)/sqrt(3)`, which depends on the sum:
+
+```{r}
+exp((2 + 2)^2/6)/sqrt(3)
+exp((2 - 2)^2/6)/sqrt(3)
+```
+
+Hence, the product does not see whether the two studies agree in sign. The common-effect e-value rewards agreement, and loses its evidence if the studies contradict each other.
 
 ## When does which method do well?
 To see when each method does well we generate two data sets with the function `generateMaData`. In the first data set six studies share a true mean difference of 0.3. In the second the effects are 0.45 and -0.45 in turn, so that they cancel in the pooled estimate.
@@ -249,7 +305,7 @@ resEmpty <- saviMa(yi=c(1, -1), vi=c(0.02, 0.02), designObj=designObj)
 resEmpty$confSeq
 ```
 
-An empty interval is thus evidence against a common effect, and not an error.
+An empty interval is thus evidence against a common effect, and not an error. This can only happen with the product method. Each factor of the product is an e-value if the tested value is the effect of all studies, which makes the interval a valid confidence interval for a common effect; if there is no common effect, then every value can be rejected. The interval of the common-effect method is never empty.
 
 # 5. <a name = "typeI">The meta e-value will **not** over-inflate the type I error</a>
 The following code generates 500 meta-analyses of six studies under the null, and counts how often the meta e-value is 20 or larger. We do so for both methods. The confidence intervals are skipped with `ciValue=NULL`, which saves time.

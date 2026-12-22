@@ -2,6 +2,9 @@
 #'
 #' To compute equality of all means in K groups. Still in beta stage.
 #'
+#' @param outcome,group character strings, the names of the columns of data
+#' with the outcome and the group. An alternative to the formula:
+#' \code{saviAnovaOne(data=dat, outcome="y", group="g")}.
 #' @param formula a formula of the form lhs ~ rhs where lhs is a
 #' numeric variable giving the data values and rhs a factor with at
 #' least two levels/groups.
@@ -22,10 +25,16 @@
 #' should be performed, that is, whether the e-value should be computed after
 #' each observation, in the order of the rows of the data. Default \code{NULL}
 #' implies \code{TRUE} if there are at most 200 observations.
+#' @param reference character string or integer, the name or index of the
+#' reference group of the confidence sequences of the mean differences that
+#' are printed, see \code{\link{saviContrasts}()}. Default \code{NULL} for
+#' the first group. This has no effect on the e-value.
+#' @param ciValue numeric in (0, 1), the coverage of these confidence
+#' sequences. Default \code{NULL} for 1-alpha of the design.
 #' @param ... further arguments to be passed to or from methods.
 #'
 #' @return Returns an object of class 'saviTest', see
-#' \code{\link{saviAncovaOneB}()}, with the group means as estimates.
+#' \code{\link{saviAncovaOne}()}, with the group means as estimates.
 #' @export
 #'
 #' @examples
@@ -41,24 +50,32 @@
 #'
 #' designObj <- designSaviAnova(deltaMin=0.5, K=3)
 #'
-#' res <- saviAnovaOneB(height ~ treatment, data = plantData,
+#' res <- saviAnovaOne(height ~ treatment, data = plantData,
 #'                      designObj=designObj)
 #' res
 #'
 #' # Without a designObj a pilot test is computed
-#' saviAnovaOneB(height ~ treatment, data = plantData)
-saviAnovaOneB <- function(formula, data, designObj=NULL,
+#' saviAnovaOne(height ~ treatment, data = plantData)
+saviAnovaOne <- function(formula, data, designObj=NULL,
                           subset, na.action, sigma=NULL,
-                          sequential=NULL, ...) {
+                          sequential=NULL, outcome=NULL, group=NULL,
+                          reference=NULL, ciValue=NULL, ...) {
 
-  if (missing(formula) || (length(formula) != 3L))
-    stop("'formula' missing or incorrect")
+  # Note: Without a formula the columns are given by name, which a front
+  # end such as JASP does
+  if (missing(formula) && !is.null(outcome)) {
+    if (!missing(subset) || !missing(na.action))
+      saviStop("subset and na.action are only available with a formula.")
 
-  if (length(attr(stats::terms(formula[-2L]), "term.labels")) != 1L)
-    stop("'formula' missing or incorrect: one grouping factor is needed ",
-         "on the right-hand side. For covariates see saviAncovaOneB()")
+    return(saviAnovaOne(
+      buildSaviOneWayFormula("outcome"=outcome, "group"=group), "data"=data,
+      "designObj"=designObj, "sigma"=sigma, "sequential"=sequential,
+      "reference"=reference, "ciValue"=ciValue, ...))
+  }
 
-  # Note: Prepare calling stats::model.frame instead of saviAnovaOneB
+  checkSaviOneWayFormula(if (missing(formula)) NULL else formula)
+
+  # Note: Prepare calling stats::model.frame instead of saviAnovaOne
   #
   matchedCall <- match.call(expand.dots = FALSE)
 
@@ -75,18 +92,11 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
   # Naming
   dataName <- paste(names(modelFrame), collapse=" by ")
 
-  response <- stats::model.response(modelFrame, "numeric")
-
-  # Note: Unused levels of the grouping factor are kept, so K is the number
-  # of declared groups, also when some of them are not yet observed
-  #
-  groupingFactor <- modelFrame[[2L]]
-
-  if (!is.factor(groupingFactor))
-    groupingFactor <- factor(groupingFactor)
-
-  if (nlevels(groupingFactor) < 2L)
-    stop("grouping factor must have at least 2 levels")
+  # Note: Checking the model frame is separate from the computations, and
+  # shared with saviAncovaOne()
+  checkedFrame <- checkSaviOneWayModelFrame(modelFrame)
+  response <- checkedFrame[["response"]]
+  groupingFactor <- checkedFrame[["groupingFactor"]]
 
   # Note: The anova is the ancova without covariates, see saviAnovaStat()
   # for the version based on the sums and sums of squares per group
@@ -97,6 +107,17 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
     "designObj"=designObj, "sigma"=sigma,
     "sequential"=sequential, "testName"="Anova", "dataName"=dataName)
 
+  # Note: For update(): the new rows are built with the same formula
+  result[["analysisSettings"]] <- c(result[["analysisSettings"]], list(
+    "formula"=stats::formula(attr(modelFrame, "terms")),
+    "group"=names(modelFrame)[2L], "covariateLabels"=character(0),
+    "xlevels"=NULL))
+
+  # Note: Checked here, used by print() and saviContrasts()
+  checkSaviReference(reference, levels(groupingFactor))
+  result[["analysisSettings"]][["reference"]] <- reference
+  result[["analysisSettings"]][["ciValue"]] <- ciValue
+
   result[["call"]] <- sys.call()
   return(result)
 }
@@ -105,7 +126,7 @@ saviAnovaOneB <- function(formula, data, designObj=NULL,
 #'
 #' To compute equality of all means in K groups. Still in beta stage.
 #'
-#' @inheritParams saviAnovaOneB
+#' @inheritParams saviAnovaOne
 #' @param sumX vector of numerics representing the sum of the observations
 #' of the K groups
 #' @param n vector of integers representing the sample sizes of the K groups
@@ -127,7 +148,7 @@ saviAnovaStat <- function(sumX, n, sumSquares=NULL,
   K <- length(sumX)
 
   if (length(n)!=K)
-    stop("There are K=", K, " cumulative sums, but only ",
+    saviStop("There are K=", K, " cumulative sums, but only ",
          length(n), " number of sample sizes.")
 
   nPlus <- sum(n)
@@ -165,7 +186,7 @@ saviAnovaStat <- function(sumX, n, sumSquares=NULL,
     )
   } else if (!is.null(sigma)) {
     if (sigma <= 0)
-      stop("Given sigma non-positive.")
+      saviStop("Given sigma non-positive.")
 
     xBarDiff <- xBarDiff/sigma
 

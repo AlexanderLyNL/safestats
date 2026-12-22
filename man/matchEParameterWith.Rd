@@ -33,8 +33,9 @@ meanDiffMin, "eGauss" a zero-centred normal prior, "eCauchy" a zero centred Cauc
 and adapts to meanDiffMin and eType, see \code{\link{matchEParameterWith}} for details.}
 
 \item{exact}{a logical indicating whether the exact savi logrank test needs to be performed based on
-the hypergeometric likelihood. Default is \code{TRUE}, if \code{FALSE} then the savi z-test (for Gaussian data)
-applied to the logrank z-statistic is used instead.}
+the hypergeometric likelihood. If \code{FALSE} then the savi z-test (for Gaussian data)
+applied to the logrank z-statistic is used instead. Default \code{NULL} takes the type of the design object, thus,
+exact unless the design was made with \code{exact=FALSE}.}
 }
 \value{
 the parameter, a numeric value

@@ -3,7 +3,7 @@
 test_that("computeIpdMaAncovaEValue: hand computed example", {
   # y = (1, 3, 4, 7), z = (-1, 1, -1, 1), the last two in the second group,
   # g = 1: the ancova e-value is (100/51)/sqrt(2), see the tests of
-  # saviAncovaOneB. With sigma = 2 known it is exp(49/64)/sqrt(2).
+  # saviAncovaOne. With sigma = 2 known it is exp(49/64)/sqrt(2).
   y <- c(1, 3, 4, 7)
   z <- c(-1, 1, -1, 1)
   secondGroup <- c(0, 0, 1, 1)
@@ -23,7 +23,7 @@ test_that("computeIpdMaAncovaEValue: hand computed example", {
 
   expect_equal(computeIpdMaAncovaEValue(crossMat0, nCovariates=0,
                                         parameter=1)$eValue,
-               suppressWarnings(saviAnovaOneB(y ~ g, data=dat, designObj=designObj,
+               suppressWarnings(saviAnovaOne(y ~ g, data=dat, designObj=designObj,
                                               sequential=FALSE)$eValue),
                ignore_attr=TRUE)
 
@@ -37,7 +37,7 @@ test_that("computeIpdMaAncovaEValue: hand computed example", {
                                         parameter=1)$eValue, 1)
 })
 
-test_that("saviIpdMa: the ancova path of a site is that of saviAncovaOneB", {
+test_that("saviIpdMa: the ancova path of a site is that of saviAncovaOne", {
   set.seed(1)
   dat <- generateIpdData(n=c(40, 30), analysisType="ancova",
                           groupEffects=c(A=0, B=0.5, C=1))
@@ -58,7 +58,7 @@ test_that("saviIpdMa: the ancova path of a site is that of saviAncovaOneB", {
   for (site in levels(dat$site)) {
     siteData <- dat[dat$site==site, ]
     reference <- suppressWarnings(
-      saviAncovaOneB(outcome ~ group + covariate, data=siteData,
+      saviAncovaOne(outcome ~ group + covariate, data=siteData,
                      designObj=designObj, sequential=TRUE))
     sitePath <- res$paths[res$paths$site==site, ]
 
@@ -75,7 +75,7 @@ test_that("saviIpdMa: the ancova path of a site is that of saviAncovaOneB", {
 
   siteData <- dat[dat$site=="site1", ]
   reference <- suppressWarnings(
-    saviAnovaOneB(outcome ~ group, data=siteData, designObj=designObjAnova,
+    saviAnovaOne(outcome ~ group, data=siteData, designObj=designObjAnova,
                   sequential=FALSE))
   expect_equal(exp(resAnova$logEValues[["site1"]]), as.numeric(reference$eValue),
                tolerance=1e-8)

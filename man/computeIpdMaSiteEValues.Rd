@@ -12,7 +12,9 @@ computeIpdMaSiteEValues(
   testType = c("oneSample", "paired", "twoSample"),
   relevanceTest = FALSE,
   nuMin = 3,
-  nEffMin = 2
+  nEffMin = 2,
+  strataAverage = FALSE,
+  nStratumMin = 3
 )
 }
 \arguments{
@@ -43,6 +45,14 @@ see \code{\link{saviTTest}()}.}
 
 \item{nEffMin}{numeric > 0, for correlations the e-values of a site are 1
 as long as its effective sample size is smaller than nEffMin. Default 2.}
+
+\item{strataAverage}{logical, if \code{TRUE} the two groups of siteStats
+are the two strata of a one-sample z-test, of which the unweighted
+average of the means is tested. Default \code{FALSE}.}
+
+\item{nStratumMin}{integer > 0, with strataCol the e-values of a site are
+1 as long as one of its strata has fewer than nStratumMin participants.
+Default 3.}
 }
 \value{
 a list with eValue and eRelevance, or \code{NULL} if there are

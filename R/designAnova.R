@@ -20,13 +20,42 @@
 #' The leading term \eqn{\frac{2}{K} \delta' A \delta} equals the mean of the
 #' squared standardised pairwise mean differences
 #' \eqn{((\mu_k - \mu_l)/\sigma)^2} over all K(K-1)/2 pairs of groups. Hence,
-#' for K=2 it is deltaMin^2, the parameter of the eGauss t-test. The leading
-#' term is used on its own when nPlan is not given. It is exact when sigma is
-#' known and the design is balanced.
+#' for K=2 it is deltaMin^2, the parameter of the savi eGauss z- and t-test. The
+#' leading term is used on its own when nPlan is not given. It is exact when sigma
+#' is known and the design is balanced.
 #'
-#' @param deltaMin either (1) a single number > 0, the root mean square of the
-#' standardised pairwise mean differences \eqn{(\mu_k - \mu_l)/\sigma} that we
-#' would like to detect, which requires K, or (2) a numeric vector of length
+#' @section A single number for deltaMin:
+#' If deltaMin is specified as a single number, then it is interpreted
+#' as the K-1 vector \code{c(deltaMin, 0,..,0)} and \deqn{g = \frac{2}{K} deltaMin^2},
+#' thus, optimised to the case where only one pair differs by deltaMin. If specific
+#' differences are expected, provide deltaMin as a vector with the standardised
+#' differences of group 1 with the other groups. For instance, \code{deltaMin=c(0.5, 1)}
+#' states that group 1 differs 0.5 from group 2 and 1 from group 3. The parameter
+#' g is then the mean squared pairwise difference of that configuration, here
+#' \code{(0.25 + 1 + 0.25)/3 = 0.5}.
+#'
+#' Back to the case with deltaMin > 0 a single number. The position
+#' of the single non-zero entry does not matter: We get the same g for
+#' \code{c(0, deltaMin,..,0)}. In fact, we get \eqn{g = 2 deltaMin^2/K}
+#' for all deltaMin vectors on an ellipsoid that passes through deltaMin on
+#' every axis, that is, through each point at which a single
+#' \eqn{\delta_k} is plus or minus deltaMin and the others are zero, for
+#' every K. Under the prior each pairwise standardised difference is
+#' marginally normal with mean zero and standard deviation \eqn{deltaMin \sqrt{2/K}}.
+#'
+#' If the number of groups can change during the experiment, compute g
+#' once for the largest number of groups that is planned, and keep it
+#' fixed. A group without observations does not contribute to the e-value,
+#' so that with a fixed g groups can be added or stopped.
+#'
+#' Previously a single number was the root mean square of all pairwise
+#' standardised differences, \eqn{g = deltaMin^2}. The two agree
+#' for K=2. The vignette on network meta-analysis has a figure of both.
+#'
+#' @param deltaMin either (1) a single number > 0, the minimal relevant
+#' standardised mean difference of one group with the other groups, see the
+#' section on a single number below, which requires K, or (2) a numeric
+#' vector of length
 #' K-1 with the standardised mean differences
 #' \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with the groups k=2, ..., K.
 #' @param K integer >= 2, the number of groups. Only needed when deltaMin is a
@@ -36,6 +65,16 @@
 #' design. Default \code{NULL} yields the leading term only.
 #' @param sigmaKnown logical, \code{TRUE} if the population standard deviation
 #' is taken to be known. Default \code{FALSE}.
+#' @param deltaMinRule what a single number for deltaMin means when there
+#' are more than two groups. With "oneGroup" (default) one group differs by
+#' deltaMin from all the others, which are equal, so that
+#' g = 2*deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
+#' signal among all configurations in which at least one pair of groups
+#' differs by deltaMin: one group at 0, one at deltaMin and the other K-2
+#' groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+#' conservative choice if deltaMin is the smallest pairwise difference worth
+#' detecting; it is the same as deltaMin=deltaMin*c(1, 1/2, ..., 1/2).
+#' Ignored if deltaMin is a vector.
 #' @param p integer >= 0, the number of nuisance covariates (without the
 #' constant) of an ancova. Default 0 for the anova.
 #'
@@ -45,7 +84,8 @@
 #' @export
 #'
 #' @examples
-#' # Root mean square pairwise standardised difference of 0.5 in 3 groups
+#' # One of 3 groups differs 0.5 standard deviations from the other two:
+#' # g = 2/3*0.5^2
 #' computeGAnova(0.5, K=3)
 #'
 #' # Group 1 differs 0.5 from group 2 and 1 from group 3
@@ -53,43 +93,62 @@
 #'
 #' # With the finite sample correction for an unbalanced design
 #' computeGAnova(c(-0.5, -1), nPlan=c(20, 30, 50))
-computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) {
+computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L,
+                          deltaMinRule=c("oneGroup", "leastFavourable")) {
+  deltaMinRule <- match.arg(deltaMinRule)
+
   if (!is.numeric(deltaMin) || length(deltaMin) < 1L || anyNA(deltaMin))
-    stop("deltaMin should be a number, or a numeric vector of length K-1")
+    saviStop("deltaMin should be a number, or a numeric vector of length K-1")
 
   note <- NULL
   deltaVec <- NULL
 
   if (length(deltaMin)==1L && (is.null(K) || K > 2L)) {
     if (is.null(K))
-      stop("Please provide the number of groups K, or provide deltaMin as ",
+      saviStop("Please provide the number of groups K, or provide deltaMin as ",
            "a vector of length K-1")
 
-    deltaRms <- abs(deltaMin)
+    if (deltaMinRule=="leastFavourable") {
+      # Note: Among all configurations in which at least one pair of groups
+      # differs by deltaMin, the one with the smallest signal has one group
+      # at 0, one at deltaMin and the K-2 others halfway. This yields
+      # g = deltaMin^2/(K-1), and is treated as the corresponding vector
+      #
+      deltaVec <- as.vector(deltaMin)*c(1, rep(1/2, K-2L))
+    }
+
+    # Note: A single number is the standardised difference of one group
+    # with all the other groups, which are equal to each other. K-1 of the
+    # K(K-1)/2 pairs then differ by deltaMin, so the mean squared pairwise
+    # difference is 2/K*deltaMin^2. The same as deltaMin*c(1, 0, ..., 0)
+    # and deltaMin*c(1, 1, ..., 1)
+    #
+    deltaRms <- abs(deltaMin)*sqrt(2/K)
   } else {
     if (is.null(K))
       K <- length(deltaMin)+1L
 
     if (length(deltaMin) != K-1L)
-      stop("deltaMin has length ", length(deltaMin), ", but K-1=", K-1L)
+      saviStop("deltaMin has length ", length(deltaMin), ", but K-1=", K-1L)
 
     deltaVec <- as.vector(deltaMin)
   }
 
   if (K < 2L)
-    stop("The number of groups K should be at least 2")
+    saviStop("The number of groups K should be at least 2")
 
   # A: ones on the diagonal and -1/(K-1) elsewhere
   #
   A <- K/(K-1)*diag(K-1L) - matrix(1/(K-1), nrow=K-1L, ncol=K-1L)
 
   if (!is.null(deltaVec)) {
+    # (also for the least favourable configuration of a single deltaMin)
     deltaADelta <- as.numeric(t(deltaVec) %*% A %*% deltaVec)
     deltaRms <- sqrt(2/K*deltaADelta)
   }
 
   if (deltaRms <= 0)
-    stop("deltaMin should describe at least one non-zero mean difference")
+    saviStop("deltaMin should describe at least one non-zero mean difference")
 
   # Leading term: 2/K delta' A delta, mean squared pairwise difference
   #
@@ -101,11 +160,11 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) 
       nPlan <- rep(nPlan/K, K)
 
     if (length(nPlan) != K)
-      stop("nPlan should be the total sample size, or a vector of K=", K,
+      saviStop("nPlan should be the total sample size, or a vector of K=", K,
            " sample sizes")
 
     if (any(nPlan <= 0))
-      stop("All planned sample sizes should be positive")
+      saviStop("All planned sample sizes should be positive")
 
     nPlus <- sum(nPlan)
     qVec <- nPlan/nPlus
@@ -115,7 +174,7 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) 
     # n - p: exponent (n-p-1)/2 and residual degrees of freedom n-p-K
     #
     if (nPlus - p <= 0)
-      stop("The planned total sample size should exceed the number of ",
+      saviStop("The planned total sample size should exceed the number of ",
            "covariates p")
 
     if (!isTRUE(sigmaKnown))
@@ -157,7 +216,7 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) 
 #' Design a Safe Anytime-Valid One-Way Anova
 #'
 #' Sets the parameter g of the labelling-invariant Gaussian mixed savi anova
-#' of \code{\link{saviAnovaOneB}()} with the first-order optimality results of
+#' of \code{\link{saviAnovaOne}()} with the first-order optimality results of
 #' Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 #' beta stage.
 #'
@@ -181,7 +240,8 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) 
 #' \describe{
 #'   \item{parameter}{the savi test defining parameter g.}
 #'   \item{esMin}{the root mean square of the standardised pairwise mean
-#'   differences implied by deltaMin.}
+#'   differences implied by deltaMin. For a single number deltaMin this is
+#'   \code{deltaMin*sqrt(2/K)}.}
 #'   \item{deltaMinVec}{deltaMin if provided as a vector of length K-1.}
 #'   \item{K}{the number of groups.}
 #'   \item{alpha}{the tolerable type I error provided by the user.}
@@ -208,13 +268,17 @@ computeGAnova <- function(deltaMin, K=NULL, nPlan=NULL, sigmaKnown=FALSE, p=0L) 
 #'   )
 #' )
 #'
-#' saviAnovaOneB(height ~ treatment, data = plantData,
+#' saviAnovaOne(height ~ treatment, data = plantData,
 #'               designObj=designObj)
 designSaviAnova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
-    K=NULL, sigmaKnown=FALSE, parameter=NULL, ...) {
+    K=NULL, sigmaKnown=FALSE, parameter=NULL,
+    deltaMinRule=c("oneGroup", "leastFavourable"), ...) {
+
+  deltaMinRule <- match.arg(deltaMinRule)
 
   result <- designSaviAnovaHelper(
+    "deltaMinRule"=deltaMinRule,
     "deltaMin"=deltaMin, "power"=power, "nPlan"=nPlan, "alpha"=alpha,
     "K"=K, "sigmaKnown"=sigmaKnown, "parameter"=parameter,
     "testName"="Anova", "p"=0L)
@@ -226,7 +290,7 @@ designSaviAnova <- function(
 #' Design a Safe Anytime-Valid One-Way Ancova
 #'
 #' Sets the parameter g of the labelling-invariant Gaussian mixed savi ancova
-#' of \code{\link{saviAncovaOneB}()} with the first-order optimality results of
+#' of \code{\link{saviAncovaOne}()} with the first-order optimality results of
 #' Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. By
 #' Theorem 4.2 the approximately optimal g of the ancova is that of the anova
 #' with n replaced by n-p in the finite sample factor, and with the mean
@@ -264,16 +328,20 @@ designSaviAnova <- function(
 #' plantData[["height"]] <- 10 + c(0, 6, 3)[plantData[["treatment"]]] +
 #'   0.8*plantData[["sunHours"]] + rnorm(30)
 #'
-#' saviAncovaOneB(height ~ treatment + sunHours, data = plantData,
+#' saviAncovaOne(height ~ treatment + sunHours, data = plantData,
 #'                designObj=designObj)
 designSaviAncova <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
-    K=NULL, p=1L, sigmaKnown=FALSE, parameter=NULL, ...) {
+    K=NULL, p=1L, sigmaKnown=FALSE, parameter=NULL,
+    deltaMinRule=c("oneGroup", "leastFavourable"), ...) {
+
+  deltaMinRule <- match.arg(deltaMinRule)
 
   if (length(p) != 1L || p < 0)
-    stop("The number of covariates p should be a non-negative integer")
+    saviStop("The number of covariates p should be a non-negative integer")
 
   result <- designSaviAnovaHelper(
+    "deltaMinRule"=deltaMinRule,
     "deltaMin"=deltaMin, "power"=power, "nPlan"=nPlan, "alpha"=alpha,
     "K"=K, "sigmaKnown"=sigmaKnown, "parameter"=parameter,
     "testName"="Ancova", "p"=p)
@@ -291,13 +359,13 @@ designSaviAncova <- function(
 designSaviAnovaHelper <- function(
     deltaMin=NULL, power=NULL, nPlan=NULL, alpha=0.05,
     K=NULL, sigmaKnown=FALSE, parameter=NULL,
-    testName=c("Anova", "Ancova"), p=0L) {
+    testName=c("Anova", "Ancova"), p=0L, deltaMinRule="oneGroup") {
 
-  stopifnot(alpha > 0, alpha < 1)
+  checkSaviInput(alpha > 0, alpha < 1)
   testName <- match.arg(testName)
 
   if (is.null(deltaMin) && is.null(parameter))
-    stop("Can't design: Please provide this function with a non-null ",
+    saviStop("Can't design: Please provide this function with a non-null ",
          "deltaMin (scenario 1.b). The scenarios with a non-null power or ",
          "based on nPlan alone are not implemented yet.")
 
@@ -308,7 +376,8 @@ designSaviAnovaHelper <- function(
   deltaMinVec <- NULL
 
   if (!is.null(deltaMin)) {
-    tempResult <- computeGAnova("deltaMin"=deltaMin, "K"=K, "nPlan"=nPlan,
+    tempResult <- computeGAnova("deltaMinRule"=deltaMinRule,
+                                "deltaMin"=deltaMin, "K"=K, "nPlan"=nPlan,
                                 "sigmaKnown"=sigmaKnown, "p"=p)
 
     K <- tempResult[["K"]]
@@ -322,7 +391,7 @@ designSaviAnovaHelper <- function(
   }
 
   if (length(parameter) != 1L || parameter <= 0)
-    stop("The parameter g must be positive")
+    saviStop("The parameter g must be positive")
 
   parameter <- unname(parameter)
   names(parameter) <- "g"
@@ -366,5 +435,6 @@ designSaviAnovaHelper <- function(
   result <- Filter(Negate(is.null), result)
   class(result) <- "saviDesign"
 
+  result <- completeSaviObj(result)
   return(result)
 }

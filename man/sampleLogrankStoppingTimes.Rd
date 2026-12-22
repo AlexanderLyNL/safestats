@@ -19,7 +19,7 @@ sampleLogrankStoppingTimes(
   relevanceSize = NULL,
   wantEValuesAtNMax = FALSE,
   wantSamplePaths = TRUE,
-  wantSimData = TRUE,
+  wantSimData = FALSE,
   parameter = NULL,
   nMax = Inf,
   pb = TRUE,
@@ -53,7 +53,7 @@ savi logrank test under continuous monitoring}
 of events at each time step. For instance, if \code{rpois(1, 7)} leads to a random number of events at each time
 step.}
 
-\item{seed}{integer, seed number.}
+\item{seed}{integer, seed number. Default \code{NULL} does not set a seed.}
 
 \item{power}{numeric in (0, 1) that specifies the desired power, that is, the targetted chance to stop for
 the alternative over the null hypothesis, when the alternative holds true. Note that prior to version 0.8.8
@@ -72,7 +72,8 @@ Default relevanceSize=NULL implies relevanceSize=abs(meanDiffMin)}
 
 \item{wantSamplePaths}{logical, if \code{TRUE} then also outputs the sample paths.}
 
-\item{wantSimData}{logical. If \code{TRUE}, then output the simulated data.}
+\item{wantSimData}{logical. If \code{TRUE}, and nMax is finite, then output the simulated data. Each simulated
+trial is then continued until nMax.}
 
 \item{parameter}{Numeric > 0, represents the savi tests defining thetaS. Default NULL so it's decided by the
 algorithm, typically, this equals hrMin, which corresponds to the GROW choice.}
@@ -88,9 +89,14 @@ detect.}
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
-a list with stoppingTimes and breakVector. Entries of breakVector are 0, 1. A 1 represents stopping
-due to exceeding nMax, and 0 due to 1/alpha threshold crossing, or running out of participants, which implies
-that the corresponding stopping time is Inf.
+a list, as that of \code{\link{sampleStoppingTimesSaviT}()}, with amongst other items stoppingTimes,
+breakVector, eValuesStopped, and, if nMax is finite and they are asked for, samplePaths, eValuesAtNMax and
+simData. Entries of breakVector are 0, 1. A 0 represents stopping due to 1/alpha threshold crossing, and a 1
+that the threshold was not crossed, either because nMax was reached, or because one of the groups ran out
+of participants. In the latter two cases the stopping time is nMax (Inf if nMax is infinite). The columns of
+samplePaths are the number of events, and after threshold crossing a path is kept constant. simData is a list
+with matrices obs1 and obsTotal, the number of events in the treatment group and in total at each event time
+of each simulated trial.
 }
 \description{
 Simulate stopping times for the exact savi logrank test

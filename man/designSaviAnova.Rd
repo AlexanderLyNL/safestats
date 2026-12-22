@@ -12,13 +12,15 @@ designSaviAnova(
   K = NULL,
   sigmaKnown = FALSE,
   parameter = NULL,
+  deltaMinRule = c("oneGroup", "leastFavourable"),
   ...
 )
 }
 \arguments{
-\item{deltaMin}{either (1) a single number > 0, the root mean square of the
-standardised pairwise mean differences \eqn{(\mu_k - \mu_l)/\sigma} that we
-would like to detect, which requires K, or (2) a numeric vector of length
+\item{deltaMin}{either (1) a single number > 0, the minimal relevant
+standardised mean difference of one group with the other groups, see the
+section on a single number below, which requires K, or (2) a numeric
+vector of length
 K-1 with the standardised mean differences
 \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with the groups k=2, ..., K.}
 
@@ -40,6 +42,17 @@ is taken to be known. Default \code{FALSE}.}
 \item{parameter}{optional numeric > 0, the parameter g. Default \code{NULL}
 sets g based on deltaMin.}
 
+\item{deltaMinRule}{what a single number for deltaMin means when there
+are more than two groups. With "oneGroup" (default) one group differs by
+deltaMin from all the others, which are equal, so that
+g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
+signal among all configurations in which at least one pair of groups
+differs by deltaMin: one group at 0, one at deltaMin and the other K-2
+groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+conservative choice if deltaMin is the smallest pairwise difference worth
+detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
+Ignored if deltaMin is a vector.}
+
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
@@ -49,7 +62,8 @@ the following components:
 \describe{
 \item{parameter}{the savi test defining parameter g.}
 \item{esMin}{the root mean square of the standardised pairwise mean
-differences implied by deltaMin.}
+differences implied by deltaMin. For a single number deltaMin this is
+\code{deltaMin*sqrt(2/K)}.}
 \item{deltaMinVec}{deltaMin if provided as a vector of length K-1.}
 \item{K}{the number of groups.}
 \item{alpha}{the tolerable type I error provided by the user.}
@@ -59,7 +73,7 @@ differences implied by deltaMin.}
 }
 \description{
 Sets the parameter g of the labelling-invariant Gaussian mixed savi anova
-of \code{\link{saviAnovaOneB}()} with the first-order optimality results of
+of \code{\link{saviAnovaOne}()} with the first-order optimality results of
 Ly, Boehm and Koolen (preprint), see \code{\link{computeGAnova}()}. Still in
 beta stage.
 }
@@ -88,6 +102,6 @@ plantData <- data.frame(
   )
 )
 
-saviAnovaOneB(height ~ treatment, data = plantData,
+saviAnovaOne(height ~ treatment, data = plantData,
               designObj=designObj)
 }

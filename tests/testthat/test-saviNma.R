@@ -1,7 +1,8 @@
 # Unit tests for saviNma() and generateNmaData()
 #
 # Hand computed example: one study with the arms A, B, C, estimates
-# (0, 3, 0), all variances 1, g = 1 and sigma = 1.
+# (0, 3, 0), all variances 1, g = 1 and sigma = 1. A single deltaMin gives
+# g = 2/K*deltaMin^2, so that deltaMin = sqrt(K/2) gives g = 1.
 #
 #   Centring at the mean 1 gives the score b = (3-1, 0-1) = (2, -1) for B, C.
 #   P = [2/3, -1/3; -1/3, 2/3] and J = [1, 1/2; 1/2, 1], so J P = I/2,
@@ -11,7 +12,7 @@
 #   e = (2/3)*exp(1)
 
 test_that("saviNma: hand computed three-arm study", {
-  designObj <- designSaviAnova(deltaMin=1, K=3, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3, sigmaKnown=TRUE)
 
   res <- saviNma(yi=c(0, 3, 0), vi=c(1, 1, 1), treat=c("A", "B", "C"),
                  study=rep("s", 3), designObj=designObj)
@@ -35,7 +36,7 @@ test_that("saviNma: hand computed three-arm study", {
   # A treatment that the study does not have does not change its e-value.
   # The second study, A against D with difference 0 and variance 2, has
   # e = (1 + g/2)^(-1/2)
-  designObj4 <- designSaviAnova(deltaMin=1, K=4, sigmaKnown=TRUE)
+  designObj4 <- designSaviAnova(deltaMin=sqrt(2), K=4, sigmaKnown=TRUE)
   res4 <- saviNma(yi=c(0, 3, 0, 1, 1), vi=rep(1, 5),
                   treat=c("A", "B", "C", "A", "D"),
                   study=c("s", "s", "s", "t", "t"), designObj=designObj4,
@@ -209,4 +210,47 @@ test_that("generateNmaData: format and use in saviNma", {
   pdf(NULL)
   on.exit(dev.off())
   expect_null(plot(res))
+})
+
+test_that("saviNma: product versus common-effect for a repeated comparison", {
+  designObj <- designSaviAnova(deltaMin=1, K=2, sigmaKnown=TRUE)
+
+  metaE <- function(yi, method) {
+    exp(saviNma(yi=yi, vi=c(1, 1), treat1=c("B", "B"), treat2=c("A", "A"),
+                designObj=designObj, method=method)$logMetaE)
+  }
+
+  # Product: exp((z1^2 + z2^2)/4)/2, which does not see the signs
+  expect_equal(metaE(c(2, 2), "product"), exp(2)/2)
+  expect_equal(metaE(c(2, -2), "product"), exp(2)/2)
+
+  # Common-effect: exp((z1 + z2)^2/6)/sqrt(3)
+  expect_equal(metaE(c(2, 2), "CE"), exp(8/3)/sqrt(3))
+  expect_equal(metaE(c(2, -2), "CE"), 1/sqrt(3))
+})
+
+test_that("saviNma: one study with all arms is the anova with known sigma", {
+  # Gaussian mixture e-value of the one-way anova with known sigma = 1:
+  # |I + g J N|^(-1/2) exp( g/2 R' N (I + g J N)^(-1) J N R ), N = n Q
+  nk <- c(4, 7, 5, 9)
+  groupMeans <- c(0.3, -0.2, 0.9, 0.1)
+  K <- length(nk)
+  g <- 2/K*0.4^2
+
+  n <- sum(nk)
+  q <- nk[-1]/n
+  N <- n*(diag(q) - tcrossprod(q))
+  J <- (diag(K-1) + 1)/2
+  R <- groupMeans[1] - groupMeans[-1]
+  G <- diag(K-1) + g*J %*% N
+
+  expected <- det(G)^(-1/2) *
+    exp(g/2 * drop(t(R) %*% N %*% solve(G, J %*% N %*% R)))
+
+  designObj <- designSaviAnova(deltaMin=0.4, K=K, sigmaKnown=TRUE)
+  res <- saviNma(yi=groupMeans, vi=1/nk, treat=LETTERS[1:K],
+                 study=rep("s", K), designObj=designObj)
+
+  expect_equal(unname(designObj$parameter), g)
+  expect_equal(exp(res$logMetaE), expected)
 })

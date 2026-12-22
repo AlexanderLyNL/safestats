@@ -23,6 +23,8 @@ computeLogrankBetaFrom(
   nSim = 1000L,
   nBoot = nSim,
   relevanceTest = FALSE,
+  hrTrue = NULL,
+  wantSimData = FALSE,
   ...
 )
 }
@@ -79,6 +81,11 @@ power or nEvents for the exact savi logrank test under continuous monitoring}
 
 \item{relevanceTest}{logical, if \code{TRUE} then impose rule to stop
 for minimal efficiency if e <= alphaRelevance. Default \code{FALSE}.}
+
+\item{hrTrue}{numeric > 0, the hazard ratio with which the data are simulated. Default \code{NULL} sets it to
+hrMin.}
+
+\item{wantSimData}{logical. If \code{TRUE}, then output the simulated data.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }
