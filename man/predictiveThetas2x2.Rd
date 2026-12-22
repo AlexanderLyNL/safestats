@@ -38,3 +38,10 @@ Independent Beta posteriors on \code{thetaA} and \code{thetaB} with prior shapes
 \code{betaParameter}, updated with the blocks before each block: block \code{i}
 uses blocks \verb{1..i-1} only, and block 1 the prior.
 }
+\references{
+Turner, R., Ly, A., & Grünwald, P. D. (2024). Generic e-variables for exact sequential k-sample tests that allow for optional stopping. \emph{Journal of Statistical Planning and inference} \strong{230}, 106116, https://doi.org/10.1016/j.jspi.2023.106116.
+
+Turner, R., & Grünwald, P. D. (2024). Exact anytime-valid confidence intervals for contingency tables and beyond. \emph{Statistics and Probability letters}, \strong{198}, 109835, https://doi.org/10.1016/j.spl.2023.109835.
+
+Wang, Y., Arnold, S., Giuffrida, F., Grünwald, P. D. & Dickhaus, T. (2026). E-values for Contingency Tables Revisited. \emph{arXiv preprint}, arXiv:2612.04056
+}

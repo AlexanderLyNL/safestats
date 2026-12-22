@@ -20,12 +20,13 @@
   logScale = NULL,
   switchNLog = 30,
   h0Colour = "darkgrey",
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
-  continueColour = "#8CA252E6",
-  continueColourBorder = "#637939E6",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
   col = overColour,
   border = overColourBorder,
   wantConfSeqPlot = FALSE,
@@ -37,6 +38,9 @@
   fillOddEven = FALSE,
   runningIntersection = NULL,
   wantRelevance = NULL,
+  wantAllocation = NULL,
+  type = c("joint", "split", "eValue", "eRelevance"),
+  log = NULL,
   ...
 )
 
@@ -55,12 +59,13 @@ ggplotSaviTest(
   logScale = NULL,
   switchNLog = 30,
   h0Colour = "darkgrey",
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
-  continueColour = "#8CA252E6",
-  continueColourBorder = "#637939E6",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
   col = overColour,
   border = overColourBorder,
   wantConfSeqPlot = FALSE,
@@ -72,6 +77,7 @@ ggplotSaviTest(
   fillOddEven = FALSE,
   runningIntersection = NULL,
   wantRelevance = NULL,
+  wantAllocation = NULL,
   ...
 )
 }
@@ -150,6 +156,11 @@ a threshold}
 \item{continueColourBorder}{colour for the border of a rectangle in the histogram
 corresponding to e-values that did not (yet) cross a threshold}
 
+\item{style}{either \code{NULL} or a list as returned by
+\code{\link{saviPlotStyle}}, the shared style of the savi plots. The
+colour arguments, if given, overrule the style. The style can also be set
+for all plots with \code{options(safestats.plotStyle=saviPlotStyle(...))}.}
+
 \item{xaxt}{default NULL. If "n" then suppresses plotting of the x-axis.}
 
 \item{yaxt}{default NULL. If "n" then suppresses plotting of the y-axis.}
@@ -162,6 +173,26 @@ maximum of the lower confidence sequence across time}
 e-values for relevanceTest. Default \code{wantRelevance==NULL}, if
 \code{designObj[["relevanceTest"]]==TRUE} then relevance e-values tests are shown
 automatically.}
+
+\item{wantAllocation}{logical, whether to show for a two-sample test which
+group each observation came from, see \code{\link{drawAllocationRug}}.
+Default \code{NULL}: shown if the object holds the order of arrival
+(\code{groupOrder}), thus, for two-sample tests that were analysed after
+each observation. Set to \code{FALSE} to turn it off. Objects made with
+earlier versions do not hold the order of arrival, and are plotted against
+n1 as before.}
+
+\item{type}{either "joint" (default), the e-values and, if there is a
+relevance test, the e-relevance values in one plot; "split", the two in
+separate panels above each other; or "eValue" or "eRelevance" for one of
+these panels. The panels are drawn in the style of
+\code{\link{plot.saviIpdMa}}, see \code{\link{plotSaviTestPanels}}.
+Ignored for the plot of the confidence sequence, and by the ggplot2
+version.}
+
+\item{log}{for the panels of \code{type} "split", "eValue" and
+"eRelevance": as in base plot, "y" (default) for a log vertical axis, "x",
+"xy" or "". The joint plot uses \code{logScale}.}
 
 \item{xStart}{where the x-axis starts when \code{xlim} is not given.
 Defaults to 1 on a log scale and 0 otherwise.}

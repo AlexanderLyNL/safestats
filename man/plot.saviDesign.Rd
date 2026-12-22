@@ -21,12 +21,13 @@
   lwd = 2,
   pch = 15,
   colQuant = "#AA0000",
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
-  continueColour = "#8CA252E6",
-  continueColourBorder = "#637939E6",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
   histInnerColour = col,
   col = overColour,
   border = overColourBorder,
@@ -59,12 +60,13 @@ ggplotSaviDesign(
   lwd = 2,
   pch = 15,
   colQuant = "#AA0000",
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
-  continueColour = "#8CA252E6",
-  continueColourBorder = "#637939E6",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
   histInnerColour = col,
   col = overColour,
   border = overColourBorder,
@@ -143,6 +145,11 @@ a threshold}
 
 \item{continueColourBorder}{colour for the border of a rectangle in the histogram
 corresponding to e-values that did not (yet) cross a threshold}
+
+\item{style}{either \code{NULL} or a list as returned by
+\code{\link{saviPlotStyle}}, the shared style of the savi plots, which
+sets the colours below unless they are given. The style can also be set
+for all plots with \code{options(safestats.plotStyle=saviPlotStyle(...))}.}
 
 \item{yLabPAdj}{numeric to adjust the position of the y-axis label}
 

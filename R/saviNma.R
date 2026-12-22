@@ -9,6 +9,162 @@
 # Needed from the rest of the package: designSaviAnova() for the design, and
 # plot.saviMa() from saviMa.R, which also plots objects of class "saviNma".
 
+#' Helper functions: Check the input of saviNma
+#'
+#' The checks of \code{\link{saviNma}}, apart from its computations.
+#' \code{checkSaviNmaSettings} checks the design object and the levels, and
+#' \code{checkSaviNmaData} checks the data once these are read from the
+#' arguments or the data frame: the format (arm-based or contrast-based),
+#' the lengths, the reference, the number of treatments, and per study that
+#' it has at least two different arms. Problems are signalled as errors of
+#' class "saviInputError".
+#'
+#' @inheritParams saviNma
+#' @param y,v,se numeric vectors, the estimates, their variances and
+#' (instead of the variances) their standard errors.
+#' @param arms the treatment per row (arm-based format).
+#' @param arms1,arms2 the two treatments per row (contrast-based format).
+#' @param studyVec the study per row.
+#' @param n the sample size per row, or \code{NULL}.
+#'
+#' @return \code{checkSaviNmaSettings} returns the parameter g of the design
+#' object. \code{checkSaviNmaData} returns a list with v, studyVec,
+#' reference, nRows, contrastBased, treatLevels (the reference first), good
+#' (the rows that are used), K, studyLabels and nStudies.
+#' @export
+#'
+#' @examples
+#' checked <- checkSaviNmaData(
+#'   y=c(0, 0.3, 0, 0.5), v=rep(0.02, 4), arms=c("A", "B", "A", "C"),
+#'   studyVec=c(1, 1, 2, 2), reference="A")
+#' checked$treatLevels
+checkSaviNmaData <- function(y, v=NULL, se=NULL, arms=NULL, arms1=NULL,
+                             arms2=NULL, studyVec=NULL, n=NULL,
+                             reference=NULL, designObj=NULL) {
+  if (is.null(v) && !is.null(se))
+    v <- se^2
+
+  if (is.null(y) || is.null(v))
+    saviStop("Please provide yi and vi (or sei).")
+
+  nRows <- length(y)
+
+  if (length(v) != nRows)
+    saviStop("yi and vi are not of the same length.")
+
+  contrastBased <- !is.null(arms1) || !is.null(arms2)
+
+  if (contrastBased) {
+    if (is.null(arms1) || is.null(arms2) || !is.null(arms))
+      saviStop("Please provide either treat (arm-based), or treat1 and treat2 ",
+           "(contrast-based).")
+
+    if (is.null(studyVec))
+      studyVec <- paste("Study", seq_len(nRows))
+
+    if (anyDuplicated(studyVec))
+      saviStop("The contrast-based format allows one row per study. Use the ",
+           "arm-based format for studies with more than two arms.")
+
+    treatValues <- c(as.character(arms1), as.character(arms2))
+    treatLevels <- if (is.factor(arms1)) union(levels(arms1), treatValues) else
+      sort(unique(treatValues))
+  } else {
+    if (is.null(arms) || is.null(studyVec))
+      saviStop("The arm-based format needs treat and study.")
+
+    treatLevels <- if (is.factor(arms)) levels(droplevels(arms)) else
+      sort(unique(as.character(arms)))
+  }
+
+  for (someVar in list(arms, arms1, arms2, studyVec, n)) {
+    if (!is.null(someVar) && length(someVar) != nRows)
+      saviStop("The variables are not all of the same length as yi.")
+  }
+
+  ## Filter: rows that can't be used ----
+  #
+  good <- is.finite(y) & is.finite(v) & v > 0 & !is.na(studyVec)
+  good <- good & if (contrastBased) !is.na(arms1) & !is.na(arms2) else !is.na(arms)
+
+  if (!all(good))
+    warning(sum(!good), " rows with missing or non-positive values omitted.")
+
+  ## Treatments ----
+  #
+  treatLevels <- as.character(treatLevels)
+
+  if (!is.null(reference)) {
+    reference <- as.character(reference)
+
+    if (!(reference %in% treatLevels))
+      saviStop("The reference is not one of the treatments.")
+
+    treatLevels <- c(reference, setdiff(treatLevels, reference))
+  }
+
+  K <- length(treatLevels)
+
+  if (K < 2)
+    saviStop("At least two treatments are needed.")
+
+  if (!is.null(designObj[["K"]]) && designObj[["K"]] != K)
+    warning("The designObj is made for ", designObj[["K"]],
+            " groups, but there are ", K, " treatments.")
+
+  studyLabels <- unique(as.character(studyVec[good]))
+  nStudies <- length(studyLabels)
+
+  # Per study: at least two arms with different treatments
+  for (i in seq_len(nStudies)) {
+    rows <- which(good & as.character(studyVec)==studyLabels[i])
+
+    if (contrastBased) {
+      someTreat <- c(as.character(arms1[rows]), as.character(arms2[rows]))
+
+      if (someTreat[1]==someTreat[2])
+        saviStop("Study ", studyLabels[i], " compares a treatment with itself.")
+    } else {
+      someTreat <- as.character(arms[rows])
+
+      if (length(rows) < 2)
+        saviStop("Study ", studyLabels[i], " has one arm. A study needs at least ",
+                 "two arms; otherwise use subset to leave it out.")
+
+      if (anyDuplicated(someTreat))
+        saviStop("Study ", studyLabels[i], " has two arms with the same ",
+                 "treatment. Please combine them first.")
+    }
+  }
+
+  result <- list("v"=v, "studyVec"=studyVec, "reference"=reference,
+                 "nRows"=nRows, "contrastBased"=contrastBased,
+                 "treatLevels"=treatLevels, "good"=good, "K"=K,
+                 "studyLabels"=studyLabels, "nStudies"=nStudies)
+  return(result)
+}
+
+#' @rdname checkSaviNmaData
+#' @export
+checkSaviNmaSettings <- function(designObj=NULL, alphaMeta=0.05,
+                                 ciValue=1-alphaMeta, sigma=1) {
+  if (is.null(designObj))
+    saviStop("Please provide a designObj, made with ",
+             "designSaviAnova(..., sigmaKnown=TRUE).")
+
+  checkSaviInput(alphaMeta > 0, alphaMeta < 1, ciValue > 0, ciValue < 1, sigma > 0)
+
+  g <- unname(designObj[["parameter"]])
+
+  if (is.null(g) || !is.numeric(g) || length(g) != 1 || g <= 0)
+    saviStop("The designObj should have a single positive parameter g.")
+
+  if (!identical(designObj[["testType"]], "oneWay"))
+    warning("The designObj is not made with designSaviAnova().")
+
+  return(g)
+}
+
 #' Savi Network Meta-Analysis Based on Summary Statistics
 #'
 #' Tests whether all treatments in a network of studies have the same effect,
@@ -22,20 +178,36 @@
 #' The estimate of arm a in study i is normal with mean
 #' \code{level_i + effect_a} and known variance \code{vi}. The level of each
 #' study is unknown and not of interest; only differences between arms of the
-#' same study are used. The effects of the treatments are the same in every
-#' study (the consistency assumption of network meta-analysis). The null
-#' hypothesis is that all treatments have the same effect.
+#' same study are used. The null hypothesis is that all treatments have the
+#' same effect.
 #'
-#' The e-value is the Gaussian mixture e-value of the one-way analysis of
-#' variance with known variances. With delta the vector of effects relative
+#' A common effect means that a comparison of two treatments has the same
+#' true value in every study that makes it: all studies of A versus B share
+#' one difference. It does not mean that A versus B equals A versus C; each
+#' treatment has its own effect. Because the treatments have one effect
+#' each, the difference of B versus C is the difference of A versus C minus
+#' that of A versus B, whether or not a study compares B and C directly
+#' (the consistency assumption of network meta-analysis).
+#'
+#' The network is thus analysed as a one-way analysis of variance with
+#' known variances, in which the treatments are the groups, with two
+#' extensions: every arm has its own known variance, and every study has
+#' its own level, so that a study only contributes the differences between
+#' its own arms. For a single study with all treatments and equal variances
+#' per observation the e-value below is the Gaussian mixture e-value of the
+#' one-way analysis of variance with known standard deviation.
+#'
+#' The e-value is the Gaussian mixture e-value of this analysis of
+#' variance. With delta the vector of effects relative
 #' to a reference treatment, the prior is normal with mean zero and
 #' covariance \code{g*sigma^2*J}, where J has ones on the diagonal and 1/2
 #' elsewhere. With this prior every difference between two treatments has
 #' the same prior variance \code{g*sigma^2}, so the result does not depend on
 #' which treatment is the reference. The parameter g is taken from the
-#' designObj; for a scalar deltaMin it is \code{deltaMin^2}, with deltaMin
-#' the minimal relevant root mean square difference between two treatments
-#' in units of sigma.
+#' designObj; for a single number deltaMin it is \code{2*deltaMin^2/K},
+#' with deltaMin the minimal relevant difference, in units of sigma, of one
+#' treatment with all the others, and K the number of treatments, see
+#' \code{\link{computeGAnova}}.
 #'
 #' Write P for the precision matrix of delta and b for the score,
 #' \eqn{P = \sum_i L_i' W_i L_i} and \eqn{b = \sum_i L_i' W_i y_i}, where for
@@ -49,22 +221,48 @@
 #' \code{\link{saviMa}} with eType "eGauss".
 #'
 #' @section Methods:
+#' At a fixed vector of effects delta the likelihood ratio of study i
+#' against the null is \eqn{\exp(\delta' b_i - \delta' P_i \delta / 2)},
+#' and those of independent studies are multiplied, which adds up the
+#' \eqn{b_i} and the \eqn{P_i}. This product over the studies is part of
+#' both methods, and it already contains the indirect comparisons: a study
+#' of A versus B and one of A versus C together determine the likelihood
+#' of every value of B versus C. The methods differ in where the average
+#' over the prior is taken.
 #' \describe{
-#'   \item{"CE"}{(default) One e-value for the whole network, with P and b
-#'   added up over the studies. This is the common-effect, also known as
-#'   fixed-effect, network meta-analysis: the estimates are the
-#'   inverse-variance weighted ones. It is the same as analysing the studies
-#'   one after another, with what the earlier studies learned as the prior
-#'   for the next. It is the only one of the two methods that combines
-#'   evidence across different comparisons.}
-#'   \item{"product"}{The product of the e-values of the single studies,
-#'   each computed with its own P_i and b_i. Nothing is assumed about how the
-#'   studies relate, but no evidence is combined across different
-#'   comparisons, and each study pays for learning its own effects.}
+#'   \item{"CE"}{(default) First multiply the likelihood ratios of the
+#'   studies at one and the same delta, then average once over the prior:
+#'   the formula above with P and b added up over the studies. This is the
+#'   common-effect, also known as fixed-effect, network meta-analysis: the
+#'   estimates are the inverse-variance weighted ones, and studies of the
+#'   same comparison, as well as direct and indirect evidence on the same
+#'   comparison, are pooled. It is the same as analysing the studies one
+#'   after another, with what the earlier studies learned as the prior for
+#'   the next.}
+#'   \item{"product"}{First average within each study, then multiply: the
+#'   product of the e-values of the single studies, each computed from the
+#'   formula above with its own \eqn{P_i} and \eqn{b_i}. This is not the
+#'   product of likelihood ratios at one fixed delta, which is part of
+#'   "CE". It is the same as one average over a prior under which every
+#'   study has its own, independent, effects. Nothing is then assumed
+#'   about how the studies relate, but two studies of the same comparison
+#'   are not pooled, nor are direct and indirect evidence, and each study
+#'   pays for learning its own effects. No estimates of the differences
+#'   are reported for this method.}
 #' }
 #' Both are e-values under the null that no treatment differs from another
-#' in any study. Unlike \code{saviMa} the default is "CE", because indirect
-#' comparisons are the purpose of a network meta-analysis.
+#' in any study. "CE" gathers more evidence when the studies of a
+#' comparison agree, and can lose it when they contradict each other;
+#' "product" does not see whether they agree. For a network of two studies of A
+#' versus B with z-statistics 2 and 2, equal precision and a prior with
+#' g = 1 per study, the meta e-value is 8.31 for "CE" and 3.69 for
+#' "product"; for z-statistics 2 and -2 it is 0.58 and 3.69.
+#'
+#' The two methods can only give the same number, for a suitable prior, if
+#' there is nothing to pool: no comparison is made by more than one study
+#' and the network has no closed loops. Unlike \code{saviMa} the default is
+#' "CE", because pooling the evidence on each comparison is the purpose of
+#' a network meta-analysis.
 #'
 #' @section Estimates and confidence intervals:
 #' The estimates are those of the common-effect network meta-analysis,
@@ -103,7 +301,12 @@
 #' contrast-based format, where each row is a study.
 #' @param ni optional vector of sample sizes of the arms (or of the
 #' comparisons), only reported and used as widths in the plot.
-#' @param data optional data frame that contains the variables above.
+#' @param data optional data frame that contains the variables above. The
+#' columns can have any name: give each argument the column to use, either
+#' as a name, \code{yi=estimate}, or as a character string,
+#' \code{yi="estimate"}. The string form also works from within a function
+#' or a loop. An argument that is not given is taken from the column of
+#' data with the name of the argument, if there is one.
 #' @param designObj a design object made with \code{\link{designSaviAnova}}
 #' with \code{sigmaKnown=TRUE}.
 #' @param method "CE" (default) or "product". "FE" (fixed-effect) and "EE"
@@ -140,6 +343,19 @@
 #' @export
 #'
 #' @examples
+#' # The columns of the data can have any name, given as names or as
+#' # character strings
+#' arms <- data.frame(trial=c("s1", "s1", "s2", "s2", "s3", "s3"),
+#'                    drug=c("A", "B", "A", "C", "B", "C"),
+#'                    meanChange=c(0.1, 0.6, 0.0, 0.9, 0.5, 1.0),
+#'                    variance=rep(0.04, 6))
+#' designObjNames <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE)
+#'
+#' saviNma(yi=meanChange, vi=variance, treat=drug, study=trial, data=arms,
+#'         designObj=designObjNames)
+#' saviNma(yi="meanChange", vi="variance", treat="drug", study="trial",
+#'         data=arms, designObj=designObjNames)
+#'
 #' # Arm-based: four studies on three treatments, one with three arms
 #' dat <- data.frame(
 #'   study = c("S1", "S1", "S2", "S2", "S3", "S3", "S4", "S4", "S4"),
@@ -155,7 +371,8 @@
 #' res
 #' plot(res)
 #'
-#' # The product of the study e-values does not use indirect comparisons
+#' # The product of the study e-values: every study with its own effects,
+#' # so that studies of the same comparison are not pooled
 #' saviNma(yi, vi, treat=treat, study=study, data=dat, designObj=designObj,
 #'         method="product")
 #'
@@ -174,24 +391,16 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
                     method=c("CE", "product", "FE", "EE"), sigma=1,
                     reference=NULL, alphaMeta=0.05, ciValue=1-alphaMeta) {
 
-  if (missing(designObj) || is.null(designObj))
-    stop("Please provide a designObj, made with ",
-         "designSaviAnova(..., sigmaKnown=TRUE).")
+  g <- checkSaviNmaSettings(if (missing(designObj)) NULL else designObj,
+                            "alphaMeta"=alphaMeta, "ciValue"=ciValue,
+                            "sigma"=sigma)
 
   method <- match.arg(method)
 
   if (method %in% c("FE", "EE"))
     method <- "CE"
 
-  stopifnot(alphaMeta > 0, alphaMeta < 1, ciValue > 0, ciValue < 1, sigma > 0)
 
-  g <- unname(designObj[["parameter"]])
-
-  if (is.null(g) || !is.numeric(g) || length(g) != 1 || g <= 0)
-    stop("The designObj should have a single positive parameter g.")
-
-  if (!identical(designObj[["testType"]], "oneWay"))
-    warning("The designObj is not made with designSaviAnova().")
 
   ## Data: evaluated in data first, as in saviMa ----
   #
@@ -202,7 +411,16 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     if (is.null(mf[[name]]))
       return(if (is.data.frame(data)) data[[name]])
 
-    eval(mf[[name]], data, callerEnv)
+    value <- eval(mf[[name]], data, callerEnv)
+
+    # Note: A single character string that is the name of a column of data
+    # refers to that column. This allows for calls from within functions
+    #
+    if (is.character(value) && length(value)==1 && is.data.frame(data) &&
+        value %in% names(data) && nrow(data) > 1)
+      value <- data[[value]]
+
+    value
   }
 
   y <- getVar("yi")
@@ -214,79 +432,20 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
   studyVec <- getVar("study")
   n <- getVar("ni")
 
-  if (is.null(v) && !is.null(se))
-    v <- se^2
-
-  if (is.null(y) || is.null(v))
-    stop("Please provide yi and vi (or sei).")
-
-  nRows <- length(y)
-
-  if (length(v) != nRows)
-    stop("yi and vi are not of the same length.")
-
-  contrastBased <- !is.null(arms1) || !is.null(arms2)
-
-  if (contrastBased) {
-    if (is.null(arms1) || is.null(arms2) || !is.null(arms))
-      stop("Please provide either treat (arm-based), or treat1 and treat2 ",
-           "(contrast-based).")
-
-    if (is.null(studyVec))
-      studyVec <- paste("Study", seq_len(nRows))
-
-    if (anyDuplicated(studyVec))
-      stop("The contrast-based format allows one row per study. Use the ",
-           "arm-based format for studies with more than two arms.")
-
-    treatValues <- c(as.character(arms1), as.character(arms2))
-    treatLevels <- if (is.factor(arms1)) union(levels(arms1), treatValues) else
-      sort(unique(treatValues))
-  } else {
-    if (is.null(arms) || is.null(studyVec))
-      stop("The arm-based format needs treat and study.")
-
-    treatLevels <- if (is.factor(arms)) levels(droplevels(arms)) else
-      sort(unique(as.character(arms)))
-  }
-
-  for (someVar in list(arms, arms1, arms2, studyVec, n)) {
-    if (!is.null(someVar) && length(someVar) != nRows)
-      stop("The variables are not all of the same length as yi.")
-  }
-
-  ## Filter: rows that can't be used ----
-  #
-  good <- is.finite(y) & is.finite(v) & v > 0 & !is.na(studyVec)
-  good <- good & if (contrastBased) !is.na(arms1) & !is.na(arms2) else !is.na(arms)
-
-  if (!all(good))
-    warning(sum(!good), " rows with missing or non-positive values omitted.")
-
-  ## Treatments ----
-  #
-  treatLevels <- as.character(treatLevels)
-
-  if (!is.null(reference)) {
-    reference <- as.character(reference)
-
-    if (!(reference %in% treatLevels))
-      stop("The reference is not one of the treatments.")
-
-    treatLevels <- c(reference, setdiff(treatLevels, reference))
-  }
-
-  K <- length(treatLevels)
-
-  if (K < 2)
-    stop("At least two treatments are needed.")
-
-  if (!is.null(designObj[["K"]]) && designObj[["K"]] != K)
-    warning("The designObj is made for ", designObj[["K"]],
-            " groups, but there are ", K, " treatments.")
-
-  studyLabels <- unique(as.character(studyVec[good]))
-  nStudies <- length(studyLabels)
+  # Note: Checking the data is separate from the computations
+  checkedData <- checkSaviNmaData(
+    "y"=y, "v"=v, "se"=se, "arms"=arms, "arms1"=arms1, "arms2"=arms2,
+    "studyVec"=studyVec, "n"=n, "reference"=reference, "designObj"=designObj)
+  v <- checkedData[["v"]]
+  studyVec <- checkedData[["studyVec"]]
+  reference <- checkedData[["reference"]]
+  nRows <- checkedData[["nRows"]]
+  contrastBased <- checkedData[["contrastBased"]]
+  treatLevels <- checkedData[["treatLevels"]]
+  good <- checkedData[["good"]]
+  K <- checkedData[["K"]]
+  studyLabels <- checkedData[["studyLabels"]]
+  nStudies <- checkedData[["nStudies"]]
 
   # Prior covariance of the effects relative to the reference
   jMat <- matrix(1/2, nrow=K-1, ncol=K-1)
@@ -308,8 +467,6 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     if (contrastBased) {
       someTreat <- c(as.character(arms1[rows]), as.character(arms2[rows]))
 
-      if (someTreat[1]==someTreat[2])
-        stop("Study ", studyLabels[i], " compares a treatment with itself.")
 
       # A difference with variance v: weight 1/v on the contrast
       contrast <- (treatLevels==someTreat[1])-(treatLevels==someTreat[2])
@@ -319,13 +476,7 @@ saviNma <- function(yi, vi, sei=NULL, treat=NULL, treat1=NULL, treat2=NULL,
     } else {
       someTreat <- as.character(arms[rows])
 
-      if (length(rows) < 2)
-        stop("Study ", studyLabels[i], " has one arm. A study needs at least ",
-             "two arms; otherwise use subset to leave it out.")
 
-      if (anyDuplicated(someTreat))
-        stop("Study ", studyLabels[i], " has two arms with the same ",
-             "treatment. Please combine them first.")
 
       # Arms as columns, treatments as rows. The weights remove the level
       labelMat <- outer(treatLevels, someTreat, "==")+0
@@ -494,19 +645,21 @@ computeSaviNmaLogE <- function(precision, score, priorCov) {
 #'                 studyDesigns=list(c("A", "B"), c("B", "C"), c("A", "B")))
 generateNmaData <- function(effects, studyDesigns=NULL, n=50, sigma=1, tau=0,
                             levelSd=1, seed=NULL) {
+  preserveSeedOnExit(seed)
+
   if (is.null(names(effects)) || anyDuplicated(names(effects)))
-    stop("effects should be a named vector with one entry per treatment.")
+    saviStop("effects should be a named vector with one entry per treatment.")
 
   if (is.null(studyDesigns))
     studyDesigns <- utils::combn(names(effects), 2, simplify=FALSE)
 
   nStudies <- length(studyDesigns)
 
-  stopifnot(sigma > 0, tau >= 0, levelSd >= 0, all(n >= 2),
+  checkSaviInput(sigma > 0, tau >= 0, levelSd >= 0, all(n >= 2),
             length(n) %in% c(1, nStudies))
 
   if (!all(unlist(studyDesigns) %in% names(effects)))
-    stop("studyDesigns contains treatments that are not in effects.")
+    saviStop("studyDesigns contains treatments that are not in effects.")
 
   if (!is.null(seed))
     set.seed(seed)

@@ -7,7 +7,7 @@ alpha and beta under optional stopping.}
 \usage{
 computeLogrankNEvents(
   hrMin,
-  beta,
+  beta = NULL,
   m0 = 50000,
   m1 = 50000,
   alpha = 0.05,
@@ -15,10 +15,15 @@ computeLogrankNEvents(
   nSim = 1000L,
   nBoot = nSim,
   groupSizePerTimeFunction = returnOne,
-  nMax = 1000L,
+  nMax = NULL,
   parameter = NULL,
   digits = getOption("digits"),
   pb = TRUE,
+  power = NULL,
+  hrTrue = NULL,
+  seed = NULL,
+  wantSamplePaths = TRUE,
+  wantSimData = FALSE,
   ...
 )
 }
@@ -54,8 +59,10 @@ power or nEvents for the exact savi logrank test under continuous monitoring}
 of events at each time step. For instance, if \code{rpois(1, 7)} leads to a random number of events at each time
 step.}
 
-\item{nMax}{An integer. Once nEvents hits nMax the experiment terminates, if it didn't stop due to threshold
-crossing crossing already. Default set to Inf.}
+\item{nMax}{integer, the number of events at which a simulated trial is stopped if the threshold is not crossed.
+Default \code{NULL} takes the number of events needed if the data can only be analysed once, based on the
+Gaussian approximation (twice that number plus ten for hazard ratios below 0.3 or above 3.33, for which the
+approximation is poor).}
 
 \item{parameter}{Numeric > 0, represents the savi tests defining thetaS. Default NULL so it's decided by the
 algorithm, typically, this equals hrMin, which corresponds to the GROW choice.}
@@ -64,10 +71,24 @@ algorithm, typically, this equals hrMin, which corresponds to the GROW choice.}
 
 \item{pb}{logical, if \code{TRUE}, then show progress bar.}
 
+\item{power}{numeric in (0, 1) that specifies the desired power, that is, the targetted chance to stop for
+the alternative over the null hypothesis, when the alternative holds true. Note that prior to version 0.8.8
+power <- 1-beta. This overrides the "beta" argument}
+
+\item{hrTrue}{numeric > 0, the hazard ratio with which the data are simulated. Default \code{NULL} sets it to
+hrMin.}
+
+\item{seed}{integer, seed number.}
+
+\item{wantSamplePaths}{logical, if \code{TRUE} then also outputs the sample paths.}
+
+\item{wantSimData}{logical. If \code{TRUE}, then output the simulated data.}
+
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
-a list which contains at least nEvents and an adapted bootObject of class  \code{\link[boot]{boot}}.
+a list which contains at least nEvents (also as n1Plan), the mean number of events n1Mean, and adapted
+bootObjects of class \code{\link[boot]{boot}}, as \code{\link{computeNPlanSaviT}()}.
 }
 \description{
 Helper function: Computes the planned sample size based on the minimal clinical relevant hazard ratio,

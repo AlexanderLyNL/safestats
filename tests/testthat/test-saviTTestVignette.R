@@ -53,8 +53,11 @@ test_that("The paired saviTTest yield the same numbers as in the vignette", {
 
   expect_equal("object"=round(unname(res$eValue), 8),
                "expected"=0.02019529)
-  expect_equal("object"=res$confSeq[1], "expected"=-12.79129930)
-  expect_equal("object"=res$confSeq[2], "expected"=7.63151051)
+  # Note: Up to version 0.9.0 these were -12.79129930 and 7.63151051, from
+  # stats::uniroot with its default tolerance, at which the e-value is
+  # 20.000027 instead of 20. The bounds are now solved to full precision.
+  expect_equal("object"=res$confSeq[1], "expected"=-12.79129760)
+  expect_equal("object"=res$confSeq[2], "expected"=7.63150881)
   expect_equal("object"=unname(res$statistic), "expected"=-0.783633940)
   expect_equal("object"=res$meanObs, "expected"=-2.57989440)
 

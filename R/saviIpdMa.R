@@ -1,3 +1,126 @@
+#' Helper function: Checks and completes the input of generateIpdData
+#'
+#' The part of \code{\link{generateIpdData}} that only looks at the
+#' arguments. Problems are signalled as errors of class "saviInputError",
+#' and nothing is sampled, so that a front end can validate what a user
+#' entered.
+#'
+#' @inheritParams generateIpdData
+#'
+#' @return a list with the checked and completed arguments that
+#' \code{\link{generateIpdData}} continues with.
+#' @export
+#'
+#' @examples
+#' str(checkGenerateIpdDataInput(100, 0.5, nSites=7))
+checkGenerateIpdDataInput <- function(n,
+                            esTrue=NULL,
+                            nSites=NULL,
+                            analysisType=c("t", "z", "correlation", "ancova"),
+                            testType=c("twoSample", "oneSample", "paired"),
+                            baseLineMean=NULL,
+                            sigma=1,
+                            siteId=NULL, ratio=1,
+                            groupEffects=NULL, covariateSlope=0.5) {
+  analysisType <- match.arg(analysisType)
+  testType <- match.arg(testType)
+
+  isAncova <- analysisType=="ancova"
+
+  if (isAncova) {
+    if (is.null(groupEffects) || length(groupEffects) < 2)
+      saviStop('For "ancova" groupEffects should have an entry for each of at ',
+           "least two groups.")
+
+    if (is.null(names(groupEffects)))
+      names(groupEffects) <- LETTERS[seq_along(groupEffects)]
+
+    # Note: Not used, but recycled per site below
+    #
+    esTrue <- 0
+  } else if (is.null(esTrue)) {
+    saviStop("Please provide esTrue.")
+  }
+
+  if (analysisType=="correlation" && testType=="paired")
+    saviStop('For correlations testType should be "oneSample" or "twoSample".')
+
+  if (is.null(nSites))
+    nSites <- length(n)
+
+  if (nSites < 1)
+    saviStop("At least one site is needed to generate meta-analysis data.")
+
+  if (length(n)==1)
+    n <- rep(n, times=nSites)
+
+  if (nSites!=length(n))
+    saviStop("n and nSites of different length")
+
+  if (is.null(siteId))
+    siteId <- paste0("site", 1:nSites)
+
+  if (length(siteId)!=nSites)
+    saviStop("Site IDs length unequal to nSites")
+
+  if (anyDuplicated(siteId))
+    saviStop("Site IDs should be unique")
+
+  if (is.null(baseLineMean))
+    baseLineMean <- 0
+
+  # Note: Recycle the site specific settings
+  #
+  for (neem in c("esTrue", "baseLineMean", "sigma")) {
+    someValue <- get(neem)
+
+    if (!(length(someValue) %in% c(1, nSites)))
+      saviStop(neem, " should be of length 1 or of length nSites")
+
+    assign(neem, rep(someValue, length.out=nSites))
+  }
+
+  if (any(sigma <= 0))
+    saviStop("sigma should be positive")
+
+  if (ratio <= 0)
+    saviStop("ratio should be positive")
+
+  if (analysisType=="correlation" && any(abs(esTrue) >= 1))
+    saviStop("For correlations esTrue should be in (-1, 1)")
+
+  # Note: ratio = n2/n1, as in designSaviT
+  #
+  if (isAncova) {
+    if (any(n < 1))
+      saviStop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  } else if (testType=="twoSample") {
+    n1 <- ceiling(n/(1+ratio))
+    n2 <- n-n1
+
+    if (any(n1 < 1) || any(n2 < 1))
+      saviStop("Each site needs at least one participant in each group. ",
+           "Please increase n.")
+  } else {
+    if (any(n < 1))
+      saviStop("Each site needs at least one participant. Please increase n.")
+
+    n1 <- n
+    n2 <- rep(0, times=nSites)
+  }
+
+  result <- list(
+    "analysisType"=analysisType, "testType"=testType,
+    "isAncova"=isAncova, "esTrue"=esTrue, "groupEffects"=groupEffects,
+    "nSites"=nSites, "n"=n, "siteId"=siteId, "baseLineMean"=baseLineMean,
+    "sigma"=sigma, "n1"=n1, "n2"=n2
+  )
+  return(result)
+}
+
 #' Generates Normally Distributed Data for IPD Meta-Analysis
 #'
 #' Generates an individual participant data (IPD) set of several sites
@@ -121,95 +244,26 @@ generateIpdData <- function(n,
                             sigma=1,
                             siteId=NULL, ratio=1,
                             groupEffects=NULL, covariateSlope=0.5) {
-  analysisType <- match.arg(analysisType)
-  testType <- match.arg(testType)
+  # Note: Checking the arguments is separate from sampling the data
+  checkedInput <- checkGenerateIpdDataInput(
+    "n"=n, "esTrue"=esTrue, "nSites"=nSites, "analysisType"=analysisType,
+    "testType"=testType, "baseLineMean"=baseLineMean, "sigma"=sigma,
+    "siteId"=siteId, "ratio"=ratio, "groupEffects"=groupEffects,
+    "covariateSlope"=covariateSlope
+  )
 
-  isAncova <- analysisType=="ancova"
-
-  if (isAncova) {
-    if (is.null(groupEffects) || length(groupEffects) < 2)
-      stop('For "ancova" groupEffects should have an entry for each of at ',
-           "least two groups.")
-
-    if (is.null(names(groupEffects)))
-      names(groupEffects) <- LETTERS[seq_along(groupEffects)]
-
-    # Note: Not used, but recycled per site below
-    #
-    esTrue <- 0
-  } else if (is.null(esTrue)) {
-    stop("Please provide esTrue.")
-  }
-
-  if (analysisType=="correlation" && testType=="paired")
-    stop('For correlations testType should be "oneSample" or "twoSample".')
-
-  if (is.null(nSites))
-    nSites <- length(n)
-
-  if (nSites < 1)
-    stop("At least one site is needed to generate meta-analysis data.")
-
-  if (length(n)==1)
-    n <- rep(n, times=nSites)
-
-  if (nSites!=length(n))
-    stop("n and nSites of different length")
-
-  if (is.null(siteId))
-    siteId <- paste0("site", 1:nSites)
-
-  if (length(siteId)!=nSites)
-    stop("Site IDs length unequal to nSites")
-
-  if (anyDuplicated(siteId))
-    stop("Site IDs should be unique")
-
-  if (is.null(baseLineMean))
-    baseLineMean <- 0
-
-  # Note: Recycle the site specific settings
-  #
-  for (neem in c("esTrue", "baseLineMean", "sigma")) {
-    someValue <- get(neem)
-
-    if (!(length(someValue) %in% c(1, nSites)))
-      stop(neem, " should be of length 1 or of length nSites")
-
-    assign(neem, rep(someValue, length.out=nSites))
-  }
-
-  if (any(sigma <= 0))
-    stop("sigma should be positive")
-
-  if (ratio <= 0)
-    stop("ratio should be positive")
-
-  if (analysisType=="correlation" && any(abs(esTrue) >= 1))
-    stop("For correlations esTrue should be in (-1, 1)")
-
-  # Note: ratio = n2/n1, as in designSaviT
-  #
-  if (isAncova) {
-    if (any(n < 1))
-      stop("Each site needs at least one participant. Please increase n.")
-
-    n1 <- n
-    n2 <- rep(0, times=nSites)
-  } else if (testType=="twoSample") {
-    n1 <- ceiling(n/(1+ratio))
-    n2 <- n-n1
-
-    if (any(n1 < 1) || any(n2 < 1))
-      stop("Each site needs at least one participant in each group. ",
-           "Please increase n.")
-  } else {
-    if (any(n < 1))
-      stop("Each site needs at least one participant. Please increase n.")
-
-    n1 <- n
-    n2 <- rep(0, times=nSites)
-  }
+  analysisType <- checkedInput[["analysisType"]]
+  testType <- checkedInput[["testType"]]
+  isAncova <- checkedInput[["isAncova"]]
+  esTrue <- checkedInput[["esTrue"]]
+  groupEffects <- checkedInput[["groupEffects"]]
+  nSites <- checkedInput[["nSites"]]
+  n <- checkedInput[["n"]]
+  siteId <- checkedInput[["siteId"]]
+  baseLineMean <- checkedInput[["baseLineMean"]]
+  sigma <- checkedInput[["sigma"]]
+  n1 <- checkedInput[["n1"]]
+  n2 <- checkedInput[["n2"]]
 
   nTotal <- sum(n)
   wantOutcome2 <- !isAncova && (analysisType=="correlation" || testType=="paired")
@@ -364,6 +418,36 @@ generateIpdData <- function(n,
 #' \code{\link{plot.saviIpdMa}()}. Use \code{\link{expandIpdMaPaths}()} for
 #' the matrix of sample paths.
 #'
+#' @section Two ways to call:
+#' \describe{
+#'   \item{With a data frame}{\code{saviIpdMa(dat, designObj)} expects the
+#'   columns site, outcome, and depending on the analysis outcome2 and group.
+#'   Columns with other names are given by \code{siteCol},
+#'   \code{outcomeCol}, \code{outcome2Col}, \code{groupCol} and
+#'   \code{covariateCols}.}
+#'   \item{With a formula}{\code{saviIpdMa(formula, data, designObj)} takes
+#'   the columns from the formula, of which the part after the bar is the
+#'   site. All other arguments are as for the data frame.}
+#' }
+#' The two give the same result. The formula only states which columns play
+#' which role; the analysis is determined by the designObj. The formulas
+#' follow those of \code{t.test}, \code{cor.test} and
+#' \code{\link{saviAncovaOne}()}:
+#' \tabular{ll}{
+#'   \strong{Analysis} \tab \strong{Formula} \cr
+#'   Two-sample t-test or z-test \tab \code{outcome ~ group | site} \cr
+#'   One-sample t-test or z-test \tab \code{outcome ~ 1 | site} \cr
+#'   Paired t-test or z-test \tab \code{Pair(outcome, outcome2) ~ 1 | site} \cr
+#'   Correlation, one group \tab \code{~ outcome + outcome2 | site} \cr
+#'   Correlation, two groups \tab \code{~ outcome + outcome2 + group | site} \cr
+#'   Analysis of variance \tab \code{outcome ~ group | site} \cr
+#'   Analysis of covariance \tab \code{outcome ~ group + covariate1 + covariate2 | site}
+#' }
+#' On the right-hand side the first term is the group and the further terms
+#' are the covariates. The terms may be expressions, such as
+#' \code{log(outcome) ~ group | site}. Interactions are not available. If the
+#' formula has no bar, the site is taken from the column \code{siteCol}.
+#'
 #' @param dat a data frame with one row per participant, in order of arrival,
 #' with a site column and an outcome column. Furthermore, a group column for
 #' "twoSample" tests, of which the first level is taken as "x" and the second
@@ -389,6 +473,14 @@ generateIpdData <- function(n,
 #' own e-value is at least 1/alpha, or its own e-relevance value is at most
 #' alphaRelevance, and its later participants are ignored. Default
 #' \code{FALSE}: the sites continue until the meta-analysis stops.
+#' @param metaStop logical, if \code{TRUE} (default) the analysis stops as
+#' soon as the meta e-value is at least 1/alphaMeta, or the meta e-relevance
+#' value is at most alphaRelevanceMeta. If \code{FALSE} there is no stopping
+#' at the level of the meta-analysis, and alphaMeta and alphaRelevanceMeta
+#' are not used: all participants are processed, and the meta e-values are
+#' the products of the e-values of the sites at the end. Together with
+#' \code{siteStop=TRUE} each site is then a sequential study that stops by
+#' itself, independently of the other sites.
 #' @param analysisType either "auto" (default), "t", "z", "correlation", or
 #' "ancova".
 #' With "auto" the analysis is a t-test or a z-test depending on the function
@@ -396,6 +488,14 @@ generateIpdData <- function(n,
 #' "Correlation".
 #' @param nEffMin numeric > 0, for correlations the e-values of a site are 1
 #' as long as its effective sample size is smaller than nEffMin. Default 2.
+#' @param strataCol character string, the name of a column of dat with two
+#' strata, for instance the two versions of a question. Only for a one-sample
+#' z-test. The mean of a site is then the unweighted average of the means of
+#' its two strata, instead of the mean of all its participants. See the
+#' section on strata. \code{NULL} (default) means no strata.
+#' @param nStratumMin integer > 0, with strataCol the e-values of a site are
+#' 1 as long as one of its strata has fewer than nStratumMin participants.
+#' Default 3.
 #' @param siteCol,outcomeCol,outcome2Col,groupCol character strings, the names
 #' of the columns of dat with the site, the outcome, the second outcome, and
 #' the group. Defaults "site", "outcome", "outcome2", and "group".
@@ -404,6 +504,41 @@ generateIpdData <- function(n,
 #' gives the analysis of variance.
 #' @param sigma positive numeric, the known standard deviation for the
 #' analysisType "ancova". \code{NULL} (default) means unknown.
+#' @param timeCol character string, the name of a column by which the rows
+#' are put in order of arrival before the analysis, for instance a date.
+#' \code{NULL} (default) means that the rows are already in order of
+#' arrival. With timeCol the column index of the paths refers to the ordered
+#' rows.
+#' @param formula a formula that states the columns of data to use, of which
+#' the part after the bar is the site, for instance
+#' \code{outcome ~ group | site}. See the section on the two ways to call.
+#' @param data a data frame with one row per participant that contains the
+#' variables of the formula.
+#' @param wantPrepared logical, for internal use by
+#' \code{\link{simulateIpdMaOrders}}: if \code{TRUE} the checked data are
+#' returned, and no analysis is run. Default \code{FALSE}.
+#' @param state for internal use by \code{\link{update.saviIpdMa}}: the
+#' state of an earlier analysis, which is then continued with dat. Default
+#' \code{NULL}.
+#' @param ... for the formula: further arguments as for the data frame, such
+#' as alphaMeta, siteStop and analysisType. Otherwise not used.
+#'
+#' @section Strata (strataCol):
+#' This option is for a one-sample z-test in which each participant belongs
+#' to one of two strata, and the quantity of interest is the unweighted
+#' average of the two stratum means. An example is the choosing or rejecting
+#' study of Shafir (1993): one half of the participants is asked which parent
+#' to award custody, the other half which parent to deny it, and the
+#' hypothesis is on the average of the two shares that pick the same parent.
+#'
+#' With the stratum means m1 and m2 of a site, and n1 and n2 the number of
+#' its participants in the two strata, the average (m1 + m2)/2 has variance
+#' sigma^2 (1/n1 + 1/n2)/4 = sigma^2/nEff, with the effective sample size
+#' nEff = 4 n1 n2/(n1 + n2). The test statistic is
+#' z = sqrt(nEff) ((m1 + m2)/2 - h0)/sigma, and the e-values are those of the
+#' one-sample z-test with nEff observations. For equally large strata nEff is
+#' the number of participants of the site, and the analysis equals the one
+#' without strata. Otherwise nEff is smaller.
 #'
 #' @returns an object of class 'saviIpdMa', which is a list containing the
 #' following components:
@@ -486,6 +621,23 @@ generateIpdData <- function(n,
 #' res <- saviIpdMa(dat, designObj, alphaMeta=0.05)
 #' exp(res$logMetaE)
 #'
+#' # With a formula: the columns can have any name
+#' set.seed(5)
+#' trial <- generateIpdData(50, 1, nSites=2)
+#' names(trial)[names(trial)=="site"] <- "hospital"
+#' names(trial)[names(trial)=="outcome"] <- "sbp"
+#' names(trial)[names(trial)=="group"] <- "arm"
+#'
+#' designObj <- designSaviT(0.7, testType="twoSample")
+#' res <- saviIpdMa(sbp ~ arm | hospital, data=trial, designObj=designObj,
+#'                  alphaMeta=0.05)
+#' res
+#'
+#' # The same with the names of the columns
+#' res2 <- saviIpdMa(trial, designObj, alphaMeta=0.05, siteCol="hospital",
+#'                   outcomeCol="sbp", groupCol="arm")
+#' all.equal(res$logMetaE, res2$logMetaE)
+#'
 #' # Correlations: is the correlation between outcome and outcome2 zero?
 #' set.seed(4)
 #' dat <- generateIpdData(60, 0.6, nSites=2, analysisType="correlation",
@@ -493,16 +645,50 @@ generateIpdData <- function(n,
 #' designObj <- designSaviZ(meanDiffMin=atanh(0.5), testType="oneSample")
 #' res <- saviIpdMa(dat, designObj, alphaMeta=0.05, analysisType="correlation")
 #' exp(res$logMetaE)
-saviIpdMa <- function(
+saviIpdMa <- function(dat, ...) {
+  UseMethod("saviIpdMa")
+}
+
+#' @rdname saviIpdMa
+#' @export
+saviIpdMa.default <- function(dat, ...) {
+  saviStop("The first argument of saviIpdMa() should be a data frame, or a ",
+       "formula such as outcome ~ group | site.")
+}
+
+#' @rdname saviIpdMa
+#' @export
+saviIpdMa.data.frame <- function(
     dat, designObj, alphaMeta=0.05^3,
     alphaRelevanceMeta=alphaMeta, nuMin=3,
-    wantPaths=TRUE, nPlanLimit=FALSE, siteStop=FALSE,
+    wantPaths=TRUE, nPlanLimit=FALSE, siteStop=FALSE, metaStop=TRUE,
     analysisType=c("auto", "t", "z", "correlation", "ancova"),
-    nEffMin=2,
+    nEffMin=2, strataCol=NULL, nStratumMin=3,
     siteCol="site", outcomeCol="outcome", outcome2Col="outcome2",
-    groupCol="group", covariateCols=NULL, sigma=NULL) {
+    groupCol="group", covariateCols=NULL, sigma=NULL, timeCol=NULL,
+    wantPrepared=FALSE, state=NULL, ...) {
 
   analysisType <- match.arg(analysisType)
+
+  if (!is.logical(metaStop) || length(metaStop) != 1 || is.na(metaStop))
+    saviStop("metaStop should be TRUE or FALSE.")
+
+  if (length(list(...)) > 0)
+    saviStop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
+
+  # Note: The participants are processed in the order of the rows. With
+  # timeCol they are first put in the order of that column
+  #
+  if (!is.null(timeCol)) {
+    if (!is.character(timeCol) || length(timeCol) != 1 ||
+        !(timeCol %in% names(dat)))
+      saviStop("timeCol should be the name of a column of dat.")
+
+    if (anyNA(dat[[timeCol]]))
+      saviStop("The column timeCol has missing values.")
+
+    dat <- dat[order(dat[[timeCol]]), , drop=FALSE]
+  }
 
   ## Check: designObj ----
   #
@@ -510,7 +696,7 @@ saviIpdMa <- function(
 
   if (is.null(testType) ||
       !(testType %in% c("oneSample", "paired", "twoSample", "oneWay")))
-    stop('The designObj should have testType "oneSample", "paired", ',
+    saviStop('The designObj should have testType "oneSample", "paired", ',
          '"twoSample", or "oneWay".')
 
   if (analysisType=="auto") {
@@ -522,24 +708,42 @@ saviIpdMa <- function(
              "Ancova"="ancova", "none")
 
     if (analysisType=="none")
-      stop("Can't derive the analysisType from the designObj. Please ",
+      saviStop("Can't derive the analysisType from the designObj. Please ",
            "provide analysisType.")
   }
 
   if (analysisType=="correlation" && testType=="paired")
-    stop('For correlations testType should be "oneSample" or "twoSample".')
+    saviStop('For correlations testType should be "oneSample" or "twoSample".')
 
   isAncova <- analysisType=="ancova"
 
   if (isAncova != (testType=="oneWay"))
-    stop('The analysisType "ancova" needs a designObj made with ',
+    saviStop('The analysisType "ancova" needs a designObj made with ',
          "designSaviAnova() or designSaviAncova(), and the other way around.")
 
   if (!isAncova && !is.null(covariateCols))
-    stop('covariateCols is only used for the analysisType "ancova".')
+    saviStop('covariateCols is only used for the analysisType "ancova".')
 
   if (isAncova && nPlanLimit)
-    stop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
+    saviStop('nPlanLimit=TRUE is not available for the analysisType "ancova".')
+
+  strataAverage <- !is.null(strataCol)
+
+  if (strataAverage) {
+    if (!is.character(strataCol) || length(strataCol) != 1)
+      saviStop("strataCol should be the name of a column of dat.")
+
+    if (analysisType != "z" || testType != "oneSample")
+      saviStop('strataCol is only available for the analysisType "z" with a ',
+           'designObj of testType "oneSample".')
+
+    if (nPlanLimit)
+      saviStop("nPlanLimit=TRUE is not available with strataCol.")
+
+    if (!is.numeric(nStratumMin) || length(nStratumMin) != 1 ||
+        is.na(nStratumMin) || nStratumMin < 1)
+      saviStop("nStratumMin should be a number of at least 1.")
+  }
 
   alpha <- designObj[["alpha"]]
 
@@ -551,7 +755,7 @@ saviIpdMa <- function(
   nPlan <- designObj[["nPlan"]]
 
   if (nPlanLimit && is.null(nPlan))
-    stop("nPlanLimit=TRUE, but the designObj has no nPlan.")
+    saviStop("nPlanLimit=TRUE, but the designObj has no nPlan.")
 
   nPlan1 <- if (is.null(nPlan)) Inf else nPlan[1]
   nPlan2 <- if (length(nPlan) < 2 || is.na(nPlan[2])) Inf else nPlan[2]
@@ -563,11 +767,11 @@ saviIpdMa <- function(
   neededColumns <- c(siteCol, outcomeCol,
                      if (wantOutcome2) outcome2Col,
                      if (testType=="twoSample" || isAncova) groupCol,
-                     covariateCols)
+                     strataCol, covariateCols)
   missingColumns <- setdiff(neededColumns, names(dat))
 
   if (length(missingColumns) > 0)
-    stop("dat misses the column(s): ", paste(missingColumns, collapse=", "))
+    saviStop("dat misses the column(s): ", paste(missingColumns, collapse=", "))
 
   nTotal <- nrow(dat)
 
@@ -581,8 +785,22 @@ saviIpdMa <- function(
   else
     unique(siteVector)
 
+  # Note: A continued analysis keeps its sites, and adds the new ones
+  if (!is.null(state))
+    allSites <- union(state[["sites"]], allSites)
+
   nSites <- length(allSites)
   siteIndex <- match(siteVector, allSites)
+
+  # The groups of a continued analysis are those of its start, thus, a
+  # batch may hold one group only
+  checkStateLevels <- function(values, levels, what) {
+    isUnknown <- !is.na(values) & !(values %in% levels)
+
+    if (any(isUnknown))
+      saviStop("The new rows have ", what, " that the analysis does not have: ",
+               paste(unique(values[isUnknown]), collapse=", "), ".")
+  }
 
   if (isAncova) {
     # Note: Any number of groups. The first level is the reference, which
@@ -594,10 +812,15 @@ saviIpdMa <- function(
     else
       sort(unique(groupVector))
 
+    if (!is.null(state)) {
+      groupLevels <- state[["groupLevels"]]
+      checkStateLevels(groupVector, groupLevels, "groups")
+    }
+
     nGroups <- length(groupLevels)
 
     if (nGroups < 2L)
-      stop("The group should have at least 2 levels.")
+      saviStop("The group should have at least 2 levels.")
 
     if (!is.null(designObj[["K"]]) && designObj[["K"]] != nGroups)
       warning("The designObj is made for ", designObj[["K"]],
@@ -613,7 +836,7 @@ saviIpdMa <- function(
       as.matrix(dat[, covariateCols, drop=FALSE])
 
     if (!is.numeric(covariateMat))
-      stop("The covariates should be numeric.")
+      saviStop("The covariates should be numeric.")
 
     nCovariates <- ncol(covariateMat)
   } else if (testType=="twoSample") {
@@ -623,10 +846,33 @@ saviIpdMa <- function(
     else
       sort(unique(groupVector))
 
+    if (!is.null(state)) {
+      groupLevels <- state[["groupLevels"]]
+      checkStateLevels(groupVector, groupLevels, "groups")
+    }
+
     if (length(groupLevels) != 2L)
-      stop("For a two-sample test the group should have exactly 2 levels.")
+      saviStop("For a two-sample test the group should have exactly 2 levels.")
 
     isFirstGroup <- groupVector==groupLevels[1]
+  } else if (strataAverage) {
+    # Note: The two strata use the running sums of the two groups
+    #
+    strataVector <- as.character(dat[[strataCol]])
+    strataLevels <- if (is.factor(dat[[strataCol]]))
+      levels(droplevels(dat[[strataCol]]))
+    else
+      sort(unique(strataVector))
+
+    if (!is.null(state)) {
+      strataLevels <- state[["strataLevels"]]
+      checkStateLevels(strataVector, strataLevels, "strata")
+    }
+
+    if (length(strataLevels) != 2L)
+      saviStop("strataCol should have exactly 2 levels.")
+
+    isFirstGroup <- strataVector==strataLevels[1]
   } else {
     isFirstGroup <- rep(TRUE, times=nTotal)
   }
@@ -648,6 +894,25 @@ saviIpdMa <- function(
 
   if (isAncova && nCovariates > 0L)
     isMissing <- isMissing | !stats::complete.cases(covariateMat)
+
+  # Note: For simulateIpdMaOrders(), which needs the checked data, but not
+  # the analysis
+  if (isTRUE(wantPrepared))
+    return(list(
+      "nTotal"=nTotal, "allSites"=allSites, "nSites"=nSites,
+      "siteIndex"=siteIndex, "xVector"=xVector, "yVector"=yVector,
+      "isFirstGroup"=isFirstGroup, "isMissing"=isMissing,
+      "analysisType"=analysisType, "testType"=testType,
+      "relevanceTest"=relevanceTest, "alpha"=alpha,
+      "alphaRelevance"=alphaRelevance, "alphaMeta"=alphaMeta,
+      "alphaRelevanceMeta"=alphaRelevanceMeta, "nPlan1"=nPlan1,
+      "nPlan2"=nPlan2, "nPlanLimit"=nPlanLimit, "siteStop"=siteStop,
+      "nuMin"=nuMin, "nEffMin"=nEffMin, "hasTimeCol"=!is.null(timeCol),
+      "strataAverage"=strataAverage, "nStratumMin"=nStratumMin,
+      "metaStop"=metaStop,
+      "designObj"=designObj[c("parameter", "eType", "alternative", "h0",
+                              "sigma", "varEqual", "relevanceTestSim",
+                              "testName", "testType", "esMin")]))
 
   ## Init: State per site ----
   #
@@ -696,13 +961,50 @@ saviIpdMa <- function(
 
   logThreshold <- log(1/alpha)
   logThresholdRelevance <- if (relevanceTest) log(alphaRelevance) else -Inf
-  logThresholdMeta <- log(1/alphaMeta)
-  logThresholdRelevanceMeta <- log(alphaRelevanceMeta)
+  # Note: Without stopping at the level of the meta-analysis the thresholds
+  # can't be reached
+  #
+  logThresholdMeta <- if (metaStop) log(1/alphaMeta) else Inf
+  logThresholdRelevanceMeta <- if (metaStop) log(alphaRelevanceMeta) else -Inf
 
   nUsed <- nTotal
   metaStopDecision <- 0L
 
-  for (j in seq_len(nTotal)) {
+  ## Continue: the state of an earlier analysis ----
+  #
+  nOffset <- 0L
+  isAlreadyStopped <- FALSE
+
+  if (!is.null(state)) {
+    oldIndex <- seq_along(state[["sites"]])
+
+    statsMat[oldIndex, ] <- state[["statsMat"]]
+    centreX[oldIndex] <- state[["centreX"]]
+    centreY[oldIndex] <- state[["centreY"]]
+    nSamples[oldIndex] <- state[["nSamples"]]
+    stopDecision[oldIndex] <- state[["stopDecision"]]
+    logETracker[oldIndex] <- state[["logEValues"]]
+    logERelevanceTracker[oldIndex] <- state[["logERelevance"]]
+
+    if (isAncova) {
+      crossList[oldIndex] <- state[["crossList"]]
+      centreCovariates[oldIndex, ] <- state[["centreCovariates"]]
+    }
+
+    logMetaENow <- state[["logMetaE"]]
+    logMetaERelevanceNow <- state[["logMetaERelevance"]]
+    nOffset <- state[["nTotal"]]
+    nUsed <- nOffset+nTotal
+
+    # Note: A meta-analysis that stopped, does not analyse further data
+    if (metaStop && state[["metaStopDecision"]] != 0L) {
+      isAlreadyStopped <- TRUE
+      metaStopDecision <- state[["metaStopDecision"]]
+      nUsed <- state[["nUsed"]]
+    }
+  }
+
+  for (j in seq_len(if (isAlreadyStopped) 0L else nTotal)) {
     if (isMissing[j])
       next()
 
@@ -760,7 +1062,8 @@ saviIpdMa <- function(
         "siteStats"=statsMat[s, ], "centreX"=centreX[s],
         "designObj"=designObj, "analysisType"=analysisType,
         "testType"=testType, "relevanceTest"=relevanceTest,
-        "nuMin"=nuMin, "nEffMin"=nEffMin)
+        "nuMin"=nuMin, "nEffMin"=nEffMin,
+        "strataAverage"=strataAverage, "nStratumMin"=nStratumMin)
     }
 
     if (is.null(tempRes))
@@ -793,7 +1096,7 @@ saviIpdMa <- function(
 
     if (wantPaths) {
       nPath <- nPath + 1L
-      pathIndex[nPath] <- j
+      pathIndex[nPath] <- nOffset+j
       pathSite[nPath] <- s
       pathLogE[nPath] <- logEValueNow
       pathLogERelevance[nPath] <- logERelevanceTracker[[s]]
@@ -808,7 +1111,7 @@ saviIpdMa <- function(
     }
 
     if (metaStopDecision != 0L) {
-      nUsed <- j
+      nUsed <- nOffset+j
       break()
     }
   }
@@ -830,6 +1133,15 @@ saviIpdMa <- function(
   # Note: Only the parts of the designObj that print and plot need, as a
   # designObj can carry large simulation results
   #
+  # Note: The paths of a continued analysis follow those of its start
+  if (!is.null(state) && is.data.frame(state[["paths"]]) && wantPaths) {
+    oldPaths <- state[["paths"]]
+    oldPaths[["site"]] <- factor(as.character(oldPaths[["site"]]), levels=allSites)
+    paths <- rbind(oldPaths, paths)
+  }
+
+  nTotal <- nOffset+nTotal
+
   settings <- list("sites"=allSites, "nTotal"=nTotal,
                    "alpha"=alpha, "alphaRelevance"=alphaRelevance,
                    "alphaMeta"=alphaMeta,
@@ -844,9 +1156,11 @@ saviIpdMa <- function(
                    "sigma"=if (analysisType=="z") designObj[["sigma"]] else
                      if (isAncova) sigma,
                    "groups"=if (isAncova) groupLevels,
+                   "strata"=if (strataAverage) strataLevels,
                    "covariates"=if (isAncova) covariateCols,
                    "esMin"=designObj[["esMin"]],
-                   "siteStop"=siteStop, "nPlanLimit"=nPlanLimit,
+                   "siteStop"=siteStop, "metaStop"=metaStop,
+                   "nPlanLimit"=nPlanLimit,
                    "pilot"=isTRUE(designObj[["pilot"]]))
 
   res <- list(logMetaE=logMetaENow, logMetaERelevance=logMetaERelevanceNow,
@@ -859,8 +1173,356 @@ saviIpdMa <- function(
               paths=paths,
               settings=settings)
 
+  # Note: For update(): the sums per site, and the arguments of this call.
+  # Only the parts of the designObj that the analysis uses are kept.
+  res[["state"]] <- list(
+    "sites"=allSites, "statsMat"=statsMat, "centreX"=centreX,
+    "centreY"=centreY, "nSamples"=nSamples, "stopDecision"=stopDecision,
+    "logEValues"=logETracker, "logERelevance"=logERelevanceTracker,
+    "crossList"=if (isAncova) crossList,
+    "centreCovariates"=if (isAncova) centreCovariates,
+    "groupLevels"=if (isAncova || testType=="twoSample") groupLevels,
+    "strataLevels"=if (strataAverage) strataLevels,
+    "logMetaE"=logMetaENow, "logMetaERelevance"=logMetaERelevanceNow,
+    "metaStopDecision"=metaStopDecision, "nUsed"=nUsed, "nTotal"=nTotal)
+
+  res[["updateArgs"]] <- list(
+    "designObj"=designObj[intersect(
+      names(designObj),
+      c("alpha", "relevanceTest", "relevanceTestSim", "nPlan", "testType",
+        "testName", "parameter", "eType", "alternative", "h0", "sigma",
+        "varEqual", "esMin", "K", "pilot", "note", "exact"))],
+    "alphaMeta"=alphaMeta, "alphaRelevanceMeta"=alphaRelevanceMeta,
+    "nuMin"=nuMin, "wantPaths"=wantPaths, "nPlanLimit"=nPlanLimit,
+    "siteStop"=siteStop, "metaStop"=metaStop, "analysisType"=analysisType,
+    "nEffMin"=nEffMin, "strataCol"=strataCol, "nStratumMin"=nStratumMin,
+    "siteCol"=siteCol, "outcomeCol"=outcomeCol, "outcome2Col"=outcome2Col,
+    "groupCol"=groupCol, "covariateCols"=covariateCols, "sigma"=sigma,
+    "timeCol"=timeCol)
+
   class(res) <- "saviIpdMa"
   return(res)
+}
+
+#' Updates an individual participant data meta-analysis with new data
+#'
+#' Continues a \code{\link{saviIpdMa}} analysis with the participants that
+#' came in since. Only the new rows are needed: the object keeps the sums of
+#' each site. The result is the same as the analysis of all rows at once.
+#'
+#' The settings of the first call hold: the design, the thresholds, the
+#' columns or the formula, siteStop and metaStop. The new rows may belong to
+#' sites that the analysis does not have yet. The groups are those of the
+#' first call. A meta-analysis that has stopped (with the default
+#' \code{metaStop=TRUE}) does not analyse further data.
+#'
+#' @param object a 'saviIpdMa' object.
+#' @param data a data frame with the new rows, with the same columns as the
+#' data of the first call.
+#' @param ... not used.
+#'
+#' @returns the updated 'saviIpdMa' object.
+#' @export
+#'
+#' @examples
+#' set.seed(1)
+#' dat <- generateIpdData(c(40, 50, 45), 0.5, nSites=3)
+#' dat <- dat[sample(nrow(dat)), ]
+#' designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
+#'
+#' res <- saviIpdMa(dat[1:60, ], designObj, alphaMeta=1e-6)
+#' res <- update(res, data=dat[61:150, ])
+#' res <- update(res, data=dat[151:270, ])
+#' res
+#'
+#' # The same as all rows at once
+#' saviIpdMa(dat, designObj, alphaMeta=1e-6)$logMetaE
+update.saviIpdMa <- function(object, data, ...) {
+  if (length(list(...)) > 0)
+    saviStop("Unused argument(s): ", paste(names(list(...)), collapse=", "))
+
+  updateArgs <- object[["updateArgs"]]
+
+  if (is.null(object[["state"]]) || is.null(updateArgs))
+    saviStop("The object has no state. Please run saviIpdMa() again with ",
+             "this version of the package, after which update() can be used.")
+
+  if (missing(data) || !is.data.frame(data))
+    saviStop("The new rows are given as a data frame: update(object, data=newRows).")
+
+  state <- object[["state"]]
+  state[["paths"]] <- object[["paths"]]
+
+  formulaArgs <- object[["formulaArgs"]]
+
+  if (is.null(formulaArgs)) {
+    result <- do.call(saviIpdMa.data.frame,
+                      c(list("dat"=data, "state"=state), updateArgs))
+  } else {
+    # Note: The formula builds the columns, thus, their names are not passed
+    columnArgs <- c("siteCol", "outcomeCol", "outcome2Col", "groupCol",
+                    "covariateCols", "timeCol", "strataCol")
+
+    result <- do.call(saviIpdMa.formula, c(
+      list("formula"=formulaArgs[["formula"]], "data"=data, "state"=state),
+      updateArgs[setdiff(names(updateArgs), columnArgs)],
+      formulaArgs[setdiff(names(formulaArgs), "formula")]))
+  }
+
+  return(result)
+}
+
+#' @rdname saviIpdMa
+#' @export
+saviIpdMa.formula <- function(formula, data, designObj, ..., siteCol="site",
+                              timeCol=NULL) {
+  if (missing(data) || !is.data.frame(data))
+    saviStop("Please provide data, a data frame with the variables of the formula.")
+
+  if (missing(designObj))
+    saviStop("Please provide a designObj.")
+
+  dots <- list(...)
+  columnArgs <- c("outcomeCol", "outcome2Col", "groupCol", "covariateCols")
+
+  if (any(names(dots) %in% columnArgs))
+    saviStop("With a formula the columns are given by the formula, and not by ",
+         paste(intersect(names(dots), columnArgs), collapse=", "), ".")
+
+  parts <- parseIpdMaFormula(formula)
+  formulaEnv <- environment(formula)
+
+  getPart <- function(expr) {
+    value <- eval(expr, data, formulaEnv)
+
+    if (length(value) != nrow(data))
+      saviStop("The term ", deparse(expr), " of the formula does not have one ",
+           "value per row of data.")
+
+    value
+  }
+
+  ## Check: The formula against the designObj ----
+  #
+  testType <- designObj[["testType"]]
+  testName <- designObj[["testName"]]
+
+  analysisType <- if (is.null(dots[["analysisType"]])) "auto" else
+    dots[["analysisType"]]
+
+  isCorrelation <- is.null(parts[["outcome"]])
+
+  if (isCorrelation && identical(analysisType, "auto"))
+    dots[["analysisType"]] <- "correlation"
+
+  if (isCorrelation && !(dots[["analysisType"]] %in% "correlation"))
+    saviStop("A formula without a left-hand side, ~ x + y | site, is for the ",
+         'analysisType "correlation".')
+
+  if (!isCorrelation && identical(analysisType, "correlation"))
+    saviStop("For correlations use a formula without a left-hand side: ",
+         "~ x + y | site, or ~ x + y + group | site for two groups.")
+
+  nTerms <- length(parts[["terms"]])
+  isOneWay <- identical(testType, "oneWay")
+
+  internal <- list()
+
+  if (isCorrelation) {
+    nNeeded <- if (identical(testType, "twoSample")) 3 else 2
+
+    if (nTerms != nNeeded)
+      saviStop("For correlations with a ", testType, " designObj the formula ",
+           "should be ", if (nNeeded==2) "~ x + y | site." else
+             "~ x + y + group | site.")
+
+    internal[["outcome"]] <- getPart(parts[["terms"]][[1]])
+    internal[["outcome2"]] <- getPart(parts[["terms"]][[2]])
+
+    if (nNeeded==3)
+      internal[["group"]] <- getPart(parts[["terms"]][[3]])
+  } else {
+    internal[["outcome"]] <- getPart(parts[["outcome"]])
+
+    isPairedFormula <- !is.null(parts[["outcome2"]])
+
+    if (isPairedFormula != identical(testType, "paired"))
+      saviStop('A designObj with testType "paired" needs a formula with ',
+           "Pair(outcome, outcome2) ~ 1 | site, and the other way around.")
+
+    if (isPairedFormula)
+      internal[["outcome2"]] <- getPart(parts[["outcome2"]])
+
+    needsGroup <- identical(testType, "twoSample") || isOneWay
+
+    if (needsGroup && nTerms==0)
+      saviStop("The designObj compares groups, but the formula has no group: ",
+           "use outcome ~ group | site.")
+
+    if (!needsGroup && nTerms > 0)
+      saviStop('The designObj has testType "', testType, '", so the right-hand ',
+           "side of the formula should be 1: outcome ~ 1 | site.")
+
+    if (!isOneWay && nTerms > 1)
+      saviStop("Covariates are only available with a designObj of ",
+           "designSaviAncova(): the formula should be outcome ~ group | site.")
+
+    if (needsGroup)
+      internal[["group"]] <- getPart(parts[["terms"]][[1]])
+  }
+
+  ## The site and the time ----
+  #
+  if (!is.null(parts[["site"]])) {
+    internal[["site"]] <- getPart(parts[["site"]])
+  } else {
+    if (!is.character(siteCol) || length(siteCol) != 1 ||
+        !(siteCol %in% names(data)))
+      saviStop("The formula has no site: use outcome ~ group | site, or let ",
+           "siteCol be the name of the column with the site.")
+
+    internal[["site"]] <- data[[siteCol]]
+  }
+
+  dat <- as.data.frame(internal, stringsAsFactors=FALSE)
+
+  ## The covariates ----
+  #
+  covariateCols <- NULL
+
+  if (isOneWay && nTerms > 1) {
+    covariateTerms <- parts[["terms"]][-1]
+    covariateCols <- vapply(covariateTerms, function(expr) {
+      paste(deparse(expr), collapse="")
+    }, character(1))
+
+    for (i in seq_along(covariateTerms)) {
+      value <- getPart(covariateTerms[[i]])
+
+      if (!is.numeric(value))
+        saviStop("The covariate ", covariateCols[i], " is not numeric.")
+
+      dat[[covariateCols[i]]] <- value
+    }
+  }
+
+  if (!is.null(timeCol)) {
+    if (!is.character(timeCol) || length(timeCol) != 1 ||
+        !(timeCol %in% names(data)))
+      saviStop("timeCol should be the name of a column of data.")
+
+    dat[[".time"]] <- data[[timeCol]]
+  }
+
+  # Note: The strata are a column of data, which is not part of the formula
+  #
+  originalStrataCol <- dots[["strataCol"]]
+
+  if (!is.null(dots[["strataCol"]])) {
+    strataCol <- dots[["strataCol"]]
+
+    if (!is.character(strataCol) || length(strataCol) != 1 ||
+        !(strataCol %in% names(data)))
+      saviStop("strataCol should be the name of a column of data.")
+
+    dat[[".strata"]] <- data[[strataCol]]
+    dots[["strataCol"]] <- ".strata"
+  }
+
+  res <- do.call(saviIpdMa.data.frame,
+                 c(list("dat"=dat, "designObj"=designObj,
+                        "siteCol"="site", "outcomeCol"="outcome",
+                        "outcome2Col"="outcome2", "groupCol"="group",
+                        "covariateCols"=covariateCols,
+                        "timeCol"=if (!is.null(timeCol)) ".time"),
+                   dots))
+
+  res[["settings"]][["formula"]] <- formula
+
+  # Note: For update(), which builds the new rows with the same formula
+  res[["formulaArgs"]] <- c(
+    list("formula"=formula, "siteCol"=siteCol),
+    if (!is.null(timeCol)) list("timeCol"=timeCol),
+    if (!is.null(originalStrataCol)) list("strataCol"=originalStrataCol))
+  res
+}
+
+#' Helper function: Splits the formula of saviIpdMa into its parts
+#'
+#' @param formula a formula of the form \code{outcome ~ group | site},
+#' \code{outcome ~ 1 | site}, \code{Pair(outcome, outcome2) ~ 1 | site},
+#' \code{outcome ~ group + covariate | site}, or \code{~ x + y | site}.
+#'
+#' @returns a list with the unevaluated expressions outcome, outcome2
+#' (\code{NULL} if absent), terms (a list with the terms of the right-hand
+#' side before the bar), and site (\code{NULL} if there is no bar).
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::parseIpdMaFormula(sbp ~ arm + age | hospital)
+#' safestats:::parseIpdMaFormula(Pair(pre, post) ~ 1 | hospital)
+#' safestats:::parseIpdMaFormula(~ height + weight | hospital)
+parseIpdMaFormula <- function(formula) {
+  if (!inherits(formula, "formula"))
+    saviStop("formula should be a formula, such as outcome ~ group | site.")
+
+  hasLhs <- length(formula)==3
+  rhs <- formula[[length(formula)]]
+
+  site <- NULL
+
+  if (is.call(rhs) && identical(rhs[[1]], as.name("|"))) {
+    site <- rhs[[3]]
+    rhs <- rhs[[2]]
+  }
+
+  outcome <- outcome2 <- NULL
+
+  if (hasLhs) {
+    lhs <- formula[[2]]
+
+    if (is.call(lhs) && (identical(lhs[[1]], as.name("Pair")) ||
+                         identical(lhs[[1]], as.name("cbind")))) {
+      if (length(lhs) != 3)
+        saviStop("For paired data use Pair(outcome, outcome2) ~ 1 | site.")
+
+      outcome <- lhs[[2]]
+      outcome2 <- lhs[[3]]
+    } else {
+      outcome <- lhs
+    }
+  }
+
+  # Note: The terms of the right-hand side in the order in which they are
+  # written, split at the top-level plus signs
+  #
+  splitPlus <- function(expr) {
+    if (is.call(expr) && identical(expr[[1]], as.name("+")) && length(expr)==3)
+      return(c(splitPlus(expr[[2]]), splitPlus(expr[[3]])))
+
+    if (is.call(expr) && identical(expr[[1]], as.name("(")))
+      return(splitPlus(expr[[2]]))
+
+    list(expr)
+  }
+
+  termList <- splitPlus(rhs)
+  isIntercept <- vapply(termList, function(expr) {
+    is.numeric(expr) && length(expr)==1 && expr==1
+  }, logical(1))
+
+  termList <- termList[!isIntercept]
+
+  isBad <- vapply(termList, function(expr) {
+    is.numeric(expr) || (is.call(expr) && as.character(expr[[1]])[1] %in%
+                           c("*", ":", "-", "|", "%in%", "^"))
+  }, logical(1))
+
+  if (any(isBad))
+    saviStop("The right-hand side of the formula should be 1, or terms that are ",
+         "joined by +, followed by | site. Interactions are not available.")
+
+  list("outcome"=outcome, "outcome2"=outcome2, "terms"=termList, "site"=site)
 }
 
 #' Expands the paths of a savi IPD meta-analysis to a matrix
@@ -895,7 +1557,7 @@ expandIpdMaPaths <- function(x, type=c("eValue", "eRelevance"), wantMeta=TRUE) {
   paths <- x[["paths"]]
 
   if (is.null(paths))
-    stop("No paths available. Please run saviIpdMa() with wantPaths=TRUE.")
+    saviStop("No paths available. Please run saviIpdMa() with wantPaths=TRUE.")
 
   sites <- x[["settings"]][["sites"]]
   nTotal <- x[["settings"]][["nTotal"]]
@@ -987,6 +1649,10 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
 
   ## Data ----
   #
+  if (!is.null(settings[["formula"]]))
+    cat("formula: ", paste(deparse(settings[["formula"]]), collapse=""),
+        "\n", sep="")
+
   cat("data:  ", nSites, " sites, ", sum(x[["nSamples"]]), " of ",
       settings[["nTotal"]], " participants used\n", sep="")
 
@@ -995,6 +1661,10 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
         if (length(settings[["covariates"]]) > 0)
           paste0("; covariates: ", paste(settings[["covariates"]], collapse=", ")),
         "\n", sep="")
+
+  if (!is.null(settings[["strata"]]))
+    cat("strata: ", paste(settings[["strata"]], collapse=", "),
+        " (unweighted average of their means)\n", sep="")
 
   cat("\n")
 
@@ -1064,7 +1734,9 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
   metaDecision <- switch(as.character(x[["metaStopDecision"]]),
                          "1"="stopped in favour of the alternative",
                          "-1"="stopped as the effect is smaller than relevant",
-                         "0"="did not stop")
+                         "0"=if (isFALSE(settings[["metaStop"]]))
+                           "no stopping at the level of the meta-analysis (metaStop=FALSE),"
+                         else "did not stop")
 
   cat("meta-analysis: ", metaDecision, " after ", x[["nUsed"]],
       " of ", settings[["nTotal"]], " participants\n", sep="")
@@ -1111,39 +1783,86 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #' Plots the evidence, that is, the meta e-value and the e-values of the
 #' sites, as a function of the number of participants that came in, in the
 #' style of \code{\link{plot.saviTest}()} and \code{\link{plot.saviDesign}()}.
-#' If a relevance test was run, then by default also the meta e-relevance
-#' value and the e-relevance values of the sites are shown, in a second
-#' colour.
+#' If a relevance test was run, then by default the meta e-relevance value and
+#' the e-relevance values of the sites are shown in a second panel below the
+#' first.
 #'
-#' The thick lines are the meta e-value and the meta e-relevance value, and
-#' the solid horizontal lines their thresholds 1/alphaMeta and
-#' alphaRelevanceMeta. The thin lines are the sites, and the dotted
-#' horizontal lines their thresholds 1/alpha and alphaRelevance. A square
-#' marks a site that stopped. The paths are step functions, as an e-value
-#' only changes when a participant of that site comes in.
+#' The thick line is the meta e-value (meta e-relevance value), and the solid
+#' horizontal line its threshold 1/alphaMeta (alphaRelevanceMeta). The thin
+#' lines are the sites, and the dotted horizontal line their threshold 1/alpha
+#' (alphaRelevance). The paths are step functions, as an e-value only changes
+#' when a participant of that site comes in.
 #'
-#' If one of the two meta paths reaches its threshold and the other never
-#' does, the one that does not is drawn dashed and thinner. If neither or
-#' both reach their threshold, both are drawn in full.
+#' As in \code{\link{plot.saviDesign}()} the colour of a path shows its
+#' outcome, not which quantity it is. A path that does not reach its threshold
+#' is green. An e-value that reaches its threshold is blue, and an e-relevance
+#' value that falls to its threshold is yellow. The first time a path reaches
+#' its threshold is marked with a square, as in \code{\link{plot.saviDesign}()}.
+#' Only an e-value that is large, and an e-relevance value that is small lead
+#' to a conclusion. Hence, a large e-relevance value, and a small e-value are
+#' not emphasised: these paths stay green, and their panels have no threshold
+#' on that side. The shaded region is the region in which the meta-analysis
+#' leads to a conclusion.
+#'
+#' With many sites, by default more than 12, the sites that do not reach their
+#' threshold are summarised by a band, which runs from the smallest to the
+#' largest of their values. The sites that do reach their threshold are still
+#' shown as lines, with their names.
+#'
+#' The plot is drawn by the code that also draws \code{\link{plot.saviMa}()},
+#' and its look is set by \code{\link{saviMetaPlotStyle}()}.
 #'
 #' As \code{\link{plot.saviTest}()} the function sets the 'safestats' plot
-#' options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}.
+#' options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}. With
+#' two panels it sets \code{par(mfrow=c(2, 1))}, which is reset afterwards.
 #'
-#' @inheritParams plot.saviDesign
 #' @param x an object of class 'saviIpdMa' obtained from
 #' \code{\link{saviIpdMa}()} with \code{wantPaths=TRUE}.
 #' @param type either "both" (default), "eValue", or "eRelevance". Without a
-#' relevance test "both" equals "eValue".
-#' @param wantSitePaths logical, if \code{TRUE} (default) then also the paths
-#' of the sites are shown.
+#' relevance test "both" equals "eValue". With a relevance test "both" yields
+#' two panels.
+#' @param main character string for the title of plot
+#' @param xlab character string for the x-axis
+#' @param ylab character string for the y-axis
+#' @param xlim vector of length 2 specifying the range of the x-axis
+#' @param log a character string as in \code{\link[graphics]{plot.default}()}:
+#' "y" (default) if the vertical axis is to be logarithmic, "x" if the
+#' horizontal axis is to be logarithmic, "xy" or "yx" if both are, and "" if
+#' neither is.
+#' @param ylim vector of length 2 specifying the range of the vertical axis,
+#' in terms of the e-values. With two panels it is used for both.
+#' @param lwd The line width of the paths of the sites that reach their
+#' threshold, a positive number, defaulting to 2. The meta paths are twice as
+#' wide, the other site paths are thinner.
+#' @param cex size of the labels
+#' @param pch An integer specifying the symbol that marks where a path
+#' reaches its threshold, by default a square.
+#' @param overColour,overColourBorder,underColour,underColourBorder,continueColour,continueColourBorder
+#' colours, see \code{\link{saviMetaPlotStyle}()}. Default \code{NULL} takes
+#' them from the style.
+#' @param style a list obtained from \code{\link{saviMetaPlotStyle}()}.
+#' Default \code{NULL} uses \code{getOption("safestats.metaPlotStyle")}, and
+#' if that is not set the default style.
+#' @param sitePaths how the sites are shown: "lines" for a line per site,
+#' "band" for a band that summarises the sites that do not reach their
+#' threshold, with lines for the sites that do, "none" for the meta paths
+#' only, and "auto" (default) for "band" if there are many sites and "lines"
+#' otherwise.
+#' @param wantSitePaths logical, if \code{FALSE} then the sites are not shown,
+#' as \code{sitePaths="none"}. Default \code{TRUE}.
+#' @param wantSiteThresholds logical, if \code{TRUE} (default) then the
+#' threshold of the sites is shown as a dotted line.
+#' @param wantSiteLabels logical, if \code{TRUE} then the names of the sites
+#' are shown at the end of their paths, if \code{FALSE} none are. Default
+#' \code{NULL} shows all names if there are at most 12 sites, and otherwise
+#' only those of the sites that reach their threshold.
+#' @param wantRegions logical, if \code{TRUE} (default) then the region in
+#' which the meta-analysis leads to a conclusion is shaded.
 #' @param wantLegend logical, if \code{TRUE} (default) then the meta e-value
-#' and the meta e-relevance value are shown at the bottom of the plot.
-#' @param lwd The line width of the paths of the sites, a positive number,
-#' defaulting to 2. The meta paths are twice as wide.
-#' @param overColour colour of the e-values of the sites
-#' @param overColourBorder colour of the meta e-value
-#' @param underColour colour of the e-relevance values of the sites
-#' @param underColourBorder colour of the meta e-relevance value
+#' (meta e-relevance value) and whether its threshold was reached at any time
+#' are shown above each panel.
+#' @param legendAdj no longer used.
+#' @param legendCexFactor numeric, size of the legend relative to cex.
 #' @param ... further arguments to be passed to or from methods.
 #'
 #' @return Returns nothing just plots
@@ -1157,18 +1876,30 @@ print.saviIpdMa <- function(x, digits = getOption("digits"), prefix = "\t",
 #'
 #' plot(res)
 #' plot(res, type="eValue")
+#' plot(res, type="eValue", log="xy")
 #' plot(res, wantSitePaths=FALSE)
+#'
+#' # Many sites: a band, and lines for the sites that reach their threshold
+#' set.seed(2)
+#' datMany <- generateIpdData(100, 0.3, nSites=20)
+#' resMany <- saviIpdMa(datMany, designObj, alphaMeta=0.001)
+#' plot(resMany, type="eValue")
 plot.saviIpdMa <- function(x, type=c("both", "eValue", "eRelevance"),
                            main=NULL, xlab=NULL, ylab=NULL,
-                           xlim=NULL, ylim=NULL, lwd=2, cex=1.3, pch=15,
-                           overColour="#8FC6E3",
-                           overColourBorder="#1F78B4E6",
-                           underColour="#E7A72199",
-                           underColourBorder="#BD8E17FF",
-                           wantSitePaths=TRUE, wantLegend=TRUE,
-                           legendAdj=c(0.1, 0.9), legendCexFactor=0.85,
+                           xlim=NULL, ylim=NULL, log="y",
+                           lwd=2, cex=1.3, pch=15,
+                           overColour=NULL, overColourBorder=NULL,
+                           underColour=NULL, underColourBorder=NULL,
+                           continueColour=NULL, continueColourBorder=NULL,
+                           style=NULL,
+                           sitePaths=c("auto", "lines", "band", "none"),
+                           wantSitePaths=TRUE, wantSiteThresholds=TRUE,
+                           wantSiteLabels=NULL, wantRegions=TRUE,
+                           wantLegend=TRUE,
+                           legendAdj=NULL, legendCexFactor=0.85,
                            ...) {
   type <- match.arg(type)
+  sitePaths <- match.arg(sitePaths)
 
   paths <- x[["paths"]]
 
@@ -1185,172 +1916,66 @@ plot.saviIpdMa <- function(x, type=c("both", "eValue", "eRelevance"),
     return(invisible(NULL))
   }
 
+  checkSaviMetaPlotLog(log)
+
+  if (!isTRUE(wantSitePaths))
+    sitePaths <- "none"
+
+  style <- resolveSaviMetaPlotStyle(
+    style, "overColour"=overColour, "overColourBorder"=overColourBorder,
+    "underColour"=underColour, "underColourBorder"=underColourBorder,
+    "continueColour"=continueColour,
+    "continueColourBorder"=continueColourBorder)
+
   wantE <- type %in% c("both", "eValue")
   wantRelevance <- relevanceTest && type %in% c("both", "eRelevance")
 
-  nSites <- length(settings[["sites"]])
-  nUsed <- x[["nUsed"]]
+  siteNames <- as.character(settings[["sites"]])
   siteIndex <- as.integer(paths[["site"]])
-  stopDecision <- x[["stopDecision"]]
 
-  alpha <- settings[["alpha"]]
-  alphaMeta <- settings[["alphaMeta"]]
-  alphaRelevance <- settings[["alphaRelevance"]]
-  alphaRelevanceMeta <- settings[["alphaRelevanceMeta"]]
-
-  ## Axes ----
+  # Note: The paths are stored on the log scale and shown as e-values
   #
-  # Evidence on the logarithmic scale, labelled with the e-values at the
-  # thresholds of the meta-analysis
-  #
-  criticalValues <- c(if (wantRelevance) alphaRelevanceMeta, 1,
-                      if (wantE) 1/alphaMeta)
+  makePanel <- function(siteColumn, metaColumn, ...) {
+    siteValues <- logEToPlotValue(paths[[siteColumn]])
 
-  if (is.null(ylim)) {
-    allValues <- c(log(criticalValues),
-                   if (wantE) paths[["logMetaE"]],
-                   if (wantRelevance) paths[["logMetaERelevance"]],
-                   if (wantE && wantSitePaths) c(paths[["logE"]], log(1/alpha)),
-                   if (wantRelevance && wantSitePaths)
-                     c(paths[["logERelevance"]], log(alphaRelevance)))
-    allValues <- allValues[is.finite(allValues)]
-
-    ylim <- range(allValues)
-    ylim <- ylim + c(-1, 1)*0.04*diff(ylim)
-  }
-
-  if (is.null(xlim))
-    xlim <- c(0, nUsed)
-
-  oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
-
-  plot(NULL, xlim = xlim, ylim = ylim, xlab = "", ylab = "",
-       cex.lab = cex, cex.axis = cex, las = 1, main=main,
-       xaxt = "n", yaxt = "n", bty = "n", type = "p", pch = pch, ...)
-
-  graphics::axis(side = 2, at = log(criticalValues), tick = TRUE, las = 2,
-                 cex.axis = cex,
-                 labels = format(criticalValues, digits=2, scientific=FALSE,
-                                 drop0trailing=TRUE, trim=TRUE))
-  graphics::axis(side = 1)
-  graphics::axis(side = 1, at=c(0, 2*xlim[2]))
-
-  if (is.null(ylab))
-    ylab <- "Evidence"
-
-  graphics::mtext(ylab, side = 2, line = 4, las = 0, cex = cex, adj=0.5)
-
-  if (is.null(xlab))
-    xlab <- "Number of participants"
-
-  graphics::mtext(xlab, side = 1, line = 2.5, las = 1, cex = cex)
-
-  ## Thresholds ----
-  #
-  xLine <- c(0, 1.5*max(xlim[2], nUsed))
-
-  graphics::lines(x=xLine, y=c(0, 0), col="darkgrey", lwd=lwd, lty=2)
-
-  if (wantE) {
-    graphics::lines(x=xLine, y=log(c(1/alphaMeta, 1/alphaMeta)))
-
-    if (wantSitePaths)
-      graphics::lines(x=xLine, y=log(c(1/alpha, 1/alpha)), lty=3, col="grey40")
-  }
-
-  if (wantRelevance) {
-    graphics::lines(x=xLine, y=log(c(alphaRelevanceMeta, alphaRelevanceMeta)))
-
-    if (wantSitePaths)
-      graphics::lines(x=xLine, y=log(c(alphaRelevance, alphaRelevance)),
-                      lty=3, col="grey40")
-  }
-
-  ## Paths ----
-  #
-  # Step functions: a path starts at 0 = log(1) and stays at its value until
-  # the next update of the site, and until the last participant used
-  #
-  drawSteps <- function(index, values, ...) {
-    graphics::lines(c(0, index, nUsed), c(0, values, values[length(values)]),
-                    type="s", ...)
-  }
-
-  drawSitePaths <- function(valueColumn, someColour, someBorderColour, stopValue) {
-    someColour <- grDevices::adjustcolor(
-      someColour, alpha.f=max(1-nSites/100, 0.25))
-
-    for (i in seq_len(nSites)) {
+    units <- lapply(seq_along(siteNames), function(i) {
       someRows <- which(siteIndex==i)
+      list("name"=siteNames[i], "x"=paths[["index"]][someRows],
+           "y"=siteValues[someRows])
+    })
 
-      if (length(someRows)==0)
-        next()
-
-      drawSteps(paths[["index"]][someRows], paths[[valueColumn]][someRows],
-                col=someColour, lwd=lwd)
-
-      # A site that stopped for this reason
-      #
-      if (isTRUE(settings[["siteStop"]]) && stopDecision[i]==stopValue) {
-        lastRow <- someRows[length(someRows)]
-        graphics::points(paths[["index"]][lastRow], paths[[valueColumn]][lastRow],
-                         col=someBorderColour, pch=pch, lwd=lwd)
-      }
-    }
+    list("metaX"=paths[["index"]],
+         "metaY"=logEToPlotValue(paths[[metaColumn]]),
+         "units"=units, "unitType"="paths", "unitWord"="site", ...)
   }
 
-  if (wantSitePaths) {
-    if (wantRelevance)
-      drawSitePaths("logERelevance", underColour, underColourBorder, stopValue=-1L)
+  panels <- list()
 
-    if (wantE)
-      drawSitePaths("logE", overColour, overColourBorder, stopValue=1L)
-  }
+  if (wantE)
+    panels[["eValue"]] <- makePanel(
+      "logE", "logMetaE",
+      "metaThreshold"=1/settings[["alphaMeta"]],
+      "unitThreshold"=1/settings[["alpha"]], "upper"=TRUE,
+      "metaValue"=exp(x[["logMetaE"]]),
+      "ylab"="e-value", "metaName"="Meta e-value",
+      "thresholdName"="1/alphaMeta", "conclusionLabel"="reject the null")
 
-  if (nrow(paths) > 0) {
-    # Note: A meta path that never reaches its threshold is drawn dashed
-    # and thinner if the other one does reach its threshold. If neither
-    # does, or both do, both are drawn in full.
-    #
-    crossedE <- wantE &&
-      any(paths[["logMetaE"]] >= log(1/alphaMeta), na.rm=TRUE)
-    crossedRelevance <- wantRelevance &&
-      any(paths[["logMetaERelevance"]] <= log(alphaRelevanceMeta), na.rm=TRUE)
+  if (wantRelevance)
+    panels[["eRelevance"]] <- makePanel(
+      "logERelevance", "logMetaERelevance",
+      "metaThreshold"=settings[["alphaRelevanceMeta"]],
+      "unitThreshold"=settings[["alphaRelevance"]], "upper"=FALSE,
+      "metaValue"=exp(x[["logMetaERelevance"]]),
+      "ylab"="e-relevance", "metaName"="Meta e-relevance",
+      "thresholdName"="alphaRelevanceMeta", "conclusionLabel"="not relevant")
 
-    subdueE <- crossedRelevance && !crossedE
-    subdueRelevance <- crossedE && !crossedRelevance
-
-    if (wantRelevance)
-      drawSteps(paths[["index"]], paths[["logMetaERelevance"]],
-                col=underColourBorder,
-                lwd=if (subdueRelevance) lwd else 2*lwd,
-                lty=if (subdueRelevance) 2 else 1)
-
-    if (wantE)
-      drawSteps(paths[["index"]], paths[["logMetaE"]],
-                col=overColourBorder,
-                lwd=if (subdueE) lwd else 2*lwd,
-                lty=if (subdueE) 2 else 1)
-  }
-
-  ## Legend ----
-  #
-  if (wantLegend) {
-    someFormat <- function(value) format(value, digits=3)
-
-    if (wantE)
-      graphics::mtext(paste0("Meta e-value: ", someFormat(exp(x[["logMetaE"]]))),
-                      col=overColourBorder, side=1, line = 4, las = 1,
-                      cex = cex*legendCexFactor,
-                      adj=if (wantRelevance) legendAdj[1] else 0.5)
-
-    if (wantRelevance)
-      graphics::mtext(paste0("Meta e-relevance: ",
-                             someFormat(exp(x[["logMetaERelevance"]]))),
-                      col=underColourBorder, side=1, line = 4, las = 1,
-                      cex = cex*legendCexFactor,
-                      adj=if (wantE) legendAdj[2] else 0.5)
-  }
+  plotSaviMetaPanels(
+    panels, "xEnd"=x[["nUsed"]], "log"=log, "main"=main, "xlab"=xlab,
+    "ylab"=ylab, "xlim"=xlim, "ylim"=ylim, "lwd"=lwd, "cex"=cex, "pch"=pch,
+    "style"=style, "unitDisplay"=sitePaths,
+    "wantUnitThresholds"=wantSiteThresholds,
+    "wantUnitLabels"=wantSiteLabels, "wantRegions"=wantRegions,
+    "wantLegend"=wantLegend, "legendCexFactor"=legendCexFactor, ...)
 
   return(invisible(NULL))
 }

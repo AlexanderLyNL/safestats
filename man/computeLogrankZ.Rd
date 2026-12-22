@@ -12,6 +12,7 @@ computeLogrankZ(
   computeExactE = FALSE,
   theta0 = 1,
   thetaS = NULL,
+  afterTime = NULL,
   ...
 )
 }
@@ -31,6 +32,9 @@ Default is 1.}
 
 \item{thetaS}{numeric > 0 used only for the e-value, i.e., if computeExactE is \code{TRUE}.
 Default is NULL.}
+
+\item{afterTime}{numeric, if given only the event times after afterTime
+are processed, as for a continued analysis. Default \code{NULL}: all.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }

@@ -26,6 +26,8 @@ selectivelyContinueZOrTTestData <- function(
     eValuesOld, eOverOld,
     trackCrossingOld, firstPassageTimeOld,
     eStoppedOld, seed=NULL) {
+  preserveSeedOnExit(seed)
+
 
   n1Old <- length(trackCrossingOld)
   testName <- match.arg(testName)

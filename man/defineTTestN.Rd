@@ -8,7 +8,8 @@ defineTTestN(
   lowN = 3,
   highN = 100,
   ratio = 1,
-  testType = c("oneSample", "paired", "twoSample")
+  testType = c("oneSample", "paired", "twoSample"),
+  groupOrder = NULL
 )
 }
 \arguments{
@@ -20,6 +21,12 @@ defineTTestN(
 If testType is not equal to "twoSample", or if nPlan is of length(1) then ratio=1.}
 
 \item{testType}{either one of "oneSample", "paired", "twoSample".}
+
+\item{groupOrder}{for a two-sample test either \code{NULL} (default), in
+which case the sample sizes are n1 = lowN, ..., highN with n2 = ratio*n1
+rounded up, or an integer vector with entries 1 and 2: the group of each
+observation in the order of arrival. In the latter case there is one entry
+per observation, and lowN, highN and ratio are ignored.}
 }
 \value{
 Returns the sample sizes and degrees of freedom.

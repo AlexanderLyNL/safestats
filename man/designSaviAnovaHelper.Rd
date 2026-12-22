@@ -13,7 +13,8 @@ designSaviAnovaHelper(
   sigmaKnown = FALSE,
   parameter = NULL,
   testName = c("Anova", "Ancova"),
-  p = 0L
+  p = 0L,
+  deltaMinRule = "oneGroup"
 )
 }
 \arguments{
@@ -43,6 +44,17 @@ sets g based on deltaMin.}
 
 \item{p}{integer >= 0, the number of nuisance covariates (without the
 constant). Default 1. Only affects g when nPlan is given.}
+
+\item{deltaMinRule}{what a single number for deltaMin means when there
+are more than two groups. With "oneGroup" (default) one group differs by
+deltaMin from all the others, which are equal, so that
+g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
+signal among all configurations in which at least one pair of groups
+differs by deltaMin: one group at 0, one at deltaMin and the other K-2
+groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+conservative choice if deltaMin is the smallest pairwise difference worth
+detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
+Ignored if deltaMin is a vector.}
 }
 \value{
 an object of class 'saviDesign'

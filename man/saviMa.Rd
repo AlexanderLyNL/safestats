@@ -63,7 +63,12 @@ studies.}
 
 \item{xi}{vector of counts of events out of \code{ni}.}
 
-\item{data}{optional data frame that contains the variables above.}
+\item{data}{optional data frame that contains the variables above. The
+columns can have any name: give each argument the column to use, either
+as a name, \code{yi=estimate}, or as a character string,
+\code{yi="estimate"}. The string form also works from within a function
+or a loop. An argument that is not given is taken from the column of
+data with the name of the argument, if there is one.}
 
 \item{slab}{optional vector of study labels.}
 
@@ -157,6 +162,32 @@ Both methods test the same null, no effect in any study, and both give
 an e-value that is valid under that null, whether or not the effects of
 the studies are alike. They differ in the alternative they are built
 for, and with that in when they are powerful.
+
+The methods do not differ in whether something is multiplied. At a fixed
+value of the effect the likelihood ratios of independent studies are
+multiplied under both. The e-value of a study is its likelihood ratio
+averaged over a prior on the effect, and the two methods differ in
+where this average is taken:
+\itemize{
+\item "product": first average within each study, then multiply. This
+is the product of the study e-values, and the same as one average
+over a prior that gives every study its own, independent, effect.
+\item "CE": first multiply the likelihood ratios of the studies at one
+and the same effect, then average once.
+}
+The name "product" thus refers to the product of the study e-values,
+and not to the product of likelihood ratios at one fixed effect, which
+is part of "CE".
+
+The smallest example is two studies with z-statistics z1 and z2 of equal
+precision and a Gaussian prior with \code{g=1} per study. The product is
+\code{exp((z1^2 + z2^2)/4)/2}, and the common-effect e-value is
+\code{exp((z1 + z2)^2/6)/sqrt(3)}. For z1 = z2 = 2 these are 3.69 and
+8.31; for z1 = 2 and z2 = -2 they are 3.69 and 0.58. The product does
+not see whether the studies agree in sign, the common-effect e-value
+rewards agreement and loses its evidence under disagreement. The sum
+\code{z1^2 + z2^2} is the squared pooled z-statistic plus Cochran's Q,
+the statistic of heterogeneity: the product also counts Q as evidence.
 \describe{
 \item{"product"}{The meta e-value is the product of the study
 e-values. Each study learns its own effect from scratch, so nothing is
@@ -216,10 +247,15 @@ with \eqn{\hat\theta} the inverse-variance weighted estimate, se its
 standard error, and \eqn{\psi_{min}} the minimal relevant effect of the
 design. For the other types the bounds are found numerically.
 
-With \code{method="product"} the interval is wider when the studies
-agree, and it can be empty: if the studies contradict each other, no
-common effect is compatible with all of them. An empty set is evidence
-against a common effect, not an error.
+With \code{method="product"} the interval consists of the values theta0
+for which the product of the study e-values against "the effect is
+theta0" stays below the threshold. Each factor is an e-value if theta0
+is the effect of all studies, so the interval is valid as a confidence
+interval for a common effect. It is wider than that of "CE" when the
+studies agree, and it can be empty: if the studies contradict each
+other, every theta0 is rejected, as no single value is compatible with
+all of them. An empty set is thus evidence against a common effect, and
+not an error. With \code{method="CE"} the interval is never empty.
 }
 
 \section{Effective sample size for "GEN"}{
@@ -241,6 +277,19 @@ the widths of the plateaus in the plot.
 }
 
 \examples{
+# The columns of the data can have any name
+studies <- data.frame(trial=c("a", "b", "c"),
+                      estimate=c(0.31, 0.12, 0.45),
+                      stdErr=c(0.15, 0.11, 0.21))
+designObjNames <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+
+saviMa(yi=estimate, sei=stdErr, slab=trial, data=studies,
+       designObj=designObjNames)
+
+# The same with character strings, which also works within a function
+saviMa(yi="estimate", sei="stdErr", slab="trial", data=studies,
+       designObj=designObjNames)
+
 data <- data.frame(
   study = c("Study 1", "Study 2", "Study 3", "Study 4", "Study 5"),
   yi = c(0.25, 0.42, 0.02, 0.24, 0.33),

@@ -12,16 +12,24 @@
   ylab = NULL,
   xlim = NULL,
   ylim = NULL,
+  log = "y",
   lwd = 2,
   cex = 1.3,
   pch = 15,
-  overColour = "#8FC6E3",
-  overColourBorder = "#1F78B4E6",
-  underColour = "#E7A72199",
-  underColourBorder = "#BD8E17FF",
+  overColour = NULL,
+  overColourBorder = NULL,
+  underColour = NULL,
+  underColourBorder = NULL,
+  continueColour = NULL,
+  continueColourBorder = NULL,
+  style = NULL,
+  sitePaths = c("auto", "lines", "band", "none"),
   wantSitePaths = TRUE,
+  wantSiteThresholds = TRUE,
+  wantSiteLabels = NULL,
+  wantRegions = TRUE,
   wantLegend = TRUE,
-  legendAdj = c(0.1, 0.9),
+  legendAdj = NULL,
   legendCexFactor = 0.85,
   ...
 )
@@ -31,7 +39,8 @@
 \code{\link{saviIpdMa}()} with \code{wantPaths=TRUE}.}
 
 \item{type}{either "both" (default), "eValue", or "eRelevance". Without a
-relevance test "both" equals "eValue".}
+relevance test "both" equals "eValue". With a relevance test "both" yields
+two panels.}
 
 \item{main}{character string for the title of plot}
 
@@ -39,38 +48,59 @@ relevance test "both" equals "eValue".}
 
 \item{ylab}{character string for the y-axis}
 
-\item{xlim}{vector of length 2 specifying the
-range of the x-axis}
+\item{xlim}{vector of length 2 specifying the range of the x-axis}
 
-\item{ylim}{vector of length 2 specifying the
-range of the y-axis}
+\item{ylim}{vector of length 2 specifying the range of the vertical axis,
+in terms of the e-values. With two panels it is used for both.}
 
-\item{lwd}{The line width of the paths of the sites, a positive number,
-defaulting to 2. The meta paths are twice as wide.}
+\item{log}{a character string as in \code{\link[graphics]{plot.default}()}:
+"y" (default) if the vertical axis is to be logarithmic, "x" if the
+horizontal axis is to be logarithmic, "xy" or "yx" if both are, and "" if
+neither is.}
 
-\item{cex}{size of the labels and the quantile text}
+\item{lwd}{The line width of the paths of the sites that reach their
+threshold, a positive number, defaulting to 2. The meta paths are twice as
+wide, the other site paths are thinner.}
 
-\item{pch}{An integer specifying a symbol.}
+\item{cex}{size of the labels}
 
-\item{overColour}{colour of the e-values of the sites}
+\item{pch}{An integer specifying the symbol that marks where a path
+reaches its threshold, by default a square.}
 
-\item{overColourBorder}{colour of the meta e-value}
+\item{overColour, overColourBorder, underColour, underColourBorder, continueColour, continueColourBorder}{colours, see \code{\link{saviMetaPlotStyle}()}. Default \code{NULL} takes
+them from the style.}
 
-\item{underColour}{colour of the e-relevance values of the sites}
+\item{style}{a list obtained from \code{\link{saviMetaPlotStyle}()}.
+Default \code{NULL} uses \code{getOption("safestats.metaPlotStyle")}, and
+if that is not set the default style.}
 
-\item{underColourBorder}{colour of the meta e-relevance value}
+\item{sitePaths}{how the sites are shown: "lines" for a line per site,
+"band" for a band that summarises the sites that do not reach their
+threshold, with lines for the sites that do, "none" for the meta paths
+only, and "auto" (default) for "band" if there are many sites and "lines"
+otherwise.}
 
-\item{wantSitePaths}{logical, if \code{TRUE} (default) then also the paths
-of the sites are shown.}
+\item{wantSitePaths}{logical, if \code{FALSE} then the sites are not shown,
+as \code{sitePaths="none"}. Default \code{TRUE}.}
+
+\item{wantSiteThresholds}{logical, if \code{TRUE} (default) then the
+threshold of the sites is shown as a dotted line.}
+
+\item{wantSiteLabels}{logical, if \code{TRUE} then the names of the sites
+are shown at the end of their paths, if \code{FALSE} none are. Default
+\code{NULL} shows all names if there are at most 12 sites, and otherwise
+only those of the sites that reach their threshold.}
+
+\item{wantRegions}{logical, if \code{TRUE} (default) then the region in
+which the meta-analysis leads to a conclusion is shaded.}
 
 \item{wantLegend}{logical, if \code{TRUE} (default) then the meta e-value
-and the meta e-relevance value are shown at the bottom of the plot.}
+(meta e-relevance value) and whether its threshold was reached at any time
+are shown above each panel.}
 
-\item{legendAdj}{vector of 2 numerics that allow for the adjustment of
-the percentages shown at the bottom of the plot}
+\item{legendAdj}{no longer used.}
 
-\item{legendCexFactor}{numeric, additional factor to control the text size of
-the additional information such as the percentages at the bottom of the plot}
+\item{legendCexFactor}{numeric, size of the legend relative to cex.}
 
 \item{...}{further arguments to be passed to or from methods.}
 }
@@ -81,24 +111,39 @@ Returns nothing just plots
 Plots the evidence, that is, the meta e-value and the e-values of the
 sites, as a function of the number of participants that came in, in the
 style of \code{\link{plot.saviTest}()} and \code{\link{plot.saviDesign}()}.
-If a relevance test was run, then by default also the meta e-relevance
-value and the e-relevance values of the sites are shown, in a second
-colour.
+If a relevance test was run, then by default the meta e-relevance value and
+the e-relevance values of the sites are shown in a second panel below the
+first.
 }
 \details{
-The thick lines are the meta e-value and the meta e-relevance value, and
-the solid horizontal lines their thresholds 1/alphaMeta and
-alphaRelevanceMeta. The thin lines are the sites, and the dotted
-horizontal lines their thresholds 1/alpha and alphaRelevance. A square
-marks a site that stopped. The paths are step functions, as an e-value
-only changes when a participant of that site comes in.
+The thick line is the meta e-value (meta e-relevance value), and the solid
+horizontal line its threshold 1/alphaMeta (alphaRelevanceMeta). The thin
+lines are the sites, and the dotted horizontal line their threshold 1/alpha
+(alphaRelevance). The paths are step functions, as an e-value only changes
+when a participant of that site comes in.
 
-If one of the two meta paths reaches its threshold and the other never
-does, the one that does not is drawn dashed and thinner. If neither or
-both reach their threshold, both are drawn in full.
+As in \code{\link{plot.saviDesign}()} the colour of a path shows its
+outcome, not which quantity it is. A path that does not reach its threshold
+is green. An e-value that reaches its threshold is blue, and an e-relevance
+value that falls to its threshold is yellow. The first time a path reaches
+its threshold is marked with a square, as in \code{\link{plot.saviDesign}()}.
+Only an e-value that is large, and an e-relevance value that is small lead
+to a conclusion. Hence, a large e-relevance value, and a small e-value are
+not emphasised: these paths stay green, and their panels have no threshold
+on that side. The shaded region is the region in which the meta-analysis
+leads to a conclusion.
+
+With many sites, by default more than 12, the sites that do not reach their
+threshold are summarised by a band, which runs from the smallest to the
+largest of their values. The sites that do reach their threshold are still
+shown as lines, with their names.
+
+The plot is drawn by the code that also draws \code{\link{plot.saviMa}()},
+and its look is set by \code{\link{saviMetaPlotStyle}()}.
 
 As \code{\link{plot.saviTest}()} the function sets the 'safestats' plot
-options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}.
+options, see \code{\link{setSafeStatsPlotOptionsAndReturnOldOnes}()}. With
+two panels it sets \code{par(mfrow=c(2, 1))}, which is reset afterwards.
 }
 \examples{
 set.seed(1)
@@ -108,5 +153,12 @@ res <- saviIpdMa(dat, designObj, alphaMeta=0.02)
 
 plot(res)
 plot(res, type="eValue")
+plot(res, type="eValue", log="xy")
 plot(res, wantSitePaths=FALSE)
+
+# Many sites: a band, and lines for the sites that reach their threshold
+set.seed(2)
+datMany <- generateIpdData(100, 0.3, nSites=20)
+resMany <- saviIpdMa(datMany, designObj, alphaMeta=0.001)
+plot(resMany, type="eValue")
 }
