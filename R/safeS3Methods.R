@@ -955,8 +955,8 @@ plot.saviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
     }
 
     if (wantTitle)
-      graphics::mtext(paste0("True ", names(x[["esMin"]]), " = ",
-                             round(x[["esTrue"]], 3)),
+      graphics::mtext(if (!is.null(x[["plotSubtitle"]])) x[["plotSubtitle"]] else
+        paste0("True ", names(x[["esMin"]]), " = ", round(x[["esTrue"]], 3)),
             col=colQuant, side=3, line = 1, las = 1,
             cex = cex*legendCexFactor, adj=0)
 
@@ -2151,8 +2151,11 @@ ggplotSaviDesign <- function(x, main=NULL, xlab=NULL, ylab=NULL,
 
   xAxis <- makeAxisLimitsAndBreaks(xlim, defaultLim=c(NA, nPlanBatch), start=0)
 
-  subtitle <- if (wantTitle)
-    paste0("True ", names(x[["esMin"]]), " = ", round(x[["esTrue"]], 3))
+  # Note: A one-way design shows the effect on the scale on which it was given
+  subtitle <- if (wantTitle) {
+    if (!is.null(x[["plotSubtitle"]])) x[["plotSubtitle"]] else
+      paste0("True ", names(x[["esMin"]]), " = ", round(x[["esTrue"]], 3))
+  }
 
   # The y-axis line runs from the bottom up to 1/alpha, the x-axis line from 0
   # to the right, as in the base graphics version
@@ -2261,25 +2264,45 @@ printSaviOneWayDesign <- function(x, digits=getOption("digits"), prefix="\t", ..
     displayList[[seName("nMean total", twoSe)]] <- withTwoSe(designObj[["nMean"]], twoSe)
   }
 
+  # Note: The minimal effect size on all scales, with first the one that
+  # was given. In scenario 3.b they are implied by g.
   deltaMin <- designObj[["deltaMin"]]
+  esType <- designObj[["esType"]]
+  minimalName <- if (identical(scenario, "3b")) "implied" else "minimal"
+  etaName <- paste0(if (!is.null(designObj[["p"]])) "partial ", "eta squared")
+  effectLines <- list()
 
-  if (length(deltaMin)==1L) {
+  if (length(deltaMin)==1L && (is.null(esType) || esType=="deltaMin")) {
     ruleText <- if (isTRUE(K > 2L))
       switch(designObj[["deltaMinRule"]],
-             "leastFavourable"=" (any two groups, least favourable)",
-             " (one group differs from the others)") else ""
+             "oneGroup"=" (one group differs from the others)",
+             " (any two groups, worst case)") else ""
 
-    displayList[["minimal standardised mean difference"]] <-
+    effectLines[[paste(minimalName, "standardised mean difference")]] <-
       paste0(formatOne(deltaMin), ruleText)
   } else if (length(deltaMin) > 1L) {
-    displayList[["minimal standardised differences of group 1 with the others"]] <-
+    effectLines[[paste(minimalName, "standardised differences of group 1 with the others")]] <-
       formatSaviGroupVector(deltaMin, digits)
   }
+
+  if (!is.null(designObj[["cohensF"]])) {
+    scaleLines <- list()
+    scaleLines[[paste(minimalName, "Cohen's f")]] <- formatOne(designObj[["cohensF"]])
+    scaleLines[[paste(minimalName, etaName)]] <- formatOne(designObj[["etaSq"]])
+
+    if (identical(esType, "etaSq"))
+      scaleLines <- rev(scaleLines)
+
+    effectLines <- if (identical(esType, "deltaMin")) c(effectLines, scaleLines)
+    else c(scaleLines, effectLines)
+  }
+
+  displayList <- c(displayList, effectLines)
 
   esMin <- designObj[["esMin"]]
 
   if (!is.null(esMin))
-    displayList[[paste("minimal", names(esMin))]] <- formatOne(unname(esMin))
+    displayList[[paste(minimalName, names(esMin))]] <- formatOne(unname(esMin))
 
   displayList[["alternative"]] <- designObj[["alternative"]]
 
@@ -2316,7 +2339,7 @@ printSaviOneWayDesign <- function(x, digits=getOption("digits"), prefix="\t", ..
 
   note <- designObj[["note"]]
 
-  if (identical(scenario, "1a") || identical(scenario, "2") || identical(scenario, "3")) {
+  if (isTRUE(scenario %in% c("1a", "2", "3"))) {
     allocation <- designObj[["allocation"]]
     note <- c(note, paste0(
       "The sample sizes are totals over the groups: participants arrive one ",

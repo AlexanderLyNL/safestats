@@ -1,35 +1,35 @@
 test_that("deltaMinRule gives the least favourable g of the anova", {
-  expect_equal(computeGAnova(0.5, K=4)$parameter, 2*0.5^2/4)
+  expect_equal(computeGAnova(0.5, K=4, deltaMinRule="oneGroup")$parameter, 2*0.5^2/4)
 
   for (K in 3:6) {
-    least <- computeGAnova(0.5, K=K, deltaMinRule="leastFavourable")
+    least <- computeGAnova(0.5, K=K, deltaMinRule="worstCase")
 
     expect_equal(least$parameter, 0.5^2/(K-1))
     expect_equal(least$parameter,
                  computeGAnova(0.5*c(1, rep(1/2, K-2)))$parameter)
 
     # Not larger than g of any configuration with a pair differing by 0.5
-    expect_true(least$parameter <= computeGAnova(0.5, K=K)$parameter)
+    expect_true(least$parameter <= computeGAnova(0.5, K=K, deltaMinRule="oneGroup")$parameter)
     expect_true(least$parameter <=
                   computeGAnova(c(0.5, rep(0, K-2)))$parameter + 1e-12)
   }
 
   # With two groups the rules coincide
-  expect_equal(computeGAnova(0.5, K=2, deltaMinRule="leastFavourable")$parameter,
+  expect_equal(computeGAnova(0.5, K=2, deltaMinRule="worstCase")$parameter,
                computeGAnova(0.5, K=2)$parameter)
 
   designObj <- designSaviAnova(deltaMin=0.5, K=4,
-                               deltaMinRule="leastFavourable")
+                               deltaMinRule="worstCase")
   expect_equal(unname(designObj$parameter), 0.5^2/3)
 
   designAncova <- designSaviAncova(deltaMin=0.5, K=4, p=2,
-                                   deltaMinRule="leastFavourable")
+                                   deltaMinRule="worstCase")
   expect_equal(unname(designAncova$parameter), 0.5^2/3)
 
   # The default is unchanged, and a vector is not affected by the rule
-  expect_equal(unname(designSaviAnova(deltaMin=0.5, K=4)$parameter), 0.125)
+  expect_equal(unname(designSaviAnova(deltaMin=0.5, K=4, deltaMinRule="oneGroup")$parameter), 0.125)
   expect_equal(
-    computeGAnova(c(0.5, 0.2, 0.1), deltaMinRule="leastFavourable")$parameter,
+    computeGAnova(c(0.5, 0.2, 0.1), deltaMinRule="worstCase")$parameter,
     computeGAnova(c(0.5, 0.2, 0.1))$parameter)
   expect_error(designSaviAnova(deltaMin=0.5, K=4, deltaMinRule="other"))
 })
@@ -91,7 +91,7 @@ test_that("The checks of the anova and ancova are separate functions", {
       stats::model.frame(y ~ arm, data=droplevels(dat[dat$arm=="1", ]))),
     "at least 2 levels", class="saviInputError")
 
-  designObj <- designSaviAnova(deltaMin=0.5, K=3)
+  designObj <- designSaviAnova(deltaMin=0.5, K=3, deltaMinRule="oneGroup")
   expect_error(saviAnovaOne(y ~ arm + age, data=dat, designObj=designObj),
                "one grouping factor is needed", class="saviInputError")
 })
@@ -125,7 +125,7 @@ test_that("The checks of saviMa and saviNma are separate functions", {
                     measure="MD", designObj=designObj)),
                "needs a designObj with testType", class="saviInputError")
 
-  designNma <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE)
+  designNma <- designSaviAnova(deltaMin=0.5, K=3, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   expect_equal(checkSaviNmaSettings(designNma), unname(designNma$parameter))
   expect_error(checkSaviNmaSettings(NULL), "Please provide a designObj",
                class="saviInputError")

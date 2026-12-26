@@ -81,6 +81,11 @@ computeAnovaStandardisedMeans <- function(deltaTrue, K=NULL,
 #'   the groups k=2, ..., K, as deltaMin does. \code{deltaTrue=0} gives data
 #'   under the null. The mean of the first group is baseLineMean.}
 #' }
+#' The effect can also be given as Cohen's f (\code{cohensF}) or as eta
+#' squared (\code{etaSq}), see \code{\link{computeAnovaEffectSizes}()}: the
+#' pattern of deltaMinRule is then scaled to that effect, with the groups
+#' weighted by their sizes n.
+#'
 #' Data generated with \code{deltaTrue=d} thus have the root mean square
 #' pairwise standardised difference \code{esMin} of the design made with
 #' \code{deltaMin=d} and the same rule.
@@ -113,6 +118,8 @@ computeAnovaStandardisedMeans <- function(deltaTrue, K=NULL,
 #' from groupMeans, a vector deltaTrue, a vector n, or groupNames.
 #' @param deltaTrue the true standardised effect: a single number, or a
 #' vector of length K-1, see the section on the effect.
+#' @param cohensF,etaSq the true effect as Cohen's f or as (partial) eta
+#' squared, instead of deltaTrue or groupMeans.
 #' @param groupMeans numeric vector of length K, the means of the groups on
 #' the scale of the outcome. If named, the names are the group names.
 #' @param deltaMinRule what a single number for deltaTrue means with more
@@ -176,14 +183,14 @@ generateAnovaData <- function(n, K=NULL, deltaTrue=NULL, groupMeans=NULL,
                               nCovariates=0L, covariateSlope=0.5,
                               covariateCor=0,
                               allocation=c("random", "simple", "block", "sorted"),
-                              nSim=1L, seed=NULL) {
+                              nSim=1L, seed=NULL, cohensF=NULL, etaSq=NULL) {
   deltaMinRule <- match.arg(deltaMinRule)
   allocation <- match.arg(allocation)
 
   ## Check: Input ----
   #
-  if (is.null(deltaTrue) == is.null(groupMeans))
-    saviStop("Please provide either deltaTrue or groupMeans.")
+  if (sum(!is.null(deltaTrue), !is.null(groupMeans), !is.null(cohensF), !is.null(etaSq)) != 1L)
+    saviStop("Please provide exactly one of deltaTrue, groupMeans, cohensF and etaSq.")
 
   if (!is.numeric(n) || length(n) < 1L || anyNA(n) || any(n < 1) || any(n != round(n)))
     saviStop("n should be a positive integer, or a vector of K positive integers.")
@@ -213,15 +220,17 @@ generateAnovaData <- function(n, K=NULL, deltaTrue=NULL, groupMeans=NULL,
     groupMeans <- as.vector(groupMeans)
   } else {
     # Note: K can also follow from n or from the names of the groups
-    if (is.null(K) && length(deltaTrue)==1L) {
+    if (is.null(K) && length(deltaTrue) <= 1L) {
       if (length(n) > 1L)
         K <- length(n)
       else if (!is.null(groupNames))
         K <- length(groupNames)
     }
 
-    standardisedMeans <- computeAnovaStandardisedMeans(
-      "deltaTrue"=deltaTrue, "K"=K, "deltaMinRule"=deltaMinRule)
+    # Note: Cohen's f weights the groups with their share of the sample
+    standardisedMeans <- computeAnovaEffectSizes(
+      "deltaMin"=deltaTrue, "cohensF"=cohensF, "etaSq"=etaSq, "K"=K, "deltaMinRule"=deltaMinRule,
+      "prob"=if (length(n) > 1L && isTRUE(length(n)==K)) n/sum(n))[["standardisedMeans"]]
 
     K <- length(standardisedMeans)
     groupMeans <- baseLineMean+sigma*standardisedMeans
@@ -328,8 +337,12 @@ generateAnovaData <- function(n, K=NULL, deltaTrue=NULL, groupMeans=NULL,
 
   ## Fill: Result ----
   #
+  weightedMean <- sum(nVec*standardisedMeans)/nTotal
+  cohensFTrue <- sqrt(sum(nVec*(standardisedMeans-weightedMean)^2)/nTotal)
+
   truth <- list(
     "groupMeans"=stats::setNames(groupMeans, groupNames), "sigma"=sigma,
+    "cohensF"=cohensFTrue, "etaSq"=cohensFTrue^2/(1+cohensFTrue^2),
     "standardisedMeans"=stats::setNames(standardisedMeans, groupNames),
     "covariateSlope"=stats::setNames(covariateSlope, covariateNames),
     "covariateCor"=corMatrix, "allocation"=allocation,

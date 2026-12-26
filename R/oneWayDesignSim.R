@@ -567,6 +567,9 @@ checkOneWayAllocation <- function(ratio=NULL, K, allocation="simple") {
 #' @param deltaTrue the true standardised effect with which the data are
 #' simulated: a single number with K, or a vector of length K-1, see
 #' \code{\link{generateAnovaData}()}.
+#' @param cohensF,etaSq the true effect as Cohen's f or as (partial) eta
+#' squared, instead of deltaTrue, see
+#' \code{\link{computeAnovaEffectSizes}()}.
 #' @param deltaMin the minimal relevant standardised effect that sets the
 #' parameter g if \code{parameter} is not given. Default \code{NULL} for
 #' deltaTrue.
@@ -610,29 +613,36 @@ checkOneWayAllocation <- function(ratio=NULL, K, allocation="simple") {
 #'                                      nSim=100, seed=1)
 #' colMeans(res$groupCountsStopped, na.rm=TRUE)
 sampleStoppingTimesSaviAncova <- function(
-    deltaTrue, K=NULL, p=1L, alpha=0.05, deltaMin=NULL,
-    deltaMinRule=c("worstCase", "oneGroup"), parameter=NULL,
-    sigmaKnown=FALSE, nMax=1000L, ratio=NULL,
-    allocation=c("simple", "block"), nSim=1000L, wantSamplePaths=TRUE,
-    wantEValuesAtNMax=FALSE, seed=NULL, pb=TRUE) {
+    deltaTrue=NULL, K=NULL, p=1L, alpha=0.05, deltaMin=NULL, deltaMinRule=c("worstCase", "oneGroup"),
+    parameter=NULL, sigmaKnown=FALSE, nMax=1000L, ratio=NULL, allocation=c("simple", "block"),
+    nSim=1000L, wantSamplePaths=TRUE, wantEValuesAtNMax=FALSE, seed=NULL, pb=TRUE,
+    cohensF=NULL, etaSq=NULL) {
   deltaMinRule <- match.arg(deltaMinRule)
   allocation <- match.arg(allocation)
 
-  checkSaviInput(alpha > 0, alpha < 1, nMax >= 1, nSim >= 1, p >= 0,
-                 length(p)==1)
+  checkSaviInput(alpha > 0, alpha < 1, nMax >= 1, nSim >= 1, p >= 0, length(p)==1)
 
-  standardisedMeans <- computeAnovaStandardisedMeans(
-    "deltaTrue"=deltaTrue, "K"=K, "deltaMinRule"=deltaMinRule)
-  K <- length(standardisedMeans)
+  if (is.null(K) && length(deltaTrue) > 1L)
+    K <- length(deltaTrue)+1L
+
+  if (is.null(K) && length(ratio) > 1L)
+    K <- length(ratio)
+
+  if (is.null(K))
+    saviStop("Please provide the number of groups K.")
 
   prob <- checkOneWayAllocation(ratio, "K"=K, "allocation"=allocation)
 
-  if (is.null(parameter)) {
-    if (is.null(deltaMin))
-      deltaMin <- deltaTrue
+  trueSizes <- computeAnovaEffectSizes("deltaMin"=deltaTrue, "cohensF"=cohensF, "etaSq"=etaSq,
+                                       "K"=K, "deltaMinRule"=deltaMinRule, "prob"=prob)
+  standardisedMeans <- trueSizes[["standardisedMeans"]]
 
-    parameter <- computeGAnova("deltaMin"=deltaMin, "K"=K,
-                               "sigmaKnown"=sigmaKnown, "p"=p,
+  if (is.null(parameter)) {
+    # Note: Without deltaMin the test is designed for the true effect
+    if (is.null(deltaMin))
+      deltaMin <- if (trueSizes[["esType"]]=="deltaMin") deltaTrue else trueSizes[["deltaVec"]]
+
+    parameter <- computeGAnova("deltaMin"=deltaMin, "K"=K, "sigmaKnown"=sigmaKnown, "p"=p,
                                "deltaMinRule"=deltaMinRule)[["parameter"]]
   }
 
@@ -645,11 +655,10 @@ sampleStoppingTimesSaviAncova <- function(
     set.seed(seed)
 
   result <- simulateOneWayStopping(
-    "standardisedMeans"=standardisedMeans, "parameter"=unname(parameter),
-    "p"=as.integer(p), "alpha"=alpha, "sigmaKnown"=sigmaKnown, "nMax"=nMax,
-    "prob"=prob, "allocation"=allocation, "nSim"=nSim,
-    "wantSamplePaths"=wantSamplePaths,
-    "wantEValuesAtNMax"=wantEValuesAtNMax, "pb"=pb)
+    "standardisedMeans"=standardisedMeans, "parameter"=unname(parameter), "p"=as.integer(p),
+    "alpha"=alpha, "sigmaKnown"=sigmaKnown, "nMax"=nMax, "prob"=prob, "allocation"=allocation,
+    "nSim"=nSim, "wantSamplePaths"=wantSamplePaths, "wantEValuesAtNMax"=wantEValuesAtNMax,
+    "pb"=pb)
 
   result[["standardisedMeans"]] <- standardisedMeans
   return(result)
@@ -657,7 +666,7 @@ sampleStoppingTimesSaviAncova <- function(
 
 #' @rdname sampleStoppingTimesSaviAncova
 #' @export
-sampleStoppingTimesSaviAnova <- function(deltaTrue, ...) {
+sampleStoppingTimesSaviAnova <- function(deltaTrue=NULL, ...) {
   if ("p" %in% names(list(...)))
     saviStop("The anova has no covariates: use sampleStoppingTimesSaviAncova() ",
              "for p > 0.")
@@ -812,7 +821,7 @@ computePowerSaviOneWay <- function(standardisedMeans, parameter, nPlan, p=0L,
 #' res$deltaMin
 computeEsMinSaviOneWay <- function(nPlan, power, p=0L, alpha=0.05,
                                    sigmaKnown=FALSE,
-                                   deltaMinRule="oneGroup",
+                                   deltaMinRule="worstCase",
                                    allocation="simple", nSim=1000L,
                                    nBoot=nSim, lowDelta=0.01, highDelta=3,
                                    tol=1e-3, wantSamplePaths=TRUE, pb=FALSE) {

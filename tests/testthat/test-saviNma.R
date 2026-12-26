@@ -12,7 +12,7 @@
 #   e = (2/3)*exp(1)
 
 test_that("saviNma: hand computed three-arm study", {
-  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3, sigmaKnown=TRUE, deltaMinRule="oneGroup")
 
   res <- saviNma(yi=c(0, 3, 0), vi=c(1, 1, 1), treat=c("A", "B", "C"),
                  study=rep("s", 3), designObj=designObj)
@@ -36,7 +36,7 @@ test_that("saviNma: hand computed three-arm study", {
   # A treatment that the study does not have does not change its e-value.
   # The second study, A against D with difference 0 and variance 2, has
   # e = (1 + g/2)^(-1/2)
-  designObj4 <- designSaviAnova(deltaMin=sqrt(2), K=4, sigmaKnown=TRUE)
+  designObj4 <- designSaviAnova(deltaMin=sqrt(2), K=4, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   res4 <- saviNma(yi=c(0, 3, 0, 1, 1), vi=rep(1, 5),
                   treat=c("A", "B", "C", "A", "D"),
                   study=c("s", "s", "s", "t", "t"), designObj=designObj4,
@@ -93,7 +93,7 @@ test_that("saviNma: network estimates, indirect comparisons and methods", {
     yi=c(0.10, 0.45, -0.05, 0.50, 0.30, 0.55, 0.00, 0.25, 0.60),
     vi=c(0.02, 0.03, 0.02, 0.04, 0.025, 0.02, 0.03, 0.02, 0.05))
 
-  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   res <- saviNma(yi, vi, treat=treat, study=study, data=dat, designObj=designObj)
 
   expect_s3_class(res, c("saviNma", "saviMa"), exact=TRUE)
@@ -142,7 +142,7 @@ test_that("saviNma: network estimates, indirect comparisons and methods", {
                sqrt(0.02+0.03+0.025+0.02))
 
   # A network in two parts has an e-value, but no estimates
-  designObj4 <- designSaviAnova(deltaMin=0.3, K=4, sigmaKnown=TRUE)
+  designObj4 <- designSaviAnova(deltaMin=0.3, K=4, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   resSplit <- saviNma(yi=c(0.4, 0.3), vi=c(0.02, 0.02), treat1=c("B", "D"),
                       treat2=c("A", "C"), designObj=designObj4)
 
@@ -153,7 +153,7 @@ test_that("saviNma: network estimates, indirect comparisons and methods", {
 })
 
 test_that("saviNma: input checks", {
-  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE, deltaMinRule="oneGroup")
 
   expect_error(saviNma(yi=1, vi=1, treat1="A", treat2="B"), "designObj")
   expect_error(saviNma(yi=c(1, 2), vi=c(1, 1), designObj=designObj),
@@ -199,7 +199,7 @@ test_that("generateNmaData: format and use in saviNma", {
   expect_error(generateNmaData(effects=effects, studyDesigns=list(c("A", "D"))),
                "not in effects")
 
-  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=0.3, K=3, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   res <- saviNma(data=dat, designObj=designObj)
 
   expect_equal(nrow(res$studies), 3)
@@ -247,7 +247,7 @@ test_that("saviNma: one study with all arms is the anova with known sigma", {
   expected <- det(G)^(-1/2) *
     exp(g/2 * drop(t(R) %*% N %*% solve(G, J %*% N %*% R)))
 
-  designObj <- designSaviAnova(deltaMin=0.4, K=K, sigmaKnown=TRUE)
+  designObj <- designSaviAnova(deltaMin=0.4, K=K, sigmaKnown=TRUE, deltaMinRule="oneGroup")
   res <- saviNma(yi=groupMeans, vi=1/nk, treat=LETTERS[1:K],
                  study=rep("s", K), designObj=designObj)
 

@@ -114,7 +114,7 @@ test_that("the three simulated scenarios agree with each other", {
   expect_equal(names(design1a$nPlan), c("n1Plan", "n2Plan", "n3Plan"))
   expect_equal(length(unique(design1a$nPlan)), 1)
   expect_lt(design1a$nMean, design1a$nPlanTotal)
-  expect_equal(unname(design1a$parameter), 2/3*0.8^2)
+  expect_equal(unname(design1a$parameter), 0.8^2/2)
 
   design2 <- designSaviAnova(deltaMin=0.8, nPlan=design1a$nPlan, nSim=400, seed=2, pb=FALSE)
   expect_equal(design2$designScenario, "2")
@@ -180,7 +180,7 @@ test_that("the print of a one-way design stays short with many groups", {
   expect_true(any(grepl("in each of the 9 groups", out)))
   expect_true(any(grepl("nPlan total", out)))
   expect_true(any(grepl("number of covariates: p = 2", out)))
-  expect_true(any(grepl("one group differs from the others", out)))
+  expect_true(any(grepl("any two groups, worst case", out)))
   expect_lt(length(out), 30)
 
   expect_equal(safestats:::formatSaviGroupVector(c(120, 60, 60, 60, 60, 60, 60, 60, 60)),

@@ -2,7 +2,7 @@ rmsPairwise <- function(standardisedMeans) sqrt(mean(stats::dist(standardisedMea
 
 test_that("the effect follows the rules of the design", {
   for (K in c(2, 3, 5)) {
-    for (rule in c("oneGroup", "leastFavourable")) {
+    for (rule in c("oneGroup", "worstCase")) {
       dat <- generateAnovaData(n=5, K=K, deltaTrue=0.6, deltaMinRule=rule, seed=1)
       designObj <- designSaviAnova(deltaMin=0.6, K=K, deltaMinRule=rule)
       truth <- attr(dat, "truth")
@@ -27,8 +27,8 @@ test_that("the effect follows the rules of the design", {
   # The null
   expect_equal(unname(attr(generateAnovaData(n=4, K=3, deltaTrue=0), "truth")$groupMeans), rep(0, 3))
 
-  expect_error(generateAnovaData(n=5, K=3), "either deltaTrue or groupMeans")
-  expect_error(generateAnovaData(n=5, K=3, deltaTrue=0.5, groupMeans=1:3), "either")
+  expect_error(generateAnovaData(n=5, K=3), "exactly one")
+  expect_error(generateAnovaData(n=5, K=3, deltaTrue=0.5, groupMeans=1:3), "exactly one")
   expect_error(generateAnovaData(n=5, deltaTrue=0.5), "number of groups K")
   expect_error(generateAnovaData(n=c(5, 5), K=3, deltaTrue=0.5), "length K")
 })

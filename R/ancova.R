@@ -292,8 +292,8 @@ saviOneWayHelper <- function(response, groupingFactor, nuisanceMatrix,
 
     designObj[["pilot"]] <- TRUE
 
-    warning("No designObj given. Default test computed based on a root ",
-            "mean square pairwise standardised mean difference of 1/2.")
+    warning("No designObj given. Default test computed for a minimal ",
+            "standardised mean difference of 1/2 between any two groups.")
   } else {
     if (!inherits(designObj, "saviDesign"))
       saviStop("designObj should be of class 'saviDesign', see designSavi",

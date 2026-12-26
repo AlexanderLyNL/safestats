@@ -2,16 +2,16 @@ test_that("First-order optimal g is the mean squared pairwise difference", {
   # Single number: one group differs deltaMin from the other groups, which
   # are equal. K-1 of the K(K-1)/2 pairs differ by deltaMin, so
   # g = 2/K*deltaMin^2. For K = 2 this is the eGauss t-test.
-  expect_equal(computeGAnova(0.5, K=3)$parameter, 1/6)
-  expect_equal(computeGAnova(0.5, K=3)$deltaRms, 0.5*sqrt(2/3))
-  expect_equal(computeGAnova(0.5, K=10)$parameter, 0.05)
+  expect_equal(computeGAnova(0.5, K=3, deltaMinRule="oneGroup")$parameter, 1/6)
+  expect_equal(computeGAnova(0.5, K=3, deltaMinRule="oneGroup")$deltaRms, 0.5*sqrt(2/3))
+  expect_equal(computeGAnova(0.5, K=10, deltaMinRule="oneGroup")$parameter, 0.05)
 
   # The same as the vectors with one group apart, whichever group it is
   for (deltaVec in list(c(0.5, 0), c(0, 0.5), c(0.5, 0.5), c(-0.5, 0)))
     expect_equal(computeGAnova(deltaVec)$parameter, 1/6)
 
   expect_equal(computeGAnova(c(0, 0, 0.5, 0))$parameter,
-               computeGAnova(0.5, K=5)$parameter)
+               computeGAnova(0.5, K=5, deltaMinRule="oneGroup")$parameter)
 
   # The ellipsoid of mean squared pairwise difference g passes through
   # deltaMin on every axis: (2/K) delta' A delta = g at delta = 0.5*e_k
@@ -20,11 +20,11 @@ test_that("First-order optimal g is the mean squared pairwise difference", {
   for (k in seq_len(K-1)) {
     axisPoint <- 0.5*(seq_len(K-1)==k)
     expect_equal(2/K*drop(t(axisPoint) %*% A %*% axisPoint),
-                 computeGAnova(0.5, K=K)$parameter)
+                 computeGAnova(0.5, K=K, deltaMinRule="oneGroup")$parameter)
   }
 
   # With nPlan and sigma unknown the leading term gets the factor 1 + 2/n
-  expect_equal(computeGAnova(0.5, K=3, nPlan=30)$parameter, 1/6*(1+2/30))
+  expect_equal(computeGAnova(0.5, K=3, nPlan=30, deltaMinRule="oneGroup")$parameter, 1/6*(1+2/30))
 
   expect_equal(computeGAnova(0.4, K=2)$parameter, 0.16)
   expect_equal(computeGAnova(0.4, K=2)$parameter,
@@ -74,7 +74,7 @@ test_that("Finite sample corrections of g match the hand computation", {
 })
 
 test_that("designSaviAnova and designSaviAncova return the design of scenario 1.b", {
-  designObj <- designSaviAnova(deltaMin=0.5, K=3)
+  designObj <- designSaviAnova(deltaMin=0.5, K=3, deltaMinRule="oneGroup")
 
   expect_s3_class(designObj, "saviDesign")
   expect_equal(designObj$parameter, c("g"=1/6))
@@ -83,7 +83,7 @@ test_that("designSaviAnova and designSaviAncova return the design of scenario 1.
   expect_equal(designObj$designScenario, "1b")
   expect_equal(designObj$alpha, 0.05)
 
-  designObjZ <- designSaviAncova(deltaMin=0.5, K=3, p=2)
+  designObjZ <- designSaviAncova(deltaMin=0.5, K=3, p=2, deltaMinRule="oneGroup")
   expect_equal(designObjZ$parameter, c("g"=1/6))
 
   # The parameter g can be set directly, e.g., if all groups are expected
@@ -177,7 +177,7 @@ test_that("Three balanced groups: the anova e-value matches the hand computation
   #   E = 1/2 * exp(1/(2 * 4) * 38/3) = 1/2 * exp(19/12)
   dat <- data.frame(y=c(0, 2, 2, 4, 5, 7),
                     group=factor(rep(c("a", "b", "c"), each=2)))
-  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3)
+  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3, deltaMinRule="oneGroup")
 
   res <- saviAnovaOne(y ~ group, data=dat, designObj=designObj)
   expect_equal(res$eValue, 1/2*(47/28)^(5/2))
@@ -260,7 +260,7 @@ test_that("Two groups and one covariate: the ancova e-value matches the hand com
 test_that("Without covariates the ancova is the anova", {
   dat <- data.frame(y=c(0, 2, 2, 4, 5, 7),
                     group=factor(rep(c("a", "b", "c"), each=2)))
-  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3)
+  designObj <- designSaviAnova(deltaMin=sqrt(3/2), K=3, deltaMinRule="oneGroup")
 
   expect_equal(saviAncovaOne(y ~ group, data=dat, designObj=designObj)$eValue,
                1/2*(47/28)^(5/2))
@@ -275,14 +275,15 @@ test_that("Without a designObj a pilot test is run", {
 
   expect_warning(res <- saviAnovaOne(y ~ group, data=dat), "No designObj given")
 
-  # Default: one group differs 1/2 from the others, so g = 2/3*1/4 = 1/6
+  # Default: any two groups differ at least 1/2 (worst case), so
+  # g = 1/4/(K-1) = 1/8
   expect_true(res$designObj$pilot)
-  expect_equal(res$designObj$parameter, c("g"=1/6))
+  expect_equal(res$designObj$parameter, c("g"=1/8))
 
-  # Balanced K = 3, n = 6 with g = 1/6: G = (1 + g) I = 7/6 I, |G|^{-1/2} = 6/7,
-  # g b' G^{-1} J b = 1/6 * 6/7 * 76/3 = 76/21, rss0 = 94/3 = 658/21,
-  # E = 6/7 * (658/582)^{5/2} = 6/7 * (329/291)^{5/2}
-  expect_equal(res$eValue, 6/7*(329/291)^(5/2))
+  # Balanced K = 3, n = 6 with g = 1/8: G = (1 + g) I = 9/8 I, |G|^{-1/2} = 8/9,
+  # g b' G^{-1} J b = 1/8 * 8/9 * 76/3 = 76/27, rss0 = 94/3 = 846/27,
+  # E = 8/9 * (846/770)^{5/2} = 8/9 * (423/385)^{5/2}
+  expect_equal(res$eValue, 8/9*(423/385)^(5/2))
 
   expect_warning(resZ <- saviAncovaOne(y ~ group, data=dat), "No designObj given")
   expect_true(resZ$designObj$pilot)
@@ -290,7 +291,7 @@ test_that("Without a designObj a pilot test is run", {
 })
 
 test_that("The savi ancova controls the type I error in simulations", {
-  designObj <- designSaviAncova(deltaMin=0.5, K=3, p=1)
+  designObj <- designSaviAncova(deltaMin=0.5, K=3, p=1, deltaMinRule="oneGroup")
 
   nSim <- 1000
 
