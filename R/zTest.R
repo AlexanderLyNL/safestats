@@ -605,6 +605,10 @@ savi.z.test <- function(x, y=NULL, paired=FALSE,
 #'
 #' @examples
 #' computeConfidenceIntervalZ(nEff=15, meanObs=0.3, parameter=0.2)
+#'
+#' # The credible interval is centred at the posterior mean
+#' computeConfidenceIntervalZ(nEff=15, meanObs=0.3, parameter=NULL, a=8, g=0.2,
+#'                            eType="credibleInterval")
 computeConfidenceIntervalZ <- function(
     nEff, meanObs, parameter, sigma=1, ciValue=0.95,
     alternative="twoSided", a=NULL, g=NULL,
@@ -645,6 +649,11 @@ computeConfidenceIntervalZ <- function(
     sdMu <- sqrt(g*sigma^2)/sqrt(1+nEff*g)
 
     width <- sdMu*normalisedCiLower
+
+    # Note: The credible interval is centred at the posterior mean, which is
+    # the observed mean shrunk towards the prior mean a. The bounds below are
+    # meanObs -/+ width
+    meanObs <- meanMu
   }
 
   ## Confidence sequences ----
