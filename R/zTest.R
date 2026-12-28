@@ -1123,9 +1123,12 @@ designSaviZ <- function(
 
     designScenario <- "3b"
 
+    # Note: sigma is passed on, so that the mean difference (and for "grow"
+    # the parameter phiS, which is a mean difference) is on the scale of the data
     tempResult <- designSaviZ3bWantParameter(
       "nPlan"=nPlan, "alpha"=alpha,
       "alternative"=alternative, "testType"=testType,
+      "sigma"=sigma, "kappa"=kappa,
       "parameter"=parameter, "eType"=eType)
   }
 
@@ -1480,7 +1483,10 @@ designSaviZ3bWantParameter <- function(
     minIndex <- which.min(ciWidths)
 
     meanDiffMin <- meanDiffDomain[minIndex]
-    parameter <- parameterDomain[minIndex]
+
+    # Note: The parameter phiS of "grow" is a mean difference, the other
+    # parameters are standardised
+    parameter <- if (eType=="grow") meanDiffDomain[minIndex] else parameterDomain[minIndex]
 
     if (minIndex!=1 && is.infinite(ciWidths[minIndex-1])) {
       result[["note"]] <- "Unstable design based on alpha and nPlan alone."

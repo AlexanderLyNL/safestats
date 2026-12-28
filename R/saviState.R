@@ -1150,6 +1150,13 @@ computeTAnalysisPath <- function(n1, n2=NULL, meanObs, ss1, ss2=NULL,
 
     tStat <- sqrt(nEff)*(meanObs[index]-designObj[["h0"]])/sdObs
 
+    # Note: As in computeTAnalysis(), the t-statistic is set to zero as long
+    # as there are at most nuMin degrees of freedom. Without this an analysis
+    # within a batch differs from the analysis of the same data at the end of
+    # a batch.
+    tStat[nu <= nuMin | is.na(sdObs)] <- 0
+    tStat[is.na(tStat) & sdObs==0 & meanObs[index]-designObj[["h0"]]==0] <- 0
+
     eValues <- if (isTRUE(settings[["tDensity"]])) NULL else computeTEValuePath(
       "t"=tStat, "nEff"=nEff, "nu"=nu, "parameter"=designObj[["parameter"]],
       "alternative"=alternative, "nuMin"=nuMin, "eType"=designObj[["eType"]])

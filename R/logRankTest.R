@@ -867,7 +867,11 @@ designSaviLogrank <- function(
     } else if (!is.null(hrMin)) {
       thetaS
     } else {
-      exp(result[["parameter"]])
+      # Note: Without hrMin the z-design finds the parameter with the narrowest
+      # confidence interval at nEvents, and its esMin is the scaled log hazard
+      # ratio log(hr)*sqrt(ratio)/(1+ratio), as above. thetaS is the hazard
+      # ratio itself. (exp of the z-parameter, such as gMom, is not a hazard ratio.)
+      exp(unname(result[["esMin"]])*(1+ratio)/sqrt(ratio))
     }
 
     names(result[["parameter"]]) <- "thetaS"
