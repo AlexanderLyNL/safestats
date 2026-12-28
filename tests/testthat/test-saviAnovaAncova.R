@@ -131,7 +131,7 @@ test_that("Two groups: the anova e-value matches the hand computation and the eG
   # Two-sample t-test: s_p^2 = ssw/2 = 2, nEff = 1, t = -3/sqrt(2)
   expect_equal(res$eValue,
                saviTTestStat(t=-3/sqrt(2), n1=2, n2=2, parameter=1,
-                             eType="eGauss")$eValue)
+                             eType="eGauss", nuMin=1)$eValue)
 })
 
 test_that("Two groups: the sequence of e-values matches the hand computation", {
