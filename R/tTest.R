@@ -981,7 +981,7 @@ saviRelevanceTStatNEffNu <- function(
   if (is.null(parameter) && !is.null(relevanceSize))
     parameter <- abs(relevanceSize)
 
-  if (nu < nuMin)
+  if (nu <= nuMin)
     return(list("eValue"=1))
 
   alternative <- match.arg(alternative)

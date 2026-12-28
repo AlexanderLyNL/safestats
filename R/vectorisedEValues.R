@@ -648,7 +648,7 @@ computeTRelevancePath <- function(
   nu <- rep_len(nu, nTotal)
 
   result <- rep(1, nTotal)
-  active <- which(!(nu < nuMin) & is.finite(t))
+  active <- which(!(nu <= nuMin) & is.finite(t))
 
   if (length(active)==0)
     return(result)
