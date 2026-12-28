@@ -90,11 +90,22 @@ saviZTestStat <- function(
         )
       }
 
-      tempResult <- stats::integrate(integrand, 0, Inf)
+      logIntegrand <- function(g) {
+        - 1/2*log(1+nEff*g)+nEff*g*z^2/(2*(1+nEff*g)) -
+          2*log(g) + stats::dgamma(x=1/g, shape=1/2, rate=kappaG^2/2, log=TRUE)
+      }
+
+      tempResult <- stats::integrate(integrand, 0, Inf, stop.on.error=FALSE)
       result <- list("eValue"=tempResult[["value"]],
                      "eValueApproxError"=tempResult[["abs.error"]])
     } else if (alternative %in% c("greater", "less")) {
       wantLowerTail <- if (alternative=="greater") FALSE else TRUE
+      logIntegrand <- function(g) {
+        log(2) - 1/2*log(1+nEff*g)+nEff*g*z^2/(2*(1+nEff*g)) -
+          2*log(g) + stats::dgamma(x=1/g, shape=1/2, rate=kappaG^2/2, log=TRUE) +
+          stats::pnorm(-sqrt(g*nEff/(1+nEff*g))*z, lower.tail=wantLowerTail,
+                       log.p=TRUE)
+      }
 
       integrand <- function(g) {
         2*exp(
@@ -103,9 +114,23 @@ saviZTestStat <- function(
         )*stats::pnorm(-sqrt(g*nEff/(1+nEff*g))*z, lower.tail = wantLowerTail)
       }
 
-      tempResult <- stats::integrate(integrand, 0, Inf)
+      tempResult <- stats::integrate(integrand, 0, Inf, stop.on.error=FALSE)
       result <- list("eValue"=tempResult[["value"]],
                      "eValueApproxError"=tempResult[["abs.error"]])
+    }
+
+    # Note: integrate() stops once the absolute error is below 1.2e-4. An
+    # e-value that small, or one that integrate() did not settle on, is not
+    # trusted and is computed anew on the log scale
+    if (isMistrustedEValue(result)) {
+      tempResult <- computeLogIntegral(
+        logIntegrand,
+        "breaks"=c(kappaG^2*2^(-12:24), 2^(-16:16)/nEff))
+
+      result <- list("eValue"=exp(tempResult[["logValue"]]),
+                     "eValueApproxError"=tempResult[["relError"]]*
+                       exp(tempResult[["logValue"]]),
+                     "logEValue"=tempResult[["logValue"]])
     }
   } else if (eType=="mom") {
     g <- parameter
@@ -116,39 +141,31 @@ saviZTestStat <- function(
 
       result <- list("eValue"=exp(logResult))
     } else if (alternative %in% c("greater", "less")) {
-      momIntegrand <- function(delta) {
-        2*g^(-1)*delta^2*
-          exp(sqrt(nEff)*z*delta-nEff/2*delta^2+
-               stats::dnorm(delta, mean=0, sd=sqrt(g), log=TRUE))
-      }
+      # Note: In closed form, see computeZEValuePath(). This used to be
+      # integrate() on the e-value itself, which is wrong for e-values below
+      # about 1e-4
+      zSide <- if (alternative=="greater") z else -z
+      a <- nEff+1/g
+      u <- sqrt(nEff)*zSide/sqrt(a)
 
-      upperBound <- if (alternative=="greater") Inf else 0
-      lowerBound <- if (alternative=="greater") 0 else -Inf
+      logResult <- unname(
+        log(2)-3/2*log(g)-3/2*log(a)+u^2/2+computeLogMomBracket(u))
 
-      tempResult <- stats::integrate(momIntegrand,
-                              lowerBound, upperBound)
-      result <- list("eValue"=tempResult[["value"]],
-                     "eValueApproxError"=tempResult[["abs.error"]])
+      result <- list("eValue"=exp(logResult), "logEValue"=logResult)
     }
   } else if (eType=="imom") {
     tau <- parameter
 
-    someConstant <- if (alternative=="twoSided") 1 else 2
+    # Note: Computed on the log scale around the peaks of the integrand.
+    # integrate() on the e-value itself stops once the absolute error is
+    # below 1.2e-4, and is thus wrong for e-values below about 1e-4
+    tempResult <- computeLogZImom("z"=z, "nEff"=nEff, "tau"=tau,
+                                  "alternative"=alternative)
 
-    iMomIntegrand <- function(delta) {
-      someConstant*exp(
-        sqrt(nEff)*z*delta-nEff/2*delta^2 +
-          1/2*log(tau)-lgamma(1/2)-log(delta^2)-tau/(delta^2)
-      )
-    }
-
-    upperBound <- if (alternative=="less") 0 else Inf
-    lowerBound <- if (alternative=="greater") 0 else -Inf
-
-    tempResult <- stats::integrate(iMomIntegrand, lowerBound, upperBound)
-
-    result <- list("eValue"=tempResult[["value"]],
-                   "eValueApproxError"=tempResult[["abs.error"]])
+    result <- list("eValue"=exp(tempResult[["logEValue"]]),
+                   "eValueApproxError"=tempResult[["relError"]]*
+                     exp(tempResult[["logEValue"]]),
+                   "logEValue"=tempResult[["logEValue"]])
   }
 
   return(result)

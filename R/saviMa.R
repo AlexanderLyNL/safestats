@@ -1152,10 +1152,12 @@ computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
     if (length(tStats)==0)
       return(0)
 
-    logNull <- sum(stats::dt(tStats, df=nus, log=TRUE))
-
-    logLr <- function(effect) suppressWarnings(
-      sum(stats::dt(tStats, df=nus, ncp=rootNEffs*effect, log=TRUE))-logNull)
+    # Note: Not as dt(tStats, df=nus, ncp=..., log=TRUE) minus the null. The
+    # noncentral density of R is a difference of two distribution functions,
+    # and is -Inf once it falls below about 1e-12 of its top, that is, with
+    # the ncp some 5 to 10 away from the t-statistic
+    logLr <- function(effect)
+      sum(computeLogNoncentralTRatio(tStats, nus, rootNEffs*effect))
   } else {
     nEvents <- studies[["ai"]]+studies[["ci"]]
     usable <- nEvents > 0 & nEvents < studies[["n1"]]+studies[["n2"]]
@@ -1218,7 +1220,17 @@ computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
   # Note: Each side is integrated around its own peak, on a scale on which
   # the peak is one, so that a narrow peak is not missed
   logPieces <- vapply(intervals, function(interval) {
-    peak <- stats::optimize(logIntegrand, interval, maximum=TRUE)
+    # Note: A grid first. optimize() started on the whole interval ends in a
+    # tail if the peak is narrow compared to the interval
+    grid <- seq(interval[1], interval[2], length.out=81)
+    gridValues <- logIntegrand(grid)
+    best <- which.max(gridValues)
+    peak <- stats::optimize(
+      logIntegrand, grid[c(max(best-1, 1), min(best+1, length(grid)))],
+      maximum=TRUE)
+
+    if (gridValues[best] > peak[["objective"]])
+      peak <- list("maximum"=grid[best], "objective"=gridValues[best])
 
     scaled <- function(x) {
       value <- exp(logIntegrand(x)-peak[["objective"]])

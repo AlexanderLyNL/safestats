@@ -1221,3 +1221,148 @@ computeLogTImomPath <- function(t, nEff, nu, tau,
 
   return(result)
 }
+
+#' Log of the imom e-value of the z-test
+#'
+#' The e-value is the integral of the likelihood ratio
+#' \code{exp(sqrt(nEff)*z*delta-nEff*delta^2/2)} against the inverse moment
+#' prior \code{sqrt(tau/pi)*delta^(-2)*exp(-tau/delta^2)}. The integrand can
+#' have two bumps on a side, one of the prior near \code{sqrt(tau)} and one
+#' of the data near \code{z/sqrt(nEff)}, and the e-value can be smaller than
+#' any tolerance on the natural scale. Therefore, each side is cut into
+#' pieces around these bumps, and the integrand is scaled by its largest
+#' value, so that the relative accuracy does not depend on the size of the
+#' e-value.
+#'
+#' @param z numeric, the z-statistic.
+#' @param nEff numeric > 0, the effective sample size.
+#' @param tau numeric > 0, the parameter of the prior on the standardised
+#' scale: its modes are at plus and minus \code{sqrt(tau)}.
+#' @param alternative "twoSided" (default), "greater" or "less".
+#'
+#' @return A list with logEValue, and relError, the estimated relative error
+#' of the e-value.
+#' @keywords internal
+#'
+#' @examples
+#' safestats:::computeLogZImom(z=2.5, nEff=30, tau=0.25)
+#'
+#' # Strong evidence for the null, on the log scale
+#' safestats:::computeLogZImom(z=0, nEff=5000, tau=0.25)
+computeLogZImom <- function(z, nEff, tau,
+                            alternative=c("twoSided", "greater", "less")) {
+  alternative <- match.arg(alternative)
+
+  # Integral over x = |delta| > 0, with b the drift towards the side
+  logSide <- function(b) {
+    logIntegrand <- function(x)
+      b*x-nEff/2*x^2+log(tau)/2-lgamma(1/2)-2*log(x)-tau/x^2
+
+    steps <- c(0, 2^(0:6))
+
+    # Note: The bump of the prior, the bump of the data, and the place where
+    # the data and the prior balance if they contradict each other
+    breaks <- c(sqrt(tau)*2^(-4:6), b/nEff+c(-steps, steps)/sqrt(nEff),
+                (2*tau/nEff)^(1/4)*2^(-3:3))
+    breaks <- sort(unique(breaks[is.finite(breaks) & breaks > 0]))
+    peak <- max(logIntegrand(breaks))
+
+    scaled <- function(x) {
+      value <- exp(logIntegrand(x)-peak)
+      value[!is.finite(value)] <- 0
+      value
+    }
+
+    bounds <- c(0, breaks, Inf)
+    pieces <- vapply(seq_len(length(bounds)-1), function(i) {
+      piece <- stats::integrate(scaled, bounds[i], bounds[i+1], rel.tol=1e-10,
+                                abs.tol=0, subdivisions=200L,
+                                stop.on.error=FALSE)
+      c(piece[["value"]], piece[["abs.error"]])
+    }, numeric(2))
+
+    list("logValue"=peak+log(sum(pieces[1, ])),
+         "relError"=sum(pieces[2, ])/sum(pieces[1, ]))
+  }
+
+  drift <- sqrt(nEff)*z
+
+  if (alternative != "twoSided") {
+    side <- logSide(if (alternative=="greater") drift else -drift)
+    return(list("logEValue"=log(2)+side[["logValue"]],
+                "relError"=side[["relError"]]))
+  }
+
+  plus <- logSide(drift)
+  minus <- logSide(-drift)
+  top <- max(plus[["logValue"]], minus[["logValue"]])
+  shares <- exp(c(plus[["logValue"]], minus[["logValue"]])-top)
+
+  list("logEValue"=top+log(sum(shares)),
+       "relError"=sum(shares*c(plus[["relError"]], minus[["relError"]]))/
+         sum(shares))
+}
+
+
+#' Helper function: Log of an integral, computed around the peak of the integrand
+#'
+#' Integrates exp(logIntegrand) piece by piece between the breaks, after
+#' dividing by its largest value at the breaks. The result has a relative
+#' accuracy, also if the integral is very small or very large, unlike
+#' \code{\link[stats]{integrate}()} on the integrand itself, which stops once the
+#' absolute error is below 1.2e-4.
+#'
+#' @param logIntegrand function, the log of the integrand, vectorised.
+#' @param breaks numeric vector, points around which the integrand may have
+#' its mass. Those outside (lower, upper) are dropped.
+#' @param lower,upper numeric, the bounds of the integral.
+#'
+#' @return list with logValue, the log of the integral, and relError, the
+#' estimated relative error.
+#'
+#' @examples
+#' # exp(-50) times the integral of a standard normal density
+#' safestats:::computeLogIntegral(function(x) dnorm(x, log=TRUE)-50,
+#'                                breaks=c(-1, 0, 1), lower=-Inf)
+computeLogIntegral <- function(logIntegrand, breaks, lower=0, upper=Inf) {
+  breaks <- sort(unique(breaks[is.finite(breaks) & breaks > lower & breaks < upper]))
+  values <- logIntegrand(breaks)
+  peak <- max(values[is.finite(values)])
+
+  scaled <- function(x) {
+    value <- exp(logIntegrand(x)-peak)
+    value[!is.finite(value)] <- 0
+    value
+  }
+
+  bounds <- c(lower, breaks, upper)
+  pieces <- vapply(seq_len(length(bounds)-1), function(i) {
+    piece <- stats::integrate(scaled, bounds[i], bounds[i+1], rel.tol=1e-10,
+                              abs.tol=0, subdivisions=200L,
+                              stop.on.error=FALSE)
+    c(piece[["value"]], piece[["abs.error"]])
+  }, numeric(2))
+
+  list("logValue"=peak+log(sum(pieces[1, ])),
+       "relError"=sum(pieces[2, ])/sum(pieces[1, ]))
+}
+
+#' Helper function: Is an e-value computed with integrate() to be mistrusted?
+#'
+#' \code{\link[stats]{integrate}()} with its default tolerances stops once the
+#' estimated absolute error is below 1.2e-4. An e-value below threshold is
+#' then not known to any relative accuracy, and neither is one that is not
+#' finite, not positive, or of which the reported error is not small
+#' relative to the value.
+#'
+#' @param result list with eValue and eValueApproxError.
+#' @param threshold numeric > 0, e-values below this are mistrusted.
+#'
+#' @return logical.
+isMistrustedEValue <- function(result, threshold=1e-2) {
+  eValue <- result[["eValue"]]
+  error <- result[["eValueApproxError"]]
+
+  !is.finite(eValue) || eValue < threshold ||
+    is.null(error) || !is.finite(error) || error > 1e-6*eValue
+}

@@ -117,19 +117,28 @@ saviTTestStatNEffNu <- function(
 
       tempResult <- stats::integrate(twoSidedCauchyIntegrand, 0, Inf)
     } else {
-      oneSidedCauchyIntegrand <- function(delta) {
-        2/kappaG*exp(
-          stats::dt(t, df=nu, ncp=sqrt(nEff)*delta, log=TRUE)
-          -stats::dt(t, df=nu, ncp=0, log=TRUE)
-          +stats::dt(delta/kappaG, df=1, ncp=0, log=TRUE)
-        )
+      # Note: Not with stats::dt(t, df=nu, ncp=..., log=TRUE), which is -Inf
+      # for a noncentrality more than about 6 below or 9 above t. Integrated
+      # on the log scale over |delta|, so that a small e-value is accurate
+      tSide <- if (alternative=="greater") t else -t
+
+      logIntegrand <- function(delta) {
+        log(2)-log(kappaG) +
+          computeLogNoncentralTRatio(tSide, nu, sqrt(nEff)*delta) +
+          stats::dt(delta/kappaG, df=1, ncp=0, log=TRUE)
       }
 
-      if (alternative=="greater") {
-        tempResult <- stats::integrate(oneSidedCauchyIntegrand, 0, Inf)
-      } else if (alternative=="less") {
-        tempResult <- stats::integrate(oneSidedCauchyIntegrand, -Inf, 0)
-      }
+      steps <- c(0, 2^(0:6))
+
+      tempResult <- computeLogIntegral(
+        logIntegrand,
+        "breaks"=c(kappaG*2^(-12:16),
+                   (tSide+c(-steps, steps))/sqrt(nEff)))
+
+      return(list("eValue"=exp(tempResult[["logValue"]]),
+                  "eValueApproxError"=tempResult[["relError"]]*
+                    exp(tempResult[["logValue"]]),
+                  "logEValue"=tempResult[["logValue"]]))
     }
 
     result <- list("eValue"=tempResult[["value"]],
@@ -156,8 +165,7 @@ saviTTestStatNEffNu <- function(
 
       oneSidedGaussIntegrand <- function(delta) {
         2*exp(
-          stats::dt(t, df=nu, ncp=sqrt(nEff)*delta, log=TRUE)
-          -stats::dt(t, df=nu, ncp=0, log=TRUE)
+          computeLogNoncentralTRatio(t, nu, sqrt(nEff)*delta)
           +stats::dnorm(delta, mean=0, sd=sqrt(g), log=TRUE)
         )
       }
@@ -235,8 +243,7 @@ saviTTestStatNEffNuMom <- function(
   if (tDensity && is.finite(t)) {
     momIntegrand <- function(delta) {
       exp(
-        stats::dt(t, df=nu, ncp=sqrt(nEff)*delta, log=TRUE)
-        -stats::dt(t, df=nu, ncp=0, log=TRUE)
+        computeLogNoncentralTRatio(t, nu, sqrt(nEff)*delta)
         +stats::dnorm(delta, mean=0, sd=sqrt(g), log=TRUE)
       )*delta^2/g
     }
@@ -550,17 +557,17 @@ saviTTestStatTDensity <- function(t, parameter, nu, nEff,
   deltaS <- parameter
 
   if (alternative=="twoSided") {
-    logTerm1 <- stats::dt(t, df=nu, ncp=sqrt(nEff)*deltaS, log=TRUE)-stats::dt(t, df=nu, ncp=0, log=TRUE)
-    logTerm2 <- stats::dt(t, df=nu, ncp=-sqrt(nEff)*deltaS, log=TRUE)-stats::dt(t, df=nu, ncp=0, log=TRUE)
+    # Note: Not with stats::dt(t, df=nu, ncp=..., log=TRUE), which is -Inf
+    # for a noncentrality more than about 6 below or 9 above t
+    logTerm1 <- computeLogNoncentralTRatio(t, nu, sqrt(nEff)*deltaS)
+    logTerm2 <- computeLogNoncentralTRatio(t, nu, -sqrt(nEff)*deltaS)
 
     term1 <- if (is.infinite(logTerm1)) 0 else exp(logTerm1)
     term2 <- if (is.infinite(logTerm2)) 0 else exp(logTerm2)
 
     result <- try((term1+term2)/2)
   } else {
-    result <- try(exp(
-      stats::dt(t, df=nu, ncp=sqrt(nEff)*deltaS, log=TRUE) -
-        stats::dt(t, df=nu, ncp=0, log=TRUE)))
+    result <- try(exp(computeLogNoncentralTRatio(t, nu, sqrt(nEff)*deltaS)))
   }
 
   if (result < 0) {

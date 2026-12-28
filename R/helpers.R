@@ -188,30 +188,32 @@ checkAndReturnEsMinParameterSide <- function(
 
     error <- if (paramToCheck < 0) "thetaS and hrMin must be positive"
   } else if (paramName=="g") {
+    # Note: g is the variance of the prior. A one-sided alternative restricts
+    # the prior to a side, and does not change its scale
     hypParamName <- "g"
-    paramDomain <- "positiveNumbers"
+    paramDomain <- "scale"
 
-    error <- if (paramToCheck < 0) "The parameter g must be positive"
+    error <- if (paramToCheck <= 0) "The parameter g must be positive"
   } else if (paramName=="kappaG") {
-    # TODO(Alexander):
-    #
-    #   Perhaps fix with hypParam name
-    #
+    # Note: kappaG is the scale of the prior, see the note at g
     hypParamName <- "kappaG"
-    paramDomain <- "positiveNumbers"
+    paramDomain <- "scale"
 
-    error <- if (paramToCheck < 0) "The parameter kappaG must be positive"
+    error <- if (paramToCheck <= 0) "The parameter kappaG must be positive"
   } else if (paramName=="gMom") {
     hypParamName <- "gMom"
-    paramDomain <- "positiveNumbers"
+    paramDomain <- "scale"
 
-    error <- if (paramToCheck < 0) "The parameter gMom must be positive"
+    error <- if (paramToCheck <= 0) "The parameter gMom must be positive"
   } else {
     hypParamName <- "testRelevantParameter"
   }
 
   if (!is.null(error))
     stop(error)
+
+  if (paramDomain=="scale")
+    return(paramToCheck)
 
   if (paramDomain=="unknown") {
     nullValue <- "nullValue"
@@ -256,7 +258,7 @@ checkAndReturnEsMinParameterSide <- function(
     }
 
     if (alternative=="less" && paramToCheck > 1) {
-      warning(paramName, ' incongruent with alternative "greater". ',
+      warning(paramName, ' incongruent with alternative "less". ',
               paramName, " set to 1/", paramName, " < 1 in order to compare H-: ",
               hypParamName, " < 1 against H0 : ", hypParamName, " = 1")
 
@@ -371,7 +373,7 @@ checkAndReturnsEsMinParameterSide <- function(paramToCheck, alternative=c("twoSi
     }
 
     if (alternative=="less" && paramToCheck > 1) {
-      warning(paramName, ' incongruent with alternative "greater". ',
+      warning(paramName, ' incongruent with alternative "less". ',
               paramName, " set to 1/", paramName, " < 1 in order to compare H-: ",
               hypParamName, " < 1 against H0 : ", hypParamName, " = 1")
 

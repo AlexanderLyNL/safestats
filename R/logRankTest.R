@@ -790,14 +790,21 @@ designSaviLogrank <- function(
     relevanceTest <- FALSE
   }
 
-  if (!is.null(hrMin))
-    hrMin <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrMin, "alternative"=alternative, "esMinName"="hrMin")
+  # Note: Only the exact test, which has a point prior on the hazard ratio
+  # thetaS, takes the reciprocal of a hazard ratio on the wrong side of a
+  # one-sided alternative. The Gaussian test is defined on the log hazard
+  # ratio, of which designSaviZ() and saviZTestStat() handle the side: by
+  # the sign for "grow", and by restricting the prior to that side otherwise
+  if (isTRUE(exact)) {
+    if (!is.null(hrMin))
+      hrMin <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrMin, "alternative"=alternative, "esMinName"="hrMin")
 
-  if (!is.null(parameter))
-    parameter <- checkAndReturnsEsMinParameterSide("paramToCheck"=parameter, "alternative"=alternative, "esMinName"="thetaS")
+    if (!is.null(parameter))
+      parameter <- checkAndReturnsEsMinParameterSide("paramToCheck"=parameter, "alternative"=alternative, "esMinName"="thetaS")
 
-  if (!is.null(hrTrue))
-    hrTrue <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrTrue, "alternative"=alternative, "esMinName"="hrMin")
+    if (!is.null(hrTrue))
+      hrTrue <- checkAndReturnsEsMinParameterSide("paramToCheck"=hrTrue, "alternative"=alternative, "esMinName"="hrMin")
+  }
 
   if (is.null(hrTrue))
     hrTrue <- hrMin
