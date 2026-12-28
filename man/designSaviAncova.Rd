@@ -13,7 +13,7 @@ designSaviAncova(
   p = 1L,
   sigmaKnown = FALSE,
   parameter = NULL,
-  deltaMinRule = c("oneGroup", "leastFavourable"),
+  deltaMinRule = c("worstCase", "oneGroup"),
   deltaTrue = NULL,
   ratio = NULL,
   allocation = c("simple", "block"),
@@ -26,6 +26,8 @@ designSaviAncova(
   highN = 10000L,
   lowDelta = 0.01,
   highDelta = 3,
+  cohensF = NULL,
+  etaSq = NULL,
   ...
 )
 }
@@ -56,15 +58,14 @@ is taken to be known. Default \code{FALSE}.}
 sets g based on deltaMin.}
 
 \item{deltaMinRule}{what a single number for deltaMin means when there
-are more than two groups. With "oneGroup" (default) one group differs by
-deltaMin from all the others, which are equal, so that
-g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
-signal among all configurations in which at least one pair of groups
-differs by deltaMin: one group at 0, one at deltaMin and the other K-2
-groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+are more than two groups. With "worstCase" (default) g is tuned to the
+weakest signal among all configurations in which at least one pair of
+groups differs by deltaMin: one group at 0, one at deltaMin and the
+other K-2 groups halfway, so that g = deltaMin^2/(K-1). The latter is the
 conservative choice if deltaMin is the smallest pairwise difference worth
-detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
-Ignored if deltaMin is a vector.}
+detecting; it is the same as deltaMin=deltaMin\emph{c(1, 1/2, ..., 1/2).
+With "oneGroup" one group differs by deltaMin from all the others, which
+are equal, so that g = 2}deltaMin^2/K. Ignored if deltaMin is a vector.}
 
 \item{deltaTrue}{the true standardised effect with which the studies are
 simulated, as in \code{\link{generateAnovaData}()}. Default \code{NULL}
@@ -103,6 +104,12 @@ scenario 1.a.}
 \item{lowDelta, highDelta}{numeric, the range in which the minimal effect
 size is searched in scenario 3.}
 
+\item{cohensF}{numeric > 0, the minimal effect size as Cohen's f, instead
+of deltaMin.}
+
+\item{etaSq}{numeric in (0, 1), the minimal effect size as eta squared,
+for the ancova partial eta squared, instead of deltaMin.}
+
 \item{...}{further arguments to be passed to or from methods.}
 }
 \value{
@@ -121,7 +128,7 @@ standard deviation given the covariates. Still in beta stage.
 \details{
 The scenarios are those of \code{\link{designSaviAnova}()}: 1.a (deltaMin
 and power give nPlan), 1.b (deltaMin only), 2 (deltaMin and nPlan give the
-power) and 3 (nPlan and power give deltaMin). The simulated studies have p
+power), 3 (nPlan and power give deltaMin) and 3.b (nPlan only). The simulated studies have p
 covariates. Their slopes and correlation do not matter for the design, see
 \code{\link{sampleStoppingTimesSaviAncova}()}.
 }

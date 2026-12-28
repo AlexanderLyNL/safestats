@@ -61,6 +61,10 @@ Helper function: Computes the savi confidence sequence for a Z-test
 }
 \examples{
 computeConfidenceIntervalZ(nEff=15, meanObs=0.3, parameter=0.2)
+
+# The credible interval is centred at the posterior mean
+computeConfidenceIntervalZ(nEff=15, meanObs=0.3, parameter=NULL, a=8, g=0.2,
+                           eType="credibleInterval")
 }
 \references{
 Grünwald, P. D., de Heide, R., & Koolen, W. (2024). Safe testing. \emph{Journal of the Royal Statistical Society. Series B (Methodological),} \strong{86}(\emph{5}), 1091-1128. (With discussions), https://doi.org/10.1093/jrsssb/qkae011.

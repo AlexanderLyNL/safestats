@@ -221,7 +221,7 @@ knitr::kable(data.frame(
 # 5. <a name = "deltaMin">What `deltaMin` means for three or more treatments</a>
 With two treatments there is one difference, and `deltaMin` is its minimal clinically relevant size in units of the standard deviation. With K treatments there are K(K-1)/2 differences. A single number `deltaMin` then refers to the following situation: one treatment differs by `deltaMin` from all the others, and the others are equal to each other. It does not matter which treatment stands apart.
 
-The design function turns `deltaMin` into the parameter g of the prior on the differences. The e-value grows fastest if g equals the mean of the squared standardised differences over all pairs of treatments. If one treatment stands apart, then K-1 pairs differ by `deltaMin` and the other pairs do not differ, hence, g is `2*deltaMin^2/K`:
+The design function turns `deltaMin` into the parameter g of the prior on the differences. The e-value grows fastest if g equals the mean of the squared standardised differences over all pairs of treatments. If one treatment stands apart, then K-1 pairs differ by `deltaMin` and the other pairs do not differ, hence, g is `deltaMin^2/(K-1)`:
 
 ```{r}
 gValues <- sapply(c(2, 3, 5, 10), function(K) {

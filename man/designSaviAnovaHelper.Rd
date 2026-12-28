@@ -14,7 +14,7 @@ designSaviAnovaHelper(
   parameter = NULL,
   testName = c("Anova", "Ancova"),
   p = 0L,
-  deltaMinRule = "oneGroup",
+  deltaMinRule = "worstCase",
   deltaTrue = NULL,
   ratio = NULL,
   allocation = "simple",
@@ -26,7 +26,9 @@ designSaviAnovaHelper(
   wantSampling = TRUE,
   highN = 10000L,
   lowDelta = 0.01,
-  highDelta = 3
+  highDelta = 3,
+  cohensF = NULL,
+  etaSq = NULL
 )
 }
 \arguments{
@@ -58,15 +60,14 @@ sets g based on deltaMin.}
 constant). Default 1. Only affects g when nPlan is given.}
 
 \item{deltaMinRule}{what a single number for deltaMin means when there
-are more than two groups. With "oneGroup" (default) one group differs by
-deltaMin from all the others, which are equal, so that
-g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
-signal among all configurations in which at least one pair of groups
-differs by deltaMin: one group at 0, one at deltaMin and the other K-2
-groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+are more than two groups. With "worstCase" (default) g is tuned to the
+weakest signal among all configurations in which at least one pair of
+groups differs by deltaMin: one group at 0, one at deltaMin and the
+other K-2 groups halfway, so that g = deltaMin^2/(K-1). The latter is the
 conservative choice if deltaMin is the smallest pairwise difference worth
-detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
-Ignored if deltaMin is a vector.}
+detecting; it is the same as deltaMin=deltaMin\emph{c(1, 1/2, ..., 1/2).
+With "oneGroup" one group differs by deltaMin from all the others, which
+are equal, so that g = 2}deltaMin^2/K. Ignored if deltaMin is a vector.}
 
 \item{deltaTrue}{the true standardised effect with which the studies are
 simulated, as in \code{\link{generateAnovaData}()}. Default \code{NULL}
@@ -104,6 +105,12 @@ scenario 1.a.}
 
 \item{lowDelta, highDelta}{numeric, the range in which the minimal effect
 size is searched in scenario 3.}
+
+\item{cohensF}{numeric > 0, the minimal effect size as Cohen's f, instead
+of deltaMin.}
+
+\item{etaSq}{numeric in (0, 1), the minimal effect size as eta squared,
+for the ancova partial eta squared, instead of deltaMin.}
 }
 \value{
 an object of class 'saviDesign'

@@ -6,12 +6,12 @@
 \title{Simulate stopping times for the savi one-way anova and ancova}
 \usage{
 sampleStoppingTimesSaviAncova(
-  deltaTrue,
+  deltaTrue = NULL,
   K = NULL,
   p = 1L,
   alpha = 0.05,
   deltaMin = NULL,
-  deltaMinRule = c("oneGroup", "leastFavourable"),
+  deltaMinRule = c("worstCase", "oneGroup"),
   parameter = NULL,
   sigmaKnown = FALSE,
   nMax = 1000L,
@@ -21,10 +21,12 @@ sampleStoppingTimesSaviAncova(
   wantSamplePaths = TRUE,
   wantEValuesAtNMax = FALSE,
   seed = NULL,
-  pb = TRUE
+  pb = TRUE,
+  cohensF = NULL,
+  etaSq = NULL
 )
 
-sampleStoppingTimesSaviAnova(deltaTrue, ...)
+sampleStoppingTimesSaviAnova(deltaTrue = NULL, ...)
 }
 \arguments{
 \item{deltaTrue}{the true standardised effect with which the data are
@@ -45,15 +47,14 @@ parameter g if \code{parameter} is not given. Default \code{NULL} for
 deltaTrue.}
 
 \item{deltaMinRule}{what a single number for deltaMin means when there
-are more than two groups. With "oneGroup" (default) one group differs by
-deltaMin from all the others, which are equal, so that
-g = 2\emph{deltaMin^2/K. With "leastFavourable" g is tuned to the weakest
-signal among all configurations in which at least one pair of groups
-differs by deltaMin: one group at 0, one at deltaMin and the other K-2
-groups halfway, so that g = deltaMin^2/(K-1). The latter is the
+are more than two groups. With "worstCase" (default) g is tuned to the
+weakest signal among all configurations in which at least one pair of
+groups differs by deltaMin: one group at 0, one at deltaMin and the
+other K-2 groups halfway, so that g = deltaMin^2/(K-1). The latter is the
 conservative choice if deltaMin is the smallest pairwise difference worth
-detecting; it is the same as deltaMin=deltaMin}c(1, 1/2, ..., 1/2).
-Ignored if deltaMin is a vector.}
+detecting; it is the same as deltaMin=deltaMin\emph{c(1, 1/2, ..., 1/2).
+With "oneGroup" one group differs by deltaMin from all the others, which
+are equal, so that g = 2}deltaMin^2/K. Ignored if deltaMin is a vector.}
 
 \item{parameter}{optional numeric > 0, the parameter g.}
 
@@ -85,6 +86,10 @@ number generator of the session is restored afterwards.}
 
 \item{pb}{logical, if \code{TRUE} (default) a progress bar is shown for
 long computations.}
+
+\item{cohensF, etaSq}{the true effect as Cohen's f or as (partial) eta
+squared, instead of deltaTrue, see
+\code{\link{computeAnovaEffectSizes}()}.}
 
 \item{...}{for \code{sampleStoppingTimesSaviAnova()}: the arguments of
 \code{sampleStoppingTimesSaviAncova()}, without p.}

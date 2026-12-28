@@ -8,7 +8,7 @@ effect}
 computeAnovaStandardisedMeans(
   deltaTrue,
   K = NULL,
-  deltaMinRule = c("oneGroup", "leastFavourable")
+  deltaMinRule = c("worstCase", "oneGroup")
 )
 }
 \arguments{
@@ -19,7 +19,7 @@ vector of length K-1, see the section on the effect.}
 from groupMeans, a vector deltaTrue, a vector n, or groupNames.}
 
 \item{deltaMinRule}{what a single number for deltaTrue means with more
-than two groups, "oneGroup" (default) or "leastFavourable", as in
+than two groups, "worstCase" (default) or "oneGroup", as in
 \code{\link{designSaviAnova}()}.}
 }
 \value{
@@ -33,7 +33,7 @@ simulated data and design agree.
 }
 \examples{
 safestats:::computeAnovaStandardisedMeans(0.5, K=4)
-safestats:::computeAnovaStandardisedMeans(0.5, K=4, deltaMinRule="leastFavourable")
+safestats:::computeAnovaStandardisedMeans(0.5, K=4, deltaMinRule="oneGroup")
 safestats:::computeAnovaStandardisedMeans(c(-0.5, -1))
 }
 \keyword{internal}

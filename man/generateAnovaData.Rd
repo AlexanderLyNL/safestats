@@ -10,7 +10,7 @@ generateAnovaData(
   K = NULL,
   deltaTrue = NULL,
   groupMeans = NULL,
-  deltaMinRule = c("oneGroup", "leastFavourable"),
+  deltaMinRule = c("worstCase", "oneGroup"),
   sigma = 1,
   baseLineMean = 0,
   groupNames = NULL,
@@ -19,7 +19,9 @@ generateAnovaData(
   covariateCor = 0,
   allocation = c("random", "simple", "block", "sorted"),
   nSim = 1L,
-  seed = NULL
+  seed = NULL,
+  cohensF = NULL,
+  etaSq = NULL
 )
 
 generateAncovaData(n, ..., nCovariates = 1L)
@@ -38,7 +40,7 @@ vector of length K-1, see the section on the effect.}
 the scale of the outcome. If named, the names are the group names.}
 
 \item{deltaMinRule}{what a single number for deltaTrue means with more
-than two groups, "oneGroup" (default) or "leastFavourable", as in
+than two groups, "worstCase" (default) or "oneGroup", as in
 \code{\link{designSaviAnova}()}.}
 
 \item{sigma}{numeric > 0, the residual standard deviation. Default 1.}
@@ -67,6 +69,9 @@ arrival, see the section on the order of arrival.}
 
 \item{seed}{optional seed. The state of the random number generator of
 the session is restored afterwards.}
+
+\item{cohensF, etaSq}{the true effect as Cohen's f or as (partial) eta
+squared, instead of deltaTrue or groupMeans.}
 
 \item{...}{for \code{generateAncovaData()}: the arguments of
 \code{generateAnovaData()}.}
@@ -104,14 +109,19 @@ The means of the groups are given in one of two ways.
 is then not used.}
 \item{deltaTrue}{a standardised effect, which is turned into means with
 the rules of the design, see \code{\link{computeGAnova}()}. A single
-number needs K: with \code{deltaMinRule="oneGroup"} the last group
-differs by deltaTrue from all the others, which are equal; with
-"leastFavourable" the last group differs by deltaTrue from the first
-and the other groups are halfway. A vector of length K-1 holds the
+number needs K: with \code{deltaMinRule="worstCase"} the last group
+differs by deltaTrue  from the first and the other groups are halfway.
+With \code{deltaMinRule="oneGroup"} the last group differs by deltaTrue
+from all the others, which are equal. A vector of length K-1 holds the
 standardised differences \eqn{(\mu_1 - \mu_k)/\sigma} of group 1 with
 the groups k=2, ..., K, as deltaMin does. \code{deltaTrue=0} gives data
 under the null. The mean of the first group is baseLineMean.}
 }
+The effect can also be given as Cohen's f (\code{cohensF}) or as eta
+squared (\code{etaSq}), see \code{\link{computeAnovaEffectSizes}()}: the
+pattern of deltaMinRule is then scaled to that effect, with the groups
+weighted by their sizes n.
+
 Data generated with \code{deltaTrue=d} thus have the root mean square
 pairwise standardised difference \code{esMin} of the design made with
 \code{deltaMin=d} and the same rule.
