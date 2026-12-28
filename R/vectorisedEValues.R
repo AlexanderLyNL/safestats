@@ -534,7 +534,7 @@ computeTEValuePath <- function(
   result <- rep(1, nTotal)
 
   noEvidence <- nu < 0 | nEff < 0 | nu <= 1 | is.infinite(t) |
-    (is.na(t) & nu <= nuMin)
+    nu <= nuMin
   noEvidence[is.na(noEvidence)] <- TRUE
 
   active <- which(!noEvidence)

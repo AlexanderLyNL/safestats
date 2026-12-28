@@ -80,7 +80,7 @@ test_that("The ratio of t-densities equals its reference values", {
 
     eRelevance <- saviRelevanceTStatNEffNu(
       t=someRow$t, nEff=someRow$ncp^2, nu=someRow$nu, parameter=1,
-      alternative="greater")$eValue
+      alternative="greater", nuMin=1)$eValue
 
     expect_equal(log(eRelevance), someRow$logRatioReference, tolerance=1e-9)
   }

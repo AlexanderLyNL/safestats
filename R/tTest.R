@@ -95,7 +95,7 @@ saviTTestStatNEffNu <- function(
   if (nu <= 1)
     return(list("eValue"=1))
 
-  if (is.infinite(t) || is.na(t) && nu <= nuMin)
+  if (is.infinite(t) || nu <= nuMin)
     return(list("eValue"=1))
 
   if (eType=="grow") {
