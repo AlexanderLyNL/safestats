@@ -478,9 +478,11 @@ test_that("saviMa: confidence sequence", {
   expect_equal(resGreater$confSeq[2], Inf)
   expect_gt(resGreater$confSeq[1], resFe$confSeq[1])
 
-  # Not available for the t-test measures
+  # For the t-test measures see test-saviMaConfSeqT.R. Without a ciValue
+  # there is no confidence sequence, and nothing to plot
   designT <- designSaviT(deltaMin=0.5, testType="oneSample")
-  resT <- saviMa(measure="MN", mi=1, sdi=2, ni=16, designObj=designT)
+  resT <- saviMa(measure="MN", mi=1, sdi=2, ni=16, designObj=designT,
+                 ciValue=NULL)
   expect_null(resT$confSeq)
 
   pdf(NULL)

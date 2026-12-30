@@ -231,12 +231,40 @@ checkSaviMaData <- function(vars, labels=NULL, measure="GEN", designObj) {
 #' present in only some of the studies.
 #'
 #' @section Confidence sequence:
-#' For the measures "GEN", "ZCOR" and "PR" the result has an anytime-valid
-#' confidence interval for the effect: the null values theta0 for which the
-#' meta e-value of "the effect is theta0 in all studies" stays below
-#' \code{1/(1-ciValue)}. The intervals after each study form a confidence
-#' sequence, shown by \code{plot(x, wantConfSeqPlot=TRUE)}. It is available
-#' for every eType, also for the default moment prior "mom".
+#' For the measures "GEN", "ZCOR" and "PR", and for the t-test measures "MD"
+#' and "MN", the result has an anytime-valid confidence interval for the
+#' effect: the null values theta0 for which the meta e-value of "the effect
+#' is theta0 in all studies" stays below \code{1/(1-ciValue)}. The intervals
+#' after each study form a confidence sequence, shown by
+#' \code{plot(x, wantConfSeqPlot=TRUE)}. It is available for every eType,
+#' also for the default moment prior "mom".
+#'
+#' For the t-test measures \code{ciScale} sets the scale of the interval.
+#' By default, "meanDifference", it is for the mean (for "MN") or the
+#' difference in means (for "MD"), as in a classical t-test: the null value
+#' mu0 is subtracted from the mean (difference) of each study, which gives a
+#' t-statistic with a central t-distribution if mu0 is the true value,
+#' whatever the standard deviation. The e-value of that t-statistic is
+#' computed as the e-value against no effect is, and the interval consists
+#' of the values mu0 for which the meta e-value of these stays below
+#' \code{1/(1-ciValue)}. It assumes that the studies measure on the same
+#' scale. If the values that are not rejected do not form an interval, the
+#' smallest interval that contains them is given. With a one-sided design
+#' the interval is one-sided. With \code{method="CE"} the common-effect
+#' e-value is computed anew for each mu0, which takes time with many studies.
+#'
+#' With \code{ciScale="standardised"} the interval is for the standardised
+#' effect size delta, the mean (difference) divided by the standard
+#' deviation, which can be compared to the deltaMin of the design and across
+#' studies with different scales: the t-statistic of a study has a noncentral
+#' t-distribution with noncentrality \code{delta*sqrt(nEff)}, whatever the
+#' standard deviation of that study.
+#' The e-value of "the effect size is delta0 in all studies" is the meta
+#' e-value against no effect, divided by the likelihood ratio of the
+#' t-statistics at delta0 against no effect. No normal approximation is
+#' involved, and the standard deviations of the studies may differ. With a
+#' one-sided design the prior is on one side only, the interval is then
+#' still two-sided and valid, but wide on the other side.
 #'
 #' With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 #' \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},
@@ -309,14 +337,19 @@ checkSaviMaData <- function(vars, labels=NULL, measure="GEN", designObj) {
 #' get t-statistic zero for "MD" and "MN", as in \code{\link{saviIpdMa}}.
 #' @param ciValue numeric in (0, 1), the level of the confidence sequence,
 #' by default 1-alphaMeta. \code{NULL} skips it.
+#' @param ciScale character, the scale of the confidence sequence for the
+#' t-test measures "MD" and "MN": "meanDifference" (default) for the mean
+#' (difference) itself, "standardised" for the standardised effect size, see
+#' the section on the confidence sequence. Ignored for the other measures.
 #'
 #' @return An object of class "saviMa", a list with
 #' \describe{
 #'   \item{logMetaE, logMetaERelevance}{log of the meta e-value and the meta
 #'   e-relevance value.}
-#'   \item{confSeq}{for the z-test measures, the anytime-valid confidence
-#'   interval of level ciValue based on all studies, see the section on the
-#'   confidence sequence. \code{c(NA, NA)} if it is empty.}
+#'   \item{confSeq}{for the z-test and the t-test measures, the anytime-valid
+#'   confidence interval of level ciValue based on all studies, see the
+#'   section on the confidence sequence; for the t-test measures on the
+#'   scale set by \code{ciScale}. \code{c(NA, NA)} if it is empty.}
 #'   \item{estimate}{the inverse-variance weighted estimate of \code{yi}
 #'   and its standard error, for reference. Not used by "product".}
 #'   \item{metaDecision}{1 if the meta e-value is at least 1/alphaMeta, -1 if
@@ -441,13 +474,15 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
                    measure=c("GEN", "ZCOR", "PR", "MD", "MN", "OR"),
                    designObj, method=c("product", "CE", "FE", "EE"),
                    alphaMeta=0.05, alphaRelevanceMeta=alphaMeta,
-                   p0=0.5, nuMin=3, ciValue=1-alphaMeta) {
+                   p0=0.5, nuMin=3, ciValue=1-alphaMeta,
+                   ciScale=c("meanDifference", "standardised")) {
 
   checkSaviMaSettings(if (missing(designObj)) NULL else designObj,
                       "alphaMeta"=alphaMeta,
                       "alphaRelevanceMeta"=alphaRelevanceMeta)
 
   method <- match.arg(method)
+  ciScale <- match.arg(ciScale)
 
   # Note: Common-effect and equal-effects are other names for common-effect
   if (method %in% c("FE", "EE"))
@@ -829,18 +864,35 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   ## Confidence sequence ----
   #
   # After each study: the null values that the meta e-value of the studies
-  # so far does not reject. Only for the z-test measures.
+  # so far does not reject. For the z-test measures on the scale of yi, for
+  # the t-test measures on that of the mean (difference) or, with
+  # ciScale="standardised", on that of the standardised effect size.
   #
   confSeq <- matrix(NA_real_, nrow=k, ncol=2)
+  hasConfSeq <- analysisType %in% c("z", "t") && !is.null(ciValue)
 
-  if (analysisType=="z" && !is.null(ciValue)) {
+  if (hasConfSeq) {
     checkSaviInput(ciValue > 0, ciValue < 1)
 
-    for (i in seq_len(k))
-      confSeq[i, ] <- computeSaviMaConfInt(
-        studies[seq_len(i), , drop=FALSE], "method"=method,
-        "parameter"=parameter, "eType"=eType, "alternative"=alternative,
-        "ciValue"=ciValue)
+    for (i in seq_len(k)) {
+      confSeq[i, ] <- if (analysisType=="z") {
+        computeSaviMaConfInt(
+          studies[seq_len(i), , drop=FALSE], "method"=method,
+          "parameter"=parameter, "eType"=eType, "alternative"=alternative,
+          "ciValue"=ciValue)
+      } else if (ciScale=="meanDifference") {
+        computeSaviMaConfIntMeanDiff(
+          studies[seq_len(i), , drop=FALSE], "method"=method,
+          "parameter"=parameter, "eType"=eType, "alternative"=alternative,
+          "ciValue"=ciValue, "nuMin"=nuMin)
+      } else {
+        # Note: logMetaEPath[i] is the log meta e-value of the first i
+        # studies against no effect, for the product and for "CE" alike
+        computeSaviMaConfIntT(
+          studies[seq_len(i), , drop=FALSE], "logMetaE"=logMetaEPath[i],
+          "ciValue"=ciValue, "nuMin"=nuMin)
+      }
+    }
   }
 
   studies[["ciLower"]] <- confSeq[, 1]
@@ -855,7 +907,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   result <- list(
     "logMetaE"=logMetaE, "logMetaERelevance"=logMetaERelevance,
     "metaDecision"=metaDecision, "estimate"=estimate,
-    "confSeq"=if (analysisType=="z" && !is.null(ciValue)) confSeq[k, ],
+    "confSeq"=if (hasConfSeq) confSeq[k, ],
     "studies"=studies,
     "settings"=list(
       "measure"=measure, "method"=method, "analysisType"=analysisType, "testType"=testType,
@@ -866,7 +918,8 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       "relevanceParameter"=relevanceParameter, "alternative"=alternative,
       "h0"=unname(h0), "sigma"=sigma, "esMin"=designObj[["esMin"]],
       "varEqual"=designObj[["varEqual"]],
-      "ciValue"=ciValue, "pilot"=isTRUE(designObj[["pilot"]])),
+      "ciValue"=ciValue, "ciScale"=if (analysisType=="t") ciScale,
+      "pilot"=isTRUE(designObj[["pilot"]])),
     "input"=inputFrame,
     "updateArgs"=list(
       # Note: Without the simulations of the design, which can be large
@@ -875,7 +928,7 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       }, logical(1))],
       "measure"=measure, "method"=method, "alphaMeta"=alphaMeta,
       "alphaRelevanceMeta"=alphaRelevanceMeta, "p0"=p0, "nuMin"=nuMin,
-      "ciValue"=ciValue))
+      "ciValue"=ciValue, "ciScale"=ciScale))
 
   class(result) <- "saviMa"
   return(result)
@@ -1607,9 +1660,11 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
   confSeq <- x[["confSeq"]]
 
   if (!is.null(confSeq)) {
-    effectLabel <- switch(measure, "ZCOR"="Fisher's z", "PR"="the proportion",
-                          if (testType=="oneSample") "the mean" else
-                            "the difference in means")
+    effectLabel <- if (identical(settings[["ciScale"]], "standardised"))
+      "the standardised effect size" else
+        switch(measure, "ZCOR"="Fisher's z", "PR"="the proportion",
+               if (testType=="oneSample") "the mean" else
+                 "the difference in means")
 
     cat(format(100*settings[["ciValue"]]), " percent confidence sequence for ",
         effectLabel, ": ", sep="")
@@ -1965,6 +2020,281 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
   invisible(NULL)
 }
 
+#' Anytime-Valid Confidence Interval of a Savi Meta-Analysis of T-Tests
+#'
+#' Helper function of \code{\link{saviMa}} for the t-test measures. The
+#' interval is for the standardised effect size delta, and consists of the
+#' values delta0 for which the meta e-value of the null "the effect size is
+#' delta0 in all studies" is smaller than \code{1/(1-ciValue)}.
+#'
+#' The t-statistic of study i has a noncentral t-distribution with nu_i
+#' degrees of freedom and noncentrality \code{delta*sqrt(nEff_i)}, whatever
+#' the standard deviation of that study. With LR_i(delta) the ratio of its
+#' density at delta to that at zero, the meta e-value against delta0 is
+#' \deqn{E(\delta_0) = E(0) / \prod_i LR_i(\delta_0),}
+#' where E(0) is the meta e-value against no effect: the product of the
+#' study e-values, or the common-effect e-value. Both are averages of
+#' \eqn{\prod_i LR_i} over a prior, so that E(delta0) is the likelihood of
+#' the t-statistics under that prior divided by their likelihood at delta0,
+#' which is an e-value if delta0 is the effect size of all studies.
+#'
+#' For the product the set can be empty: if the studies contradict each
+#' other, every value of a common effect size is rejected. The result is
+#' then \code{c(NA, NA)}. For the common-effect e-value it is never empty.
+#'
+#' @param studies the studies data frame made by \code{saviMa}, with the
+#' columns ti, nu and nEff.
+#' @param logMetaE numeric, the log of the meta e-value of these studies
+#' against no effect.
+#' @param ciValue numeric in (0, 1), the confidence level.
+#' @param nuMin studies with at most this many degrees of freedom are
+#' skipped, as in the meta e-value.
+#'
+#' @return numeric vector of length two, the lower and upper bound;
+#' \code{c(-Inf, Inf)} if no study can be used, \code{c(NA, NA)} if the set
+#' is empty.
+#' @keywords internal
+#' @noRd
+computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3) {
+  usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin &
+    is.finite(studies[["ti"]]) & is.finite(studies[["nEff"]]) &
+    studies[["nEff"]] > 0
+
+  if (!any(usable) || !is.finite(logMetaE))
+    return(c(-Inf, Inf))
+
+  tStats <- studies[["ti"]][usable]
+  nus <- studies[["nu"]][usable]
+  rootNEffs <- sqrt(studies[["nEff"]][usable])
+  threshold <- -log(1-ciValue)
+
+  ## Log meta e-value of the null delta0, minus the threshold ----
+  #
+  target <- function(delta0) {
+    logE <- logMetaE-sum(computeLogNoncentralTRatio(tStats, nus, rootNEffs*delta0))
+
+    # Note: Kept finite for the root finder
+    max(min(unname(logE), 1e300), -1e300)-threshold
+  }
+
+  ## A value inside the set: where the likelihood at delta0 is largest ----
+  #
+  effects <- tStats/rootNEffs
+  centre <- sum(rootNEffs^2*effects)/sum(rootNEffs^2)
+
+  if (diff(range(effects)) > 0) {
+    # Note: A grid first, as the likelihood need not have a single top
+    grid <- sort(unique(c(centre, effects,
+                          seq(min(effects), max(effects), length.out=41))))
+    best <- which.min(vapply(grid, target, numeric(1)))
+    neighbours <- grid[c(max(best-1, 1), min(best+1, length(grid)))]
+
+    centre <- stats::optimize(target, neighbours)[["minimum"]]
+
+    if (target(grid[best]) < target(centre))
+      centre <- grid[best]
+  }
+
+  if (target(centre) >= 0)
+    return(c(NA_real_, NA_real_))
+
+  # Searches from the centre in the given direction for the value at which
+  # the target becomes positive
+  findBound <- function(direction) {
+    step <- 1/sqrt(sum(rootNEffs^2))
+
+    for (iteration in seq_len(60)) {
+      outside <- centre+direction*step
+
+      if (target(outside) > 0)
+        return(stats::uniroot(target, sort(c(centre, outside)),
+                              tol=1e-10*max(1, abs(centre)))[["root"]])
+
+      step <- 2*step
+    }
+
+    direction*Inf
+  }
+
+  c(findBound(-1), findBound(1))
+}
+
+#' Helper function: Confidence interval of a savi meta-analysis of t-tests for the mean (difference)
+#'
+#' Helper function of \code{\link{saviMa}} for the t-test measures with
+#' \code{ciScale="meanDifference"}. The interval is for the mean (difference)
+#' mu, and consists of the values mu0 for which the meta e-value of the null
+#' "the mean (difference) is mu0 in all studies" is smaller than
+#' \code{1/(1-ciValue)}.
+#'
+#' As in a classical t-test, the null value is subtracted: the t-statistic
+#' \code{(yi-mu0)/sqrt(vi)} of study i has a central t-distribution if mu0
+#' is its mean (difference), whatever its standard deviation. The meta
+#' e-value of these t-statistics, the product of the study e-values or the
+#' common-effect e-value, is therefore an e-value for that null.
+#'
+#' The values that are not rejected need not form an interval if the
+#' studies contradict each other. The result is the smallest interval that
+#' contains those found on a grid between the smallest and the largest
+#' study estimate. If every value is rejected, the result is
+#' \code{c(NA, NA)}.
+#'
+#' @inheritParams computeSaviMaConfInt
+#' @param studies the studies data frame made by \code{saviMa}, with the
+#' columns yi, vi, nu and nEff.
+#' @param nuMin studies with at most this many degrees of freedom are
+#' skipped, as in the meta e-value.
+#'
+#' @return numeric vector of length two, the lower and upper bound;
+#' \code{c(-Inf, Inf)} if no study can be used, \code{c(NA, NA)} if the set
+#' is empty.
+#' @keywords internal
+#' @noRd
+computeSaviMaConfIntMeanDiff <- function(studies, method="product", parameter,
+                                         eType, alternative="twoSided",
+                                         ciValue=0.95, nuMin=3) {
+  usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin &
+    is.finite(studies[["yi"]]) & is.finite(studies[["vi"]]) &
+    studies[["vi"]] > 0 & is.finite(studies[["nEff"]]) & studies[["nEff"]] > 0
+
+  if (!any(usable))
+    return(c(-Inf, Inf))
+
+  estimates <- studies[["yi"]][usable]
+  standardErrors <- sqrt(studies[["vi"]][usable])
+  nus <- studies[["nu"]][usable]
+  nEffs <- studies[["nEff"]][usable]
+  threshold <- -log(1-ciValue)
+
+  ## Log meta e-value of the null mu0, minus the threshold ----
+  #
+  if (method=="product") {
+    logE <- function(mu0) sum(vapply(seq_along(estimates), function(j)
+      log(saviTTestStatNEffNu(
+        "t"=(estimates[j]-mu0)/standardErrors[j], "nEff"=nEffs[j],
+        "nu"=nus[j], "parameter"=parameter, "alternative"=alternative,
+        "paired"=FALSE, "tDensity"=FALSE, "nuMin"=nuMin,
+        "eType"=eType)[["eValue"]]), numeric(1)))
+  } else {
+    shifted <- studies[usable, , drop=FALSE]
+
+    logE <- function(mu0) {
+      shifted[["ti"]] <- (estimates-mu0)/standardErrors
+
+      computeSaviMaCommonEffect(
+        shifted, "analysisType"="t", "parameter"=parameter,
+        "eType"=if (is.null(eType)) "eGauss" else eType,
+        "alternative"=alternative, "nuMin"=nuMin)
+    }
+  }
+
+  target <- function(mu0) {
+    value <- suppressWarnings(unname(logE(mu0)))
+
+    # Note: Kept finite for the root finder
+    if (is.na(value))
+      value <- Inf
+
+    max(min(value, 1e300), -1e300)-threshold
+  }
+
+  lowest <- min(estimates)
+  highest <- max(estimates)
+  firstStep <- stats::median(standardErrors)
+  # Note: Coarser for the common-effect e-value, which takes long
+  tolerance <- if (method=="product") 1e-8*firstStep else 1e-5*firstStep
+
+  # From a value that is not rejected outwards to where the target becomes
+  # positive
+  findOutward <- function(start, direction) {
+    step <- firstStep
+
+    for (iteration in seq_len(60)) {
+      outside <- start+direction*step
+
+      if (target(outside) > 0)
+        return(stats::uniroot(target, sort(c(start, outside)),
+                              tol=tolerance)[["root"]])
+
+      step <- 2*step
+    }
+
+    direction*Inf
+  }
+
+  ## One-sided: the e-values go one way in mu0 ----
+  #
+  # For "greater" a large mu0 makes every t-statistic negative, and is not
+  # rejected: the interval is unbounded above. For "less" the other way.
+  #
+  if (alternative != "twoSided") {
+    direction <- if (alternative=="greater") -1 else 1
+    start <- if (alternative=="greater") highest else lowest
+    step <- firstStep
+
+    for (iteration in seq_len(60)) {
+      if (target(start) < 0)
+        break
+
+      start <- start-direction*step
+      step <- 2*step
+    }
+
+    if (target(start) >= 0)
+      return(c(NA_real_, NA_real_))
+
+    bound <- findOutward(start, direction)
+
+    return(if (alternative=="greater") c(bound, Inf) else c(-Inf, bound))
+  }
+
+  ## Two-sided: a grid between the study estimates ----
+  #
+  # Outside the range of the study estimates every study e-value grows with
+  # the distance, so that the set ends there or continues as an interval.
+  # Between them there can be more than one stretch.
+  #
+  grid <- if (highest > lowest) {
+    # Note: Fewer points for the common-effect e-value, which takes long
+    if (method=="product")
+      sort(unique(c(estimates, seq(lowest, highest, length.out=41)))) else
+        seq(lowest, highest, length.out=11)
+  } else {
+    lowest
+  }
+
+  values <- vapply(grid, target, numeric(1))
+  inside <- which(values < 0)
+
+  if (length(inside)==0) {
+    if (length(grid)==1)
+      return(c(NA_real_, NA_real_))
+
+    best <- which.min(values)
+    neighbours <- grid[c(max(best-1, 1), min(best+1, length(grid)))]
+    peak <- stats::optimize(target, neighbours, tol=tolerance)
+
+    if (peak[["objective"]] >= 0)
+      return(c(NA_real_, NA_real_))
+
+    return(c(
+      stats::uniroot(target, c(neighbours[1], peak[["minimum"]]),
+                     tol=tolerance)[["root"]],
+      stats::uniroot(target, c(peak[["minimum"]], neighbours[2]),
+                     tol=tolerance)[["root"]]))
+  }
+
+  first <- min(inside)
+  last <- max(inside)
+
+  lower <- if (first==1) findOutward(grid[1], -1) else
+    stats::uniroot(target, grid[c(first-1, first)], tol=tolerance)[["root"]]
+  upper <- if (last==length(grid)) findOutward(grid[last], 1) else
+    stats::uniroot(target, grid[c(last, last+1)], tol=tolerance)[["root"]]
+
+  c(lower, upper)
+}
+
 #' Confidence Sequence Plot of a Savi Meta-Analysis
 #'
 #' Helper function of \code{\link{plot.saviMa}} for
@@ -1986,7 +2316,7 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
 
   if (is.null(x[["confSeq"]])) {
     warning("Can't plot. Confidence sequences are only available for the ",
-            'measures "GEN", "ZCOR" and "PR".')
+            'measures "GEN", "ZCOR", "PR", "MD" and "MN", and need a ciValue.')
     return(invisible(NULL))
   }
 
@@ -1994,6 +2324,19 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
   lower <- studies[["ciLower"]]
   upper <- studies[["ciUpper"]]
   h0 <- settings[["h0"]]
+  isStandardised <- identical(settings[["analysisType"]], "t") &&
+    identical(settings[["ciScale"]], "standardised")
+
+  # Note: With ciScale="standardised" the sequence is for the standardised
+  # effect size, which is zero under the null. The studies are then shown
+  # by their standardised effect size as well
+  studyEffects <- studies[["yi"]]
+
+  if (isStandardised) {
+    h0 <- 0
+    studyEffects <- ifelse(studies[["nEff"]] > 0,
+                           studies[["ti"]]/sqrt(studies[["nEff"]]), NA_real_)
+  }
 
   ## Horizontal axis: cumulative sample size ----
   #
@@ -2022,7 +2365,8 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
   finiteBounds <- c(lower, upper)[is.finite(c(lower, upper))]
 
   if (is.null(ylim)) {
-    ylim <- range(c(finiteBounds, h0, if (wantStudies) studies[["yi"]]))
+    ylim <- range(c(finiteBounds, h0, if (wantStudies) studyEffects),
+                  na.rm=TRUE)
     ylim <- ylim + c(-1, 1)*0.06*diff(ylim)
   }
 
@@ -2031,9 +2375,10 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
   upper[is.infinite(upper)] <- ylim[2]+diff(ylim)
 
   if (is.null(ylab))
-    ylab <- switch(measure, "ZCOR"="Fisher's z", "PR"="Proportion",
-                   if (settings[["testType"]]=="oneSample") "Mean" else
-                     "Mean difference")
+    ylab <- if (isStandardised) "Standardised effect size" else
+      switch(measure, "ZCOR"="Fisher's z", "PR"="Proportion",
+             if (settings[["testType"]]=="oneSample") "Mean" else
+               "Mean difference")
 
   oldPar <- setSafeStatsPlotOptionsAndReturnOldOnes()
   on.exit(graphics::par(oldPar))
@@ -2091,7 +2436,7 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
   graphics::lines(c(0, xEnd), c(h0, h0), lwd=lwd, lty=2, col=h0Colour)
 
   if (wantStudies)
-    graphics::points(cumN, studies[["yi"]], pch=pch, col=border, cex=0.8*cex)
+    graphics::points(cumN, studyEffects, pch=pch, col=border, cex=0.8*cex)
 
   confSeq <- x[["confSeq"]]
   someFormat <- function(value) format(value, digits=3)
