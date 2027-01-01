@@ -871,26 +871,36 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
   confSeq <- matrix(NA_real_, nrow=k, ncol=2)
   hasConfSeq <- analysisType %in% c("z", "t") && !is.null(ciValue)
 
+  # Note: With the default ciValue=1-alphaMeta the threshold of the
+  # e-values is 1/alphaMeta. It is taken from alphaMeta itself, as
+  # 1-alphaMeta is 1 in floating point for an alphaMeta below about 1e-16
+  hasDefaultCiValue <- missing(ciValue)
+
   if (hasConfSeq) {
-    checkSaviInput(ciValue > 0, ciValue < 1)
+    if (hasDefaultCiValue) {
+      logThreshold <- -log(alphaMeta)
+    } else {
+      checkSaviInput(ciValue > 0, ciValue < 1)
+      logThreshold <- -log(1-ciValue)
+    }
 
     for (i in seq_len(k)) {
       confSeq[i, ] <- if (analysisType=="z") {
         computeSaviMaConfInt(
           studies[seq_len(i), , drop=FALSE], "method"=method,
           "parameter"=parameter, "eType"=eType, "alternative"=alternative,
-          "ciValue"=ciValue)
+          "ciValue"=ciValue, "logThreshold"=logThreshold)
       } else if (ciScale=="meanDifference") {
         computeSaviMaConfIntMeanDiff(
           studies[seq_len(i), , drop=FALSE], "method"=method,
           "parameter"=parameter, "eType"=eType, "alternative"=alternative,
-          "ciValue"=ciValue, "nuMin"=nuMin)
+          "ciValue"=ciValue, "nuMin"=nuMin, "logThreshold"=logThreshold)
       } else {
         # Note: logMetaEPath[i] is the log meta e-value of the first i
         # studies against no effect, for the product and for "CE" alike
         computeSaviMaConfIntT(
           studies[seq_len(i), , drop=FALSE], "logMetaE"=logMetaEPath[i],
-          "ciValue"=ciValue, "nuMin"=nuMin)
+          "ciValue"=ciValue, "nuMin"=nuMin, "logThreshold"=logThreshold)
       }
     }
   }
@@ -918,17 +928,21 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       "relevanceParameter"=relevanceParameter, "alternative"=alternative,
       "h0"=unname(h0), "sigma"=sigma, "esMin"=designObj[["esMin"]],
       "varEqual"=designObj[["varEqual"]],
-      "ciValue"=ciValue, "ciScale"=if (analysisType=="t") ciScale,
+      "ciValue"=ciValue, "hasDefaultCiValue"=hasDefaultCiValue,
+      "ciScale"=if (analysisType=="t") ciScale,
       "pilot"=isTRUE(designObj[["pilot"]])),
     "input"=inputFrame,
-    "updateArgs"=list(
+    "updateArgs"=c(list(
       # Note: Without the simulations of the design, which can be large
       "designObj"=designObj[!vapply(designObj, function(item) {
         utils::object.size(item) > 1e5
       }, logical(1))],
       "measure"=measure, "method"=method, "alphaMeta"=alphaMeta,
       "alphaRelevanceMeta"=alphaRelevanceMeta, "p0"=p0, "nuMin"=nuMin,
-      "ciValue"=ciValue, "ciScale"=ciScale))
+      "ciScale"=ciScale),
+      # Note: A default ciValue is left out, so that update() follows
+      # alphaMeta again. list() keeps an explicit NULL
+      if (!hasDefaultCiValue) list("ciValue"=ciValue)))
 
   class(result) <- "saviMa"
   return(result)
@@ -1325,12 +1339,16 @@ computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
 #' @param method "product" or "CE".
 #' @param parameter,eType,alternative as in \code{\link{saviZTestStat}}.
 #' @param ciValue numeric in (0, 1), the confidence level.
+#' @param logThreshold numeric, the log of the threshold of the e-values, by
+#' default that of ciValue. \code{saviMa} gives \code{-log(alphaMeta)} for
+#' its default ciValue, which is exact for a very small alphaMeta.
 #'
 #' @return numeric vector of length two, the lower and upper bound. For a
 #' one-sided alternative one of the bounds is infinite.
 #' @keywords internal
 computeSaviMaConfInt <- function(studies, method=c("product", "CE"), parameter,
-                                 eType, alternative="twoSided", ciValue=0.95) {
+                                 eType, alternative="twoSided", ciValue=0.95,
+                                 logThreshold=-log(1-ciValue)) {
   method <- match.arg(method)
 
   y <- studies[["yi"]]
@@ -1339,7 +1357,7 @@ computeSaviMaConfInt <- function(studies, method=c("product", "CE"), parameter,
   weights <- 1/v
   estimate <- sum(weights*y)/sum(weights)
   se <- 1/sqrt(sum(weights))
-  threshold <- -log(1-ciValue)
+  threshold <- logThreshold
 
   ## Log meta e-value of the null theta0, minus the threshold ----
   #
@@ -1666,7 +1684,7 @@ print.saviMa <- function(x, digits = getOption("digits"), prefix = "\t",
                if (testType=="oneSample") "the mean" else
                  "the difference in means")
 
-    cat(format(100*settings[["ciValue"]]), " percent confidence sequence for ",
+    cat(formatSaviMaCiLevel(settings, " percent confidence sequence"), " for ",
         effectLabel, ": ", sep="")
 
     if (anyNA(confSeq)) {
@@ -2047,6 +2065,9 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
 #' @param logMetaE numeric, the log of the meta e-value of these studies
 #' against no effect.
 #' @param ciValue numeric in (0, 1), the confidence level.
+#' @param logThreshold numeric, the log of the threshold of the e-values, by
+#' default that of ciValue. \code{saviMa} gives \code{-log(alphaMeta)} for
+#' its default ciValue, which is exact for a very small alphaMeta.
 #' @param nuMin studies with at most this many degrees of freedom are
 #' skipped, as in the meta e-value.
 #'
@@ -2055,7 +2076,8 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
 #' is empty.
 #' @keywords internal
 #' @noRd
-computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3) {
+computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3,
+                                  logThreshold=-log(1-ciValue)) {
   usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin &
     is.finite(studies[["ti"]]) & is.finite(studies[["nEff"]]) &
     studies[["nEff"]] > 0
@@ -2066,7 +2088,7 @@ computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3) {
   tStats <- studies[["ti"]][usable]
   nus <- studies[["nu"]][usable]
   rootNEffs <- sqrt(studies[["nEff"]][usable])
-  threshold <- -log(1-ciValue)
+  threshold <- logThreshold
 
   ## Log meta e-value of the null delta0, minus the threshold ----
   #
@@ -2119,6 +2141,29 @@ computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3) {
   c(findBound(-1), findBound(1))
 }
 
+#' Helper function: The level of the confidence sequence of a savi meta-analysis as text
+#'
+#' Gives, for instance, "95 percent confidence sequence". If the level is
+#' the default 1-alphaMeta and alphaMeta is so small that the percentage
+#' rounds to 100, the level is written as it is defined, for instance
+#' "Confidence sequence of level 1 - 1e-40".
+#'
+#' @param settings the settings of a saviMa object.
+#' @param label character, the text after the percentage.
+#'
+#' @return character.
+#' @keywords internal
+#' @noRd
+formatSaviMaCiLevel <- function(settings, label=" percent confidence sequence") {
+  percentage <- format(100*settings[["ciValue"]])
+
+  if (isTRUE(settings[["hasDefaultCiValue"]]) && percentage=="100")
+    return(paste0("Confidence sequence of level 1 - ",
+                  format(settings[["alphaMeta"]])))
+
+  paste0(percentage, label)
+}
+
 #' Helper function: Confidence interval of a savi meta-analysis of t-tests for the mean (difference)
 #'
 #' Helper function of \code{\link{saviMa}} for the t-test measures with
@@ -2152,7 +2197,8 @@ computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3) {
 #' @noRd
 computeSaviMaConfIntMeanDiff <- function(studies, method="product", parameter,
                                          eType, alternative="twoSided",
-                                         ciValue=0.95, nuMin=3) {
+                                         ciValue=0.95, nuMin=3,
+                                         logThreshold=-log(1-ciValue)) {
   usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin &
     is.finite(studies[["yi"]]) & is.finite(studies[["vi"]]) &
     studies[["vi"]] > 0 & is.finite(studies[["nEff"]]) & studies[["nEff"]] > 0
@@ -2164,7 +2210,7 @@ computeSaviMaConfIntMeanDiff <- function(studies, method="product", parameter,
   standardErrors <- sqrt(studies[["vi"]][usable])
   nus <- studies[["nu"]][usable]
   nEffs <- studies[["nEff"]][usable]
-  threshold <- -log(1-ciValue)
+  threshold <- logThreshold
 
   ## Log meta e-value of the null mu0, minus the threshold ----
   #
@@ -2442,7 +2488,7 @@ plotSaviMaConfSeq <- function(x, main="", xlab=NULL, ylab=NULL, xlim=NULL,
   someFormat <- function(value) format(value, digits=3)
 
   graphics::mtext(
-    paste0(format(100*settings[["ciValue"]]), "% confidence sequence: ",
+    paste0(formatSaviMaCiLevel(settings, "% confidence sequence"), ": ",
            if (anyNA(confSeq)) "empty" else
              paste0("[", someFormat(confSeq[1]), ", ", someFormat(confSeq[2]), "]")),
     col=border, side=1, line=4, cex=cex*legendCexFactor)

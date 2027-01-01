@@ -10,7 +10,8 @@ computeSaviMaConfInt(
   parameter,
   eType,
   alternative = "twoSided",
-  ciValue = 0.95
+  ciValue = 0.95,
+  logThreshold = -log(1 - ciValue)
 )
 }
 \arguments{
@@ -21,6 +22,10 @@ computeSaviMaConfInt(
 \item{parameter, eType, alternative}{as in \code{\link{saviZTestStat}}.}
 
 \item{ciValue}{numeric in (0, 1), the confidence level.}
+
+\item{logThreshold}{numeric, the log of the threshold of the e-values, by
+default that of ciValue. \code{saviMa} gives \code{-log(alphaMeta)} for
+its default ciValue, which is exact for a very small alphaMeta.}
 }
 \value{
 numeric vector of length two, the lower and upper bound. For a

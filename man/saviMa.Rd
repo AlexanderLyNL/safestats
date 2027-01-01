@@ -33,7 +33,8 @@ saviMa(
   alphaRelevanceMeta = alphaMeta,
   p0 = 0.5,
   nuMin = 3,
-  ciValue = 1 - alphaMeta
+  ciValue = 1 - alphaMeta,
+  ciScale = c("meanDifference", "standardised")
 )
 }
 \arguments{
@@ -96,15 +97,21 @@ get t-statistic zero for "MD" and "MN", as in \code{\link{saviIpdMa}}.}
 
 \item{ciValue}{numeric in (0, 1), the level of the confidence sequence,
 by default 1-alphaMeta. \code{NULL} skips it.}
+
+\item{ciScale}{character, the scale of the confidence sequence for the
+t-test measures "MD" and "MN": "meanDifference" (default) for the mean
+(difference) itself, "standardised" for the standardised effect size, see
+the section on the confidence sequence. Ignored for the other measures.}
 }
 \value{
 An object of class "saviMa", a list with
 \describe{
 \item{logMetaE, logMetaERelevance}{log of the meta e-value and the meta
 e-relevance value.}
-\item{confSeq}{for the z-test measures, the anytime-valid confidence
-interval of level ciValue based on all studies, see the section on the
-confidence sequence. \code{c(NA, NA)} if it is empty.}
+\item{confSeq}{for the z-test and the t-test measures, the anytime-valid
+confidence interval of level ciValue based on all studies, see the
+section on the confidence sequence; for the t-test measures on the
+scale set by \code{ciScale}. \code{c(NA, NA)} if it is empty.}
 \item{estimate}{the inverse-variance weighted estimate of \code{yi}
 and its standard error, for reference. Not used by "product".}
 \item{metaDecision}{1 if the meta e-value is at least 1/alphaMeta, -1 if
@@ -233,12 +240,40 @@ present in only some of the studies.
 
 \section{Confidence sequence}{
 
-For the measures "GEN", "ZCOR" and "PR" the result has an anytime-valid
-confidence interval for the effect: the null values theta0 for which the
-meta e-value of "the effect is theta0 in all studies" stays below
-\code{1/(1-ciValue)}. The intervals after each study form a confidence
-sequence, shown by \code{plot(x, wantConfSeqPlot=TRUE)}. It is available
-for every eType, also for the default moment prior "mom".
+For the measures "GEN", "ZCOR" and "PR", and for the t-test measures "MD"
+and "MN", the result has an anytime-valid confidence interval for the
+effect: the null values theta0 for which the meta e-value of "the effect
+is theta0 in all studies" stays below \code{1/(1-ciValue)}. The intervals
+after each study form a confidence sequence, shown by
+\code{plot(x, wantConfSeqPlot=TRUE)}. It is available for every eType,
+also for the default moment prior "mom".
+
+For the t-test measures \code{ciScale} sets the scale of the interval.
+By default, "meanDifference", it is for the mean (for "MN") or the
+difference in means (for "MD"), as in a classical t-test: the null value
+mu0 is subtracted from the mean (difference) of each study, which gives a
+t-statistic with a central t-distribution if mu0 is the true value,
+whatever the standard deviation. The e-value of that t-statistic is
+computed as the e-value against no effect is, and the interval consists
+of the values mu0 for which the meta e-value of these stays below
+\code{1/(1-ciValue)}. It assumes that the studies measure on the same
+scale. If the values that are not rejected do not form an interval, the
+smallest interval that contains them is given. With a one-sided design
+the interval is one-sided. With \code{method="CE"} the common-effect
+e-value is computed anew for each mu0, which takes time with many studies.
+
+With \code{ciScale="standardised"} the interval is for the standardised
+effect size delta, the mean (difference) divided by the standard
+deviation, which can be compared to the deltaMin of the design and across
+studies with different scales: the t-statistic of a study has a noncentral
+t-distribution with noncentrality \code{delta*sqrt(nEff)}, whatever the
+standard deviation of that study.
+The e-value of "the effect size is delta0 in all studies" is the meta
+e-value against no effect, divided by the likelihood ratio of the
+t-statistics at delta0 against no effect. No normal approximation is
+involved, and the standard deviations of the studies may differ. With a
+one-sided design the prior is on one side only, the interval is then
+still two-sided and valid, but wide on the other side.
 
 With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},

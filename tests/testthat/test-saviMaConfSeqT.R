@@ -242,6 +242,8 @@ test_that("meanDifference is the default, and is on the scale of the data", {
 })
 
 test_that("meanDifference: at the bounds the e-value of mu0 equals 1/(1-ciValue)", {
+  skip_on_cran()
+
   designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
   args <- makeTArgs(designObj)
 
@@ -382,4 +384,47 @@ test_that("meanDifference: update keeps the scale, and the plot runs", {
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_silent(plot(res, wantConfSeqPlot=TRUE))
+})
+
+test_that("a very small alphaMeta gives a confidence sequence at the level 1-alphaMeta", {
+  designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
+  args <- makeTArgs(designObj)
+
+  # 1-alphaMeta is 1 in floating point. The threshold is 1/alphaMeta
+  for (ciScale in c("meanDifference", "standardised")) {
+    res <- do.call(saviMa, c(args, alphaMeta=1e-40, ciScale=ciScale))
+    resWide <- do.call(saviMa, c(args, ciValue=1-1e-12, ciScale=ciScale))
+
+    expect_true(all(is.finite(res$confSeq)))
+    expect_lt(res$confSeq[1], resWide$confSeq[1])
+    expect_gt(res$confSeq[2], resWide$confSeq[2])
+  }
+
+  res <- do.call(saviMa, c(args, alphaMeta=1e-40))
+  expect_equal(computeLogEAtMean(args, res$confSeq[2]), -log(1e-40),
+               tolerance=1e-4)
+
+  # The level is printed as it is defined, not as 100 percent
+  expect_output(print(res), "Confidence sequence of level 1 - 1e-40 for",
+                fixed=TRUE)
+  expect_output(print(do.call(saviMa, c(args, alphaMeta=0.05))),
+                "95 percent confidence sequence for", fixed=TRUE)
+  expect_output(print(do.call(saviMa, c(args, alphaMeta=0.05^4))),
+                "99[.]9993[78] percent confidence sequence for")
+
+  # update() keeps following alphaMeta
+  firstTwo <- lapply(args, function(x) if (length(x)==3) x[1:2] else x)
+  resTwo <- do.call(saviMa, c(firstTwo, alphaMeta=1e-40))
+  resUpdated <- update(resTwo, m1i=5.6, m2i=5.0, sd1i=0.7, sd2i=0.7, n1i=25,
+                       n2i=25)
+  expect_equal(resUpdated$confSeq, res$confSeq)
+
+  # An explicit level of 1 is still refused
+  expect_error(do.call(saviMa, c(args, ciValue=1)))
+
+  # The z-test measures as well
+  designZ <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+  resZ <- saviMa(yi=c(0.3, 0.2, 0.4), vi=c(0.02, 0.03, 0.02),
+                 designObj=designZ, alphaMeta=1e-40)
+  expect_true(all(is.finite(resZ$confSeq)))
 })
