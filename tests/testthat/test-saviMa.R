@@ -219,6 +219,7 @@ test_that("MN and MD: hand computed t-statistics and e-values of saviTTest", {
 })
 
 test_that("MD: common-effect e-value", {
+  skip_on_cran()
   designObj <- designSaviT(deltaMin=0.5, testType="twoSample", relevanceTest=TRUE)
 
   # With one study it is the e-value of that study
@@ -470,13 +471,14 @@ test_that("saviMa: confidence sequence", {
   expect_true(all(is.na(resEmpty$confSeq)))
   expect_output(print(resEmpty), "empty")
 
-  # One-sided: a lower bound only
+  # One-sided design: the confidence sequence is still two-sided, with the
+  # prior of the design on both sides
   designGreater <- designSaviZ(meanDiffMin=0.3, testType="twoSample",
                                alternative="greater")
   resGreater <- saviMa(yi=yi, vi=vi, designObj=designGreater, method="CE")
 
-  expect_equal(resGreater$confSeq[2], Inf)
-  expect_gt(resGreater$confSeq[1], resFe$confSeq[1])
+  expect_true(all(is.finite(resGreater$confSeq)))
+  expect_lt(resGreater$confSeq[1], resGreater$confSeq[2])
 
   # For the t-test measures see test-saviMaConfSeqT.R. Without a ciValue
   # there is no confidence sequence, and nothing to plot

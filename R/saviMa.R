@@ -249,9 +249,8 @@ checkSaviMaData <- function(vars, labels=NULL, measure="GEN", designObj) {
 #' of the values mu0 for which the meta e-value of these stays below
 #' \code{1/(1-ciValue)}. It assumes that the studies measure on the same
 #' scale. If the values that are not rejected do not form an interval, the
-#' smallest interval that contains them is given. With a one-sided design
-#' the interval is one-sided. With \code{method="CE"} the common-effect
-#' e-value is computed anew for each mu0, which takes time with many studies.
+#' smallest interval that contains them is given. With \code{method="CE"}
+#' the common-effect e-value is computed anew for each mu0, which takes time with many studies.
 #'
 #' With \code{ciScale="standardised"} the interval is for the standardised
 #' effect size delta, the mean (difference) divided by the standard
@@ -262,9 +261,14 @@ checkSaviMaData <- function(vars, labels=NULL, measure="GEN", designObj) {
 #' The e-value of "the effect size is delta0 in all studies" is the meta
 #' e-value against no effect, divided by the likelihood ratio of the
 #' t-statistics at delta0 against no effect. No normal approximation is
-#' involved, and the standard deviations of the studies may differ. With a
-#' one-sided design the prior is on one side only, the interval is then
-#' still two-sided and valid, but wide on the other side.
+#' involved, and the standard deviations of the studies may differ.
+#'
+#' The confidence sequence is always two-sided and based on a two-sided
+#' prior, so that it treats effects of either sign alike: for a one-sided
+#' design it uses the prior of the design with its mass on both sides, with
+#' the same parameter. The test of a one-sided design and its confidence
+#' sequence therefore use different e-values, and the test can reject no
+#' effect while the confidence sequence still contains zero.
 #'
 #' With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 #' \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},
@@ -884,23 +888,43 @@ saviMa <- function(yi, vi, n1i=NULL, n2i=NULL, ni=NULL, sei=NULL, ri=NULL,
       logThreshold <- -log(1-ciValue)
     }
 
+    # Note: A confidence sequence is to treat both directions alike. It
+    # is therefore always based on the two-sided version of the prior of the
+    # design, also if the design, and with it the test, is one-sided. The
+    # size of the parameter is that of the design
+    ciParameter <- abs(parameter)
+
+    # For the standardised effect size the log meta e-value against no
+    # effect is needed with that two-sided prior. For a two-sided design it
+    # is that of the test
+    logMetaETwoSidedPath <- if (analysisType != "t" ||
+                                ciScale != "standardised") {
+      NULL
+    } else if (alternative=="twoSided") {
+      logMetaEPath
+    } else {
+      computeSaviMaLogMetaETwoSidedPath(
+        studies, "method"=method, "parameter"=ciParameter, "eType"=eType,
+        "nuMin"=nuMin, "alternative"=alternative,
+        "logMetaEPath"=logMetaEPath)
+    }
+
     for (i in seq_len(k)) {
       confSeq[i, ] <- if (analysisType=="z") {
         computeSaviMaConfInt(
           studies[seq_len(i), , drop=FALSE], "method"=method,
-          "parameter"=parameter, "eType"=eType, "alternative"=alternative,
+          "parameter"=ciParameter, "eType"=eType, "alternative"="twoSided",
           "ciValue"=ciValue, "logThreshold"=logThreshold)
       } else if (ciScale=="meanDifference") {
         computeSaviMaConfIntMeanDiff(
           studies[seq_len(i), , drop=FALSE], "method"=method,
-          "parameter"=parameter, "eType"=eType, "alternative"=alternative,
+          "parameter"=ciParameter, "eType"=eType, "alternative"="twoSided",
           "ciValue"=ciValue, "nuMin"=nuMin, "logThreshold"=logThreshold)
       } else {
-        # Note: logMetaEPath[i] is the log meta e-value of the first i
-        # studies against no effect, for the product and for "CE" alike
         computeSaviMaConfIntT(
-          studies[seq_len(i), , drop=FALSE], "logMetaE"=logMetaEPath[i],
-          "ciValue"=ciValue, "nuMin"=nuMin, "logThreshold"=logThreshold)
+          studies[seq_len(i), , drop=FALSE],
+          "logMetaE"=logMetaETwoSidedPath[i], "ciValue"=ciValue,
+          "nuMin"=nuMin, "logThreshold"=logThreshold)
       }
     }
   }
@@ -1346,6 +1370,23 @@ computeSaviMaCommonEffect <- function(studies, analysisType, parameter, eType,
 #' @return numeric vector of length two, the lower and upper bound. For a
 #' one-sided alternative one of the bounds is infinite.
 #' @keywords internal
+#'
+#' @examples
+#' # The helper is called by saviMa() after each study. Three studies with
+#' # a difference in means and its variance
+#' designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+#' res <- saviMa(yi=c(0.3, 0.2, 0.4), vi=c(0.02, 0.03, 0.02),
+#'               designObj=designObj, ciValue=0.95)
+#'
+#' # The interval after the last study, and after each study
+#' res$confSeq
+#' res$studies[, c("ciLower", "ciUpper")]
+#'
+#' # One study: the interval of the z-test itself
+#' saviMa(yi=0.3, vi=0.02, designObj=designObj, ciValue=0.95)$confSeq
+#' computeConfidenceIntervalZ(nEff=1/0.02, meanObs=0.3,
+#'                            parameter=designObj$parameter,
+#'                            eType=designObj$eType)
 computeSaviMaConfInt <- function(studies, method=c("product", "CE"), parameter,
                                  eType, alternative="twoSided", ciValue=0.95,
                                  logThreshold=-log(1-ciValue)) {
@@ -2074,6 +2115,19 @@ plot.saviMa <- function(x, type=c("both", "eValue", "eRelevance"),
 #' @return numeric vector of length two, the lower and upper bound;
 #' \code{c(-Inf, Inf)} if no study can be used, \code{c(NA, NA)} if the set
 #' is empty.
+#'
+#' @examples
+#' # Not exported; saviMa() calls it with ciScale="standardised"
+#' designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
+#' res <- saviMa(measure="MD", m1i=c(5.3, 5.1, 5.6), m2i=c(4.9, 4.8, 5.0),
+#'               sd1i=c(1, 2.1, 0.7), sd2i=c(1, 2.1, 0.7),
+#'               n1i=c(30, 45, 25), n2i=c(30, 40, 25), designObj=designObj,
+#'               ciValue=0.95, ciScale="standardised")
+#' res$confSeq
+#'
+#' # The same by the helper itself
+#' safestats:::computeSaviMaConfIntT(res$studies, logMetaE=res$logMetaE,
+#'                                   ciValue=0.95)
 #' @keywords internal
 #' @noRd
 computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3,
@@ -2141,6 +2195,71 @@ computeSaviMaConfIntT <- function(studies, logMetaE, ciValue=0.95, nuMin=3,
   c(findBound(-1), findBound(1))
 }
 
+#' Helper function: Running log meta e-values of t-tests with the two-sided prior
+#'
+#' Helper function of \code{\link{saviMa}} for the confidence sequence of
+#' the standardised effect size of a one-sided design. The confidence
+#' sequence is based on the two-sided version of the prior of the design,
+#' and needs the log meta e-value against no effect with that prior, after
+#' each study.
+#'
+#' @inheritParams computeSaviMaConfInt
+#' @param studies the studies data frame made by \code{saviMa}, with the
+#' columns ti, nu and nEff.
+#' @param nuMin studies with at most this many degrees of freedom carry no
+#' evidence, as in the meta e-value.
+#' @param alternative the alternative of the design.
+#' @param logMetaEPath the running log meta e-values of the one-sided design
+#' for \code{method="CE"}. If given, only the other side is computed.
+#'
+#' @return numeric vector, the log meta e-value after each study.
+#' @keywords internal
+#' @noRd
+computeSaviMaLogMetaETwoSidedPath <- function(studies, method="product",
+                                              parameter, eType, nuMin=3,
+                                              alternative="twoSided",
+                                              logMetaEPath=NULL) {
+  k <- nrow(studies)
+
+  if (method=="CE") {
+    ceEType <- if (is.null(eType)) "eGauss" else eType
+    computeSide <- function(i, side) computeSaviMaCommonEffect(
+      studies[seq_len(i), , drop=FALSE], "analysisType"="t",
+      "parameter"=parameter, "eType"=ceEType, "alternative"=side,
+      "nuMin"=nuMin)
+
+    if (alternative=="twoSided" || is.null(logMetaEPath))
+      return(vapply(seq_len(k), computeSide, numeric(1), "side"="twoSided"))
+
+    # Note: The two-sided prior is the equal mixture of the two one-sided
+    # priors, so that the two-sided common-effect e-value is the mean of the
+    # two one-sided ones. That of the side of the design is known already,
+    # only the other side is computed
+    otherSide <- if (alternative=="greater") "less" else "greater"
+    logOther <- vapply(seq_len(k), computeSide, numeric(1), "side"=otherSide)
+    logTop <- pmax(logMetaEPath, logOther)
+
+    return(logTop+log((exp(logMetaEPath-logTop)+exp(logOther-logTop))/2))
+  }
+
+  usable <- is.finite(studies[["nu"]]) & studies[["nu"]] > nuMin &
+    is.finite(studies[["ti"]]) & is.finite(studies[["nEff"]]) &
+    studies[["nEff"]] > 0
+
+  logEs <- vapply(seq_len(k), function(i) {
+    if (!usable[i])
+      return(0)
+
+    log(saviTTestStatNEffNu(
+      "t"=studies[["ti"]][i], "nEff"=studies[["nEff"]][i],
+      "nu"=studies[["nu"]][i], "parameter"=parameter,
+      "alternative"="twoSided", "paired"=FALSE, "tDensity"=FALSE,
+      "nuMin"=nuMin, "eType"=eType)[["eValue"]])
+  }, numeric(1))
+
+  cumsum(unname(logEs))
+}
+
 #' Helper function: The level of the confidence sequence of a savi meta-analysis as text
 #'
 #' Gives, for instance, "95 percent confidence sequence". If the level is
@@ -2193,6 +2312,27 @@ formatSaviMaCiLevel <- function(settings, label=" percent confidence sequence") 
 #' @return numeric vector of length two, the lower and upper bound;
 #' \code{c(-Inf, Inf)} if no study can be used, \code{c(NA, NA)} if the set
 #' is empty.
+#'
+#' @examples
+#' # Not exported; saviMa() calls it with ciScale="meanDifference", the
+#' # default for the t-test measures
+#' designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
+#' res <- saviMa(measure="MD", m1i=c(5.3, 5.1, 5.6), m2i=c(4.9, 4.8, 5.0),
+#'               sd1i=c(1, 2.1, 0.7), sd2i=c(1, 2.1, 0.7),
+#'               n1i=c(30, 45, 25), n2i=c(30, 40, 25), designObj=designObj,
+#'               ciValue=0.95)
+#' res$confSeq
+#'
+#' # The same by the helper itself
+#' safestats:::computeSaviMaConfIntMeanDiff(
+#'   res$studies, method="product", parameter=designObj$parameter,
+#'   eType=designObj$eType, alternative="twoSided", ciValue=0.95)
+#'
+#' # One study: the interval of the t-test itself
+#' resOne <- saviMa(measure="MN", mi=0.6, sdi=1.3, ni=30,
+#'                  designObj=designSaviT(deltaMin=0.5, testType="oneSample"),
+#'                  ciValue=0.95)
+#' resOne$confSeq
 #' @keywords internal
 #' @noRd
 computeSaviMaConfIntMeanDiff <- function(studies, method="product", parameter,

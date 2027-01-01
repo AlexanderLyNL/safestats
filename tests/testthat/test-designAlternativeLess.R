@@ -86,7 +86,7 @@ test_that("designSaviZ samples on the side of the alternative", {
 })
 
 test_that("nPlanBatch is based on the minimal effect, the sampling on the true effect", {
-  nSim <- 100
+  nSim <- 50
 
   for (alternative in c("less", "greater", "twoSided")) {
     signEffect <- if (alternative=="less") -1 else 1

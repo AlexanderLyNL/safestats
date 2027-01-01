@@ -905,11 +905,11 @@ computeConfidenceIntervalTPath <- function(
     result[rows, 1] <- meanObs[rows]-width
     result[rows, 2] <- meanObs[rows]+width
   } else if (alternative=="greater") {
-    result[rows, 1] <- meanObs[rows]+width
+    result[rows, 1] <- meanObs[rows]-width
     result[rows, 2] <- Inf
   } else if (alternative=="less") {
     result[rows, 1] <- -Inf
-    result[rows, 2] <- meanObs[rows]-width
+    result[rows, 2] <- meanObs[rows]+width
   }
 
   return(result)

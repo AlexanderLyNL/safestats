@@ -50,4 +50,21 @@ For \code{method="product"} the set can be empty: if the studies
 contradict each other, every value of a common effect is rejected. The
 result is then \code{c(NA, NA)}.
 }
+\examples{
+# The helper is called by saviMa() after each study. Three studies with
+# a difference in means and its variance
+designObj <- designSaviZ(meanDiffMin=0.3, testType="twoSample")
+res <- saviMa(yi=c(0.3, 0.2, 0.4), vi=c(0.02, 0.03, 0.02),
+              designObj=designObj, ciValue=0.95)
+
+# The interval after the last study, and after each study
+res$confSeq
+res$studies[, c("ciLower", "ciUpper")]
+
+# One study: the interval of the z-test itself
+saviMa(yi=0.3, vi=0.02, designObj=designObj, ciValue=0.95)$confSeq
+computeConfidenceIntervalZ(nEff=1/0.02, meanObs=0.3,
+                           parameter=designObj$parameter,
+                           eType=designObj$eType)
+}
 \keyword{internal}

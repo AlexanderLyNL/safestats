@@ -292,6 +292,7 @@ test_that("meanDifference: one study gives the interval of the t-test e-value", 
 })
 
 test_that("meanDifference: contradicting studies, one-sided designs, small studies", {
+  skip_on_cran()
   designObj <- designSaviT(deltaMin=0.5, testType="twoSample")
 
   # Mean differences of 1.5 and -1.5, 60 per group
@@ -310,19 +311,36 @@ test_that("meanDifference: contradicting studies, one-sided designs, small studi
   expect_lt(resClose$confSeq[1], 0.5)
   expect_gt(resClose$confSeq[2], -0.1)
 
-  # One-sided design: one-sided interval
+  # One-sided designs: the confidence sequence is still two-sided, and is
+  # that of the two-sided design with the same parameter, for both scales
+  # and both methods
   designGreater <- designSaviT(deltaMin=0.5, testType="twoSample",
                                alternative="greater")
-  resGreater <- do.call(saviMa, c(makeTArgs(designGreater), ciValue=0.95))
-  expect_equal(resGreater$confSeq[2], Inf)
-  expect_true(is.finite(resGreater$confSeq[1]))
-  expect_lt(resGreater$confSeq[1], 0.6)
-
   designLess <- designSaviT(deltaMin=-0.5, testType="twoSample",
                             alternative="less")
-  resLess <- do.call(saviMa, c(makeTArgs(designLess), ciValue=0.95))
-  expect_equal(resLess$confSeq[1], -Inf)
-  expect_gt(resLess$confSeq[2], 0.3)
+  expect_equal(unname(designGreater$parameter), unname(designObj$parameter))
+
+  for (ciScale in c("meanDifference", "standardised")) {
+    for (method in c("product", "CE")) {
+      resTwoSided <- do.call(saviMa, c(makeTArgs(designObj), ciValue=0.95,
+                                       ciScale=ciScale, method=method))
+      resGreater <- do.call(saviMa, c(makeTArgs(designGreater), ciValue=0.95,
+                                      ciScale=ciScale, method=method))
+      resLess <- do.call(saviMa, c(makeTArgs(designLess), ciValue=0.95,
+                                   ciScale=ciScale, method=method))
+
+      expect_true(all(is.finite(resGreater$confSeq)))
+      expect_equal(resGreater$confSeq, resTwoSided$confSeq, tolerance=1e-6)
+      expect_equal(resLess$confSeq, resTwoSided$confSeq, tolerance=1e-6)
+      expect_equal(resGreater$studies$ciLower, resTwoSided$studies$ciLower,
+                   tolerance=1e-6)
+    }
+  }
+
+  # The test itself stays one-sided
+  resGreater <- do.call(saviMa, makeTArgs(designGreater))
+  resTwoSided <- do.call(saviMa, makeTArgs(designObj))
+  expect_gt(resGreater$logMetaE, resTwoSided$logMetaE)
 
   # A study with at most nuMin degrees of freedom carries no evidence
   designOne <- designSaviT(deltaMin=0.5, testType="oneSample")

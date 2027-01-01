@@ -258,9 +258,8 @@ computed as the e-value against no effect is, and the interval consists
 of the values mu0 for which the meta e-value of these stays below
 \code{1/(1-ciValue)}. It assumes that the studies measure on the same
 scale. If the values that are not rejected do not form an interval, the
-smallest interval that contains them is given. With a one-sided design
-the interval is one-sided. With \code{method="CE"} the common-effect
-e-value is computed anew for each mu0, which takes time with many studies.
+smallest interval that contains them is given. With \code{method="CE"}
+the common-effect e-value is computed anew for each mu0, which takes time with many studies.
 
 With \code{ciScale="standardised"} the interval is for the standardised
 effect size delta, the mean (difference) divided by the standard
@@ -271,9 +270,14 @@ standard deviation of that study.
 The e-value of "the effect size is delta0 in all studies" is the meta
 e-value against no effect, divided by the likelihood ratio of the
 t-statistics at delta0 against no effect. No normal approximation is
-involved, and the standard deviations of the studies may differ. With a
-one-sided design the prior is on one side only, the interval is then
-still two-sided and valid, but wide on the other side.
+involved, and the standard deviations of the studies may differ.
+
+The confidence sequence is always two-sided and based on a two-sided
+prior, so that it treats effects of either sign alike: for a one-sided
+design it uses the prior of the design with its mass on both sides, with
+the same parameter. The test of a one-sided design and its confidence
+sequence therefore use different e-values, and the test can reject no
+effect while the confidence sequence still contains zero.
 
 With \code{method="CE"} and a two-sided eType "eGauss" the interval is
 \deqn{\hat\theta \pm se \sqrt{\frac{1+g}{g} \log\frac{1+g}{\alpha^2}},

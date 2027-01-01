@@ -1149,16 +1149,15 @@ computeConfidenceIntervalTScalar <- function(
     width <- sdObs/sqrt(nEff)*tempResult$root
   }
 
-
   if (alternative=="twoSided") {
     lowerCS <- meanObs - width
     upperCS <- meanObs + width
   } else if (alternative=="greater") {
-    lowerCS <- meanObs + width
+    lowerCS <- meanObs - width
     upperCS <- Inf
   } else if (alternative=="less") {
     lowerCS <- -Inf
-    upperCS <- meanObs - width
+    upperCS <- meanObs + width
   }
 
   return(unname(c(lowerCS, upperCS)))

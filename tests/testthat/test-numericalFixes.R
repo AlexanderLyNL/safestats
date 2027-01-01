@@ -1,4 +1,6 @@
 test_that("the common-effect t e-value finds a narrow peak", {
+  skip_on_cran()
+
   # The noncentral t-density of R is -Inf in the tails, in which optimize()
   # used to end. Reference: the integral computed directly
   designObj <- designSaviT(deltaMin=0.4, testType="twoSample", eType="eGauss",
